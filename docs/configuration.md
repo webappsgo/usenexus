@@ -219,6 +219,10 @@ users:
     allowed_domains: []
     blocked_domains: []
     invite_expiration_days: 7
+  roles:
+    available: [admin, moderator, user]
+    default: user
+    permissions: {}
 auth:
   password_reset_ttl: 1h
   partial_session_ttl: 5m
