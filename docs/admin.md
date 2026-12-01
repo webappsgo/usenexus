@@ -2,15 +2,20 @@
 
 ## First-run setup
 
-On first run, open `/server/auth/setup` and use the one-time token printed to
-stderr. The form creates the primary administrator and starts a session. The
-token digest is stored in `{config_dir}/setup_token.txt`; that file is removed
-after setup succeeds. The installation encryption key is stored in
-`{config_dir}/installation.secret` with owner-only permissions.
+On first run, open `/server/{server.admin_path}/setup` (default:
+`/server/administration/setup`) and enter the one-time token displayed on the
+interactive operator terminal. The server-rendered wizard creates the primary administrator, API
+token, configuration, and security settings, then starts an administrator
+session. The token digest is stored in `{config_dir}/setup_token.txt`; that
+file is removed after setup succeeds. The installation encryption key is
+stored in `{config_dir}/installation.secret` with owner-only permissions.
 
-The setup form requires a username, email, and matching password fields. The
-server does not send a welcome email. Keep the one-time setup token private and
-complete setup before exposing the service.
+The setup wizard works without JavaScript. If startup has no interactive
+terminal, root can run `gospool --maintenance setup-token` from an interactive
+terminal. This atomically replaces the pending token digest, immediately
+invalidates the old token, and displays the new token once. Rotation is refused
+after setup completes. Keep the token private and complete setup before
+exposing the service.
 
 ## Sign-in and MFA
 
@@ -28,6 +33,32 @@ complete setup before exposing the service.
 - Once TOTP is enabled, login accepts an authenticator code or an unused
   recovery key.
 
+## Server administrator accounts
+
+The server-rendered page at `/server/{server.admin_path}/admins` shows only the
+signed-in administrator's own username and email plus the aggregate account
+count. It does not disclose other administrator identities. The invite link
+opens `/server/{server.admin_path}/admins/invite`, where an administrator can
+create an invite with a one-hour, six-hour, one-day, two-day, or seven-day
+expiry and one to 100 uses. The link is displayed once. Invitees set a unique
+username, email, and password on the server-rendered acceptance page; accepting
+an invite creates an active administrator without issuing an API token.
+
+Administrators can change their own password at
+`/server/{server.admin_path}/{username}/profile`. The CSRF-protected HTML form
+requires the current password and matching new passwords of at least 12
+characters. A successful change revokes that administrator's sessions and API
+tokens, then returns them to sign-in. The corresponding API operation is
+`POST /api/v1/server/{server.admin_path}/{username}/profile/password` and
+requires a write-capable administrator token or an administrator session with
+CSRF verification.
+
+The server-rendered `/server/{server.admin_path}/security/locked-accounts`
+page lists active user and administrator lockouts, supports manual unlocks,
+and lets administrators adjust the soft, hard, and permanent failure
+thresholds. Both forms use session authentication and CSRF protection and work
+without JavaScript.
+
 ## Current administration page
 
 The configured path is `/server/{server.admin_path}` (default:
@@ -39,9 +70,31 @@ request count, HTTP 5xx count for the previous 24 hours, and the five nearest
 upcoming scheduled tasks. NNTPS and SMTP show as disabled when their listeners
 are not available from the active configuration.
 
+Administrators can request a graceful restart from the dashboard's CSRF-
+protected restart form or by posting to
+`/api/v1/server/{server.admin_path}/restart` with a write-capable administrator
+token. HTTP requests are drained before the process exits with a restart
+status; the installed service manager starts it again.
+
+The SSL settings API can force renewal of the app-managed certificate with
+`POST /api/v1/server/{server.admin_path}/ssl/renew`. System-managed
+`/etc/letsencrypt` certificates and explicitly configured local certificates
+return `409` with the detected source; the app does not replace them.
+
 The administrator-only server information page at
 `/server/{server.admin_path}/info` shows the running version, build metadata,
 Go version, operating system, architecture, server mode, and database driver.
+
+The `/server/{server.admin_path}/network` page summarizes configured HTTP,
+NNTP, NNTPS, and inbound SMTP listener addresses, the current network-related
+health checks, and links to the Tor, I2P, GeoIP, blocklist, and allowlist
+controls. It is a read-only, server-rendered page.
+
+The `/server/{server.admin_path}/maintenance` page shows the current health
+state, configured server mode, component checks, and operator recovery guidance.
+It is read-only and does not provide a maintenance-mode toggle. Detailed
+self-healing incident state and pacing controls are not yet exposed by the
+runtime.
 
 The group manager at `/server/{server.admin_path}/groups` lists all public and
 private groups and provides standard HTML forms to create, rename, update, and
@@ -89,9 +142,12 @@ threshold trigger on the group administration page. A threshold digest is sent
 when its configured article-count or human-readable size threshold is reached.
 
 Regular-user invitations and account suspension are available at
-`/server/{server.admin_path}/users`. Invite links are single-use and shown once
-to the administrator for secure delivery. The administrator cannot set a
-user’s password. The `POST /api/v1/groups` operation requires the administrator
+`/server/{server.admin_path}/users`; the focused invite lifecycle is also
+available at `/server/{server.admin_path}/users/invites`. Invite links are
+single-use and shown once to the administrator for secure delivery. Invitees
+set their own password and provide the email address saved to their account;
+when email verification is enabled, they must verify it before signing in.
+The `POST /api/v1/groups` operation requires the administrator
 session cookie and CSRF token. The authenticated API also supports listing,
 previewing, updating, and resetting embedded account email templates at
 `/api/v1/server/{server.admin_path}/email/templates`. Outbound SMTP settings
@@ -127,6 +183,9 @@ Regular-user self-registration is available when `users.registration.mode` is
 `open`; `private` disables the public registration page. When an outbound SMTP
 relay is configured and passes the startup handshake, registration email is
 verified through a one-time link and password resets are delivered by email.
+Users can request a username reminder at `/server/auth/username/forgot`; the
+server always shows a generic confirmation and sends a reminder only to the
+matching verified account address.
 Reset links expire after one hour by default; `auth.password_reset_ttl`
 configures their lifetime.
 Without a working relay, email features are disabled and registration skips

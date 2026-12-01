@@ -8,6 +8,7 @@
 Go is built and tested only in the project Go container:
 
 ```sh
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
 make test
 make build
 ```
@@ -32,19 +33,18 @@ healthy within its wait. For example:
 TOR_WAIT=300 I2P_WAIT=600 REQUIRE_OVERLAY=1 tests/docker.sh
 ```
 
-Build binaries into an isolated directory and point the test runner at it:
+`make build` writes binaries to `$PROJECT_TMP_DIR/go/bin/`; `make release`
+writes release artifacts to `$PROJECT_TMP_DIR/go/release/`. `make clean`
+removes only those two output directories. The basic integration runner builds
+its temporary test binaries and runtime state in a project-scoped run directory:
 
 ```sh
-mkdir -p "${TMPDIR:-/tmp}/webappsgo"
-GOSPOOL_BUILD_DIR="$(mktemp -d "${TMPDIR:-/tmp}/webappsgo/gospool-XXXXXX")"
-make BINDIR="$GOSPOOL_BUILD_DIR" build
-BINDIR="$GOSPOOL_BUILD_DIR" tests/run_tests.sh
-make BINDIR="$GOSPOOL_BUILD_DIR" clean
+tests/run_tests.sh
 ```
 
-The build and test scripts store runtime state under
-`${TMPDIR:-/tmp}/webappsgo/` and remove their
-container and temporary state when it exits.
+The build and test scripts keep runtime data, logs, and disposable output under
+`${TMPDIR:-/tmp}/webappsgo/gospool-XXXXXX/` and remove task-created temporary
+state when the run exits.
 
 The Docker and Incus suites also verify operator-token protection on the debug
 routes: missing and wrong credentials return `401`, owner tokens return `403`,

@@ -1,7 +1,19 @@
 # Command-line client
 
 Build the server and client with `make build`; the client is written to
-`binaries/gospool-cli`.
+`$PROJECT_TMP_DIR/go/bin/gospool-cli`.
+
+```sh
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
+export PATH="$PROJECT_TMP_DIR/go/bin:$PATH"
+make build
+```
+
+The default CLI binary has no GUI libraries. A separate optional GUI artifact
+is produced by CI for Linux, macOS, and Windows; it requires the platform
+graphics loader. The configured `display.mode` can force `gui` or `tui`; in the
+default binary, GUI support is unavailable and an explicit `gui` setting exits
+with an error.
 
 ```sh
 gospool-cli [flags] COMMAND [arguments]
@@ -9,26 +21,14 @@ gospool-cli [flags] COMMAND [arguments]
 
 ## Interactive interfaces
 
-Running `gospool-cli` without arguments automatically opens the native GUI when
-the optional GUI build and a local display are available, or the TUI when an
-interactive terminal is available. Configure `display.mode` as `auto` (the
-default), `gui`, or `tui` in `cli.yml` to select or force a mode. Forced GUI or
-TUI mode exits with an error when its display or terminal is unavailable.
-Commands, `--help`, and `--version` always use the CLI. `TERM=dumb`, remote
-sessions, and containers disable GUI detection. With no usable display or
-terminal and no command, the client exits with a usage error.
-
-The default static client includes the TUI but not the GUI. The optional GUI
-artifact is named `gospool-cli-gui-{os}-{arch}` and is dynamically linked to
-the platform graphics loader; Linux builds require the loader used by the Go
-toolchain. Build it with `make build-gui`. BSD has no GUI artifact. Both
-interfaces expose the supported command actions in the CLI command family
-order, including subscriber email invitations and CSV import. Press `q` to
-quit, `?` for help, `/` to filter, `r` to retry, and Tab or Shift+Tab to move
-through the TUI menu. The GUI toolkit currently provides no platform
-accessibility API; use the CLI or TUI for accessible operation. The TUI and GUI
-still lack in-session token-revocation re-login and the not-yet-implemented
-server API actions listed below.
+Running `gospool-cli` without arguments opens the TUI when an interactive
+terminal is available. Commands, `--help`, and `--version` use the CLI. With no
+interactive terminal and no command, the client exits with a usage error. The
+TUI exposes the supported command actions in the CLI command family order,
+including subscriber email invitations and CSV import. Press `q` to quit, `?`
+for help, `/` to filter, `r` to retry, and Tab or Shift+Tab to move through the
+menu. The TUI still lacks in-session token-revocation re-login and the
+not-yet-implemented server API actions listed below.
 
 The first interactive run asks for a server URL and saves it in the protected
 CLI configuration.
@@ -70,6 +70,10 @@ CLI configuration.
 | `moderation reject GROUP MESSAGE-ID [REASON]` | Rejects a held article with an optional reason. |
 | `moderation hold GROUP SENDER-PATTERN` | Holds matching sender posts for a group. |
 | `moderation unhold GROUP SENDER-PATTERN` | Removes a sender hold. |
+| `import inn spool_dir=DIR active_file=FILE [newsgroups_file=FILE] [group_filter=PATTERN] [--dry-run] [--skip-errors]` | Imports an INN spool and group metadata from files staged under `DATA_DIR/imports`. |
+| `import mailman2 lists_dir=DIR [list=NAME] [skip_archives=true] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 2 lists, members, and optionally archives. |
+| `import mailman3 database_dsn=DSN [list=NAME] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 3 lists, members, and optionally an archive export. |
+| `import mbox mbox_file=FILE group=NAME [create_group=true] [--dry-run] [--skip-errors]` | Imports an mbox archive into a group. |
 | `orgs list` | Lists organizations available to the authenticated account. |
 | `orgs show SLUG` | Shows organization details. |
 | `orgs create SLUG [KEY=VALUE...]` | Creates an organization where the configured creation policy allows it. |
@@ -88,7 +92,7 @@ CLI configuration.
 | `webhooks show ID` | Shows endpoint metadata and the latest 20 delivery records without payloads or secrets. |
 | `webhooks logs ID [limit=1..100]` | Shows a bounded recent delivery history. |
 | `webhooks enable|disable|delete ID` | Changes endpoint enabled state or removes its metadata. |
-| `config reload` | Requests a server configuration reload (administrator token required; server handler is not implemented yet). |
+| `config reload` | Requests a server configuration reload (administrator token required). |
 
 Token commands require a user token with the corresponding scope. `login`
 reads the password without echoing it and stores the returned session bearer
@@ -111,17 +115,25 @@ existing active, verified user accounts and use the confirmation email flow.
 CSV imports require the header `user_id,delivery_mode`; use an empty mode to
 select the group's configured default. `--dry-run` validates the entire file
 without writing subscriptions. Webhook CRUD stores endpoint metadata and
-encrypted signing secrets, but no event delivery, retry, or delivery-log
-pipeline is implemented. The INN/Mailman/mbox import workflows and live config
-reload still need server-side implementation. The audit API supports actor, resource type, date, category,
+encrypted signing secrets; events are queued durably, signed for delivery,
+retried with bounded history, and exposed through the delivery-log commands.
+Peer-state changes and TLS renewal/expiry checks also produce events. The
+server supports INN/Mailman/mbox import; live config reload still needs some
+runtime integrations. The audit API supports actor, resource type, date, category,
 severity, IP, range, and text filters, with CSV and JSON export.
 
-The CLI currently falls back to configured cluster URLs on connection failures
-and server errors after retries. It does not refresh `server.cluster` from
-health responses or promote a recovered node. Automatic CLI update discovery,
-download, checksum verification, replacement, and re-execution are not
-implemented. The TUI also lacks the in-session re-login flow required after a
-revoked token. These remain PART 33 gaps.
+On startup, the client checks the configured server's autodiscovery response
+for a compatible release. Interactive runs prompt before installing; set
+`update.auto: true` to install silently on non-interactive runs. Use
+`--update check` to inspect availability or `--update yes` to install
+immediately. Downloads require HTTPS outside localhost, are SHA-256 verified,
+and replace the executable atomically before restarting. A server-enforced
+minimum version blocks commands when no compatible release is available.
+
+The CLI falls back to configured cluster URLs on connection failures and
+server errors after retries, but it does not refresh `server.cluster` from
+health responses or promote a recovered node. The TUI also lacks the in-session
+re-login flow required after a revoked token. These remain PART 33 gaps.
 
 ## Configuration and output
 
@@ -134,15 +146,16 @@ context for routes that support it.
 
 `--output` accepts `json`, `plain`, `table`, `csv`, or `yaml`; `--json` is an
 alias for JSON. `--color` accepts `auto`, `yes`, or `no`. `--version` and `-v`
-print build metadata. `--help` lists the available flags and commands.
+print build metadata. `--update` accepts `check` or `yes` and cannot be combined
+with a command. `--help` lists the available flags and commands.
 `display.mode` accepts `auto`, `gui`, or `tui`; it is a configuration setting,
 not a command-line mode flag.
 
 ## Shell completions
 
 The server binary (`gospool`) and client (`gospool-cli`) can print completion
-scripts and shell initialization commands. The supported shells are Bash,
-Zsh, Fish, Ksh, PowerShell, and the `pwsh` alias. For example:
+scripts and shell initialization commands. Completion scripts are available
+for Bash, Zsh, Fish, PowerShell, and the `pwsh` alias. For example:
 
 ```sh
 gospool-cli --shell completions bash > gospool-cli-completions.bash
@@ -151,9 +164,9 @@ gospool --shell completions fish > gospool-completions.fish
 ```
 
 When no shell is supplied, the command detects it from `SHELL`; if detection
-fails, pass the shell explicitly. POSIX `sh` and `dash` do not expose a
-programmable completion registration interface, so completion and init
-requests for those shells return an error.
+fails, pass the shell explicitly. POSIX `sh`, `dash`, and `ksh` have no
+completion script; their `init` command prints a harmless comment, while
+`completions` returns a usage error.
 
 ```sh
 gospool-cli --server http://127.0.0.1:8080 --json groups

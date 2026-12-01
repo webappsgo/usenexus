@@ -68,8 +68,9 @@ connected peers, peer articles in/out, and queued peer deliveries.
   queries, and protected sign-in. See `docs/cli.md` for supported routes and
   server-side API gaps.
 
-Outbound SMTP supports account verification and password reset when a working
-relay is configured under `server.notifications.email.smtp`. Administrators can
+Outbound SMTP supports account verification, password reset, and username
+reminders when a working relay is configured under
+`server.notifications.email.smtp`. Administrators can
 configure and test the relay at `/server/{admin_path}/email` and manage embedded
 email templates there. Environment overrides take precedence over saved SMTP
 settings. Without a working relay, email is disabled and registration skips
@@ -102,8 +103,9 @@ Build the server in the project Go container, then run it with operator-owned
 configuration and data directories:
 
 ```sh
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
 make build
-./binaries/gospool --config /path/to/config --data /path/to/data
+"$PROJECT_TMP_DIR/go/bin/gospool" --config /path/to/config --data /path/to/data
 ```
 
 The default HTTP, NNTP, and inbound SMTP ports (80, 119, and 25) require
@@ -115,11 +117,11 @@ ports when appropriate.
 On a supported host, install, enable, and start the service with:
 
 ```sh
-sudo ./binaries/gospool --service install
+sudo "$PROJECT_TMP_DIR/go/bin/gospool" --service install
 ```
 
 The binary detects the available service manager and installs its service
-definition. Run `./binaries/gospool --service help` to see the supported
+definition. Run `"$PROJECT_TMP_DIR/go/bin/gospool" --service help` to see the supported
 operations and current status.
 
 ## Client
@@ -127,6 +129,8 @@ operations and current status.
 Build the server and CLI in the project’s Go container:
 
 ```sh
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
+export PATH="$PROJECT_TMP_DIR/go/bin:$PATH"
 make build
 ```
 
@@ -134,33 +138,38 @@ Start the server with defaults (HTTP port 80, HTTPS port 443, NNTP port 119,
 and inbound SMTP port 25 with fallback):
 
 ```sh
-./binaries/gospool
+"$PROJECT_TMP_DIR/go/bin/gospool"
 ```
 
 For unprivileged local ports:
 
 ```sh
-PORT=8080 HTTPS_PORT=8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 ./binaries/gospool
+PORT=8080 HTTPS_PORT=8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/gospool"
 ```
 
-On first start the server creates its configuration and prints a one-time
-setup token to stderr. Open `http://127.0.0.1:8080/server/auth/setup` (or the
-configured HTTP address) to create the initial administrator. The token
-digest is removed after setup succeeds.
+On first start the server creates its configuration and displays the one-time
+setup token only on an interactive operator terminal. Open
+`http://127.0.0.1:8080/server/administration/setup` (or
+`/server/{admin_path}/setup` when the admin path is customized) to complete the
+setup wizard. If no interactive terminal is available, the token hash remains
+pending; root can rotate the token with `--maintenance setup-token` from an
+interactive terminal. The token digest is removed after setup succeeds.
 
-The CLI is built as `binaries/gospool-cli`. Running it without arguments
-auto-selects the native GUI when available or the TUI in a terminal. An
-optional `make build-gui` target builds a separate desktop GUI artifact for
-Linux, macOS, and Windows. Its `display.mode` configuration accepts `auto`,
-`gui`, or `tui`. The default CLI remains static and does not include GUI
-libraries. The TUI and GUI include the currently supported actions for groups,
-articles, tokens, peers, subscriber add/invite/CSV import, moderation, users,
-organizations, audit records, webhook endpoints, and delivery history. Webhook
-events are signed and queued durably with bounded retry history. Peer-state and
-TLS-expiry webhook event producers are not yet connected. TUI revoked-session
-re-login, cluster health refresh and promotion, and CLI self-update remain
-incomplete. INN/Mailman/mbox import jobs and configuration reload remain
-incomplete. See
+The CLI is built as `$PROJECT_TMP_DIR/go/bin/gospool-cli`. Running it without
+arguments opens the TUI when an interactive terminal is available. A separate
+optional GUI artifact is built by CI for Linux, macOS, and Windows; it is
+dynamically linked and requires the platform graphics loader. Its `display.mode`
+configuration accepts `auto`, `gui`, or `tui`. The TUI and GUI include the
+currently supported actions for groups, articles, tokens, peers, subscriber
+add/invite/CSV import, moderation, users, organizations, audit records, webhook
+endpoints, and delivery history. Webhook events are signed and queued durably
+with bounded retry history. Peer-state changes and TLS renewal/expiry checks
+also produce webhook events. CLI self-update is implemented; TUI revoked-session
+re-login and cluster health refresh/promotion remain incomplete. CLI import
+supports INN, Mailman 2/3, and mbox through the server-admin API, with source
+files placed under `DATA_DIR/imports`. The configuration reload endpoint is
+available, while some runtime integrations such as ACME renewal settings still
+need completion. See
 [CLI documentation](docs/cli.md) for the command tree and exact coverage gaps.
 The client supports English (`en`), Spanish (`es`), French (`fr`), Arabic
 (`ar`), German (`de`), Italian (`it`), Chinese (`zh`), and Japanese (`ja`);
@@ -171,11 +180,11 @@ require an administrator or appropriately assigned group moderator credential.
 For example:
 
 ```sh
-./binaries/gospool-cli --server http://127.0.0.1:8080 groups
-./binaries/gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups create comp.example "Example group"
-./binaries/gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups update comp.example visibility=private
-./binaries/gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups show comp.example
-./binaries/gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups delete comp.example
+gospool-cli --server http://127.0.0.1:8080 groups
+gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups create comp.example "Example group"
+gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups update comp.example visibility=private
+gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups show comp.example
+gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups delete comp.example
 ```
 
 ## Configuration

@@ -46,6 +46,9 @@ maintainer_email: git-admin@casjaysdev.pro
 - Mailing-list subscriber management: join, leave, digest vs. real-time, held messages
 - Mailman-style web interface: subscriber self-service (public routes) + full admin panel (at `/server/{admin_path}/`)
 - Project-specific admin section `/server/{admin_path}/groups`: server-rendered group lifecycle forms for creating, renaming, configuring, and deleting groups; requires the server-admin session and CSRF validation
+- Project-specific admin section `/server/{admin_path}/peers`: manage NNTP peer endpoints, encrypted credentials, wildmat filters, and connection tests; requires the server-admin session and CSRF validation
+- Project-specific admin section `/server/{admin_path}/peer-controls`: review held peer control messages and explicitly approve, reject, or ignore them; requires the server-admin session and CSRF validation
+- Project-specific admin section `/server/{admin_path}/nodes`: inspect cluster nodes and manage node identity and join tokens through server-rendered pages; requires the server-admin session and CSRF validation
 - Email-command interface for subscription management (`SUBSCRIBE`, `UNSUBSCRIBE`, `DIGEST`, `HELP`) with confirmation token flow
 - Moderation: post approval queue (web + email-based approve/reject), moderator promotion/demotion, rejection with reason; per-origin trust bypass — known subscribers posting via authenticated NNTP or from a whitelisted address skip the hold queue even on moderated groups; other non-members follow the per-group posting policy (default `hold`), with explicit sender overrides; emergency moderation flag forces all posts to queue regardless of trust
 - Cross-posting: article appears in all target groups, duplicate delivery suppressed per-subscriber
@@ -207,7 +210,7 @@ YAML config file (see PART 5). Configurable areas:
 
 ### API routes
 
-All paths below are canonical routes under `/api/{api_version}`. Template-owned health, authentication, user, organization, server-admin, OpenAPI, and metrics routes are defined by their AI.md PARTs and are not duplicated here.
+All paths below are canonical routes under `/api/{api_version}`, except the explicitly marked unversioned autodiscovery route. Template-owned route behavior is defined by AI.md. This inventory also records routes explicitly implemented by this project where AI.md describes the feature but omits the operation from its API table; those template inventory gaps are tracked in the external TODO.SERVER.md.
 
 | Method | Path | Auth | Purpose | Request / response summary |
 |--------|------|------|---------|-----------------------------|
@@ -218,12 +221,17 @@ All paths below are canonical routes under `/api/{api_version}`. Template-owned 
 | DELETE | `/groups/{group}` | Server admin or owning org owner/admin | Delete a group | No body; returns deletion result |
 | GET | `/groups/{group}/articles` | Public for public groups; otherwise session | Browse group articles | Pagination/search filters; returns article headers and IDs |
 | GET | `/articles/{message_id}` | Public for public groups; otherwise session | Fetch an article | Returns article headers and body metadata |
+| GET | `/articles/search` | Public | Search public articles | Optional group, sender, subject, RFC3339 time-range, and limit filters; returns public article summaries |
+| POST | `/articles/{message_id}/cancel` | Server admin | Cancel an active article | No body; returns the message ID and cancelled state |
 | POST | `/groups/{group}/subscriptions` | Session | Subscribe to a group | Delivery mode and confirmation data; returns subscription state |
 | GET | `/groups/{group}/subscriptions` | Session or group moderator | List subscriptions or current membership | Returns caller membership; moderator scope returns paginated membership summaries |
 | GET | `/groups/{group}/subscriptions/requests` | Assigned group moderator or server admin | List confirmed pending membership requests for a public moderated-membership group | Pagination; returns request ID, requester username, request time, and optional plain-text comment; does not expose requester email |
 | POST | `/groups/{group}/subscriptions/requests/{subscription_id}` | Assigned group moderator or server admin | Approve or reject a confirmed pending membership request | JSON `decision` is `approve` or `reject`; returns the resulting request state; decisions are audited |
 | PATCH | `/groups/{group}/subscriptions` | Session | Change own delivery preferences | Delivery mode and tag preferences; returns updated membership |
 | DELETE | `/groups/{group}/subscriptions` | Session or group moderator | Unsubscribe self or remove a member | Returns operation result without disclosing unrelated membership data |
+| GET, POST, PATCH, DELETE | `/groups/{group}/subscribers` | Server admin or authorized group manager | List, add, update, or remove a subscriber | GET is paginated; POST accepts one user ID or email and delivery mode; PATCH changes a subscriber's delivery mode; DELETE accepts a user ID |
+| POST | `/groups/{group}/subscribers/import` | Server admin or authorized group manager | Import subscriber delivery settings | CSV with `user_id,delivery_mode` header; optional `dry_run`; returns imported, skipped, and invalid row counts |
+| POST | `/groups/{group}/senders/{action}` | Server admin or authorized group manager | Add or remove a sender hold rule | Action is `hold` or `unhold`; JSON `sender_pattern`; returns the updated rule summary |
 | GET | `/groups/{group}/moderation` | Assigned moderator or admin | List held articles | Pagination; returns pending article summaries |
 | POST | `/groups/{group}/moderation/{message_id}` | Assigned moderator or admin | Approve or reject a held article | Decision and optional reason; returns updated moderation state |
 | GET, POST | `/server/{admin_path}/groups/{group}/moderators` | Server admin session; POST requires CSRF | List, promote, or demote a group's moderators | POST accepts `username` and `action` (`grant` or `revoke`); grants require an active, verified user |
@@ -233,6 +241,29 @@ All paths below are canonical routes under `/api/{api_version}`. Template-owned 
 | PATCH | `/peers/{peer}` | Server admin | Update a peer | Partial peer settings; returns peer summary |
 | DELETE | `/peers/{peer}` | Server admin | Remove a peer | Returns deletion result |
 | POST | `/peers/{peer}/test` | Server admin | Test NNTP connectivity and authentication | No body; returns bounded handshake result |
+| GET | `/server/{admin_path}/nodes` | Server admin bearer token | List cluster nodes | Returns node identity, public URL, status, version, and heartbeat time; private IPs are omitted |
+| POST | `/server/{admin_path}/nodes/token` | Server admin bearer token | Generate a one-time cluster join token | Optional label; returns plaintext token once and expiry |
+| POST | `/server/{admin_path}/nodes/join` | One-time join token | Register a joining node | Requires matching application version; consumes the token atomically with node registration |
+| POST | `/server/{admin_path}/nodes/leave` | Server admin bearer token | Remove this node from the cluster | Removes only the current node |
+| GET | `/server/{admin_path}/nodes/{node}` | Server admin bearer token | Read cluster node details | Returns node metadata and system, database, and Tor status |
+| GET, PATCH | `/server/{admin_path}/nodes/settings` | Server admin bearer token | Read or update this node's identity settings | ID is immutable after joining; display name and validated public HTTPS URL are configurable |
+| GET | `/server/{admin_path}/users/invites` | Server admin bearer token | List user invite summaries | Returns username, status, expiration, and use limits; never returns token hashes or previously issued codes |
+| POST | `/server/{admin_path}/users/invites` | Server admin bearer token | Create a single-use user invite | JSON username and optional RFC3339 expiration; returns invite ID and raw code once |
+| GET | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Read a user invite summary | Returns status and expiration without the code or token hash |
+| DELETE | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Revoke an active user invite | Marks the invite revoked and preserves its status history |
+| GET, POST | `/server/client-admin/users` | Server admin | List users or create an invitation | GET is paginated; POST accepts username and email and returns a one-time invite path |
+| PATCH | `/server/client-admin/users/{user_id}` | Server admin | Suspend or unsuspend a user | JSON `suspended` boolean; returns the updated state |
+| GET, POST | `/orgs/{slug}/invites` | Organization owner or admin | List pending invitations or send an invitation email | POST accepts email, role, and optional RFC3339 expiry; raw token is never returned |
+| DELETE | `/orgs/{slug}/invites/{invite_id}` | Organization owner or admin | Revoke a pending invitation | Returns 404 when the invitation is absent or no longer pending |
+| GET | `/orgs/{slug}/security/sessions` | Organization owner or admin | List active member sessions | Returns member username and session creation, activity, and expiry timestamps; omits IP and user-agent data |
+| GET, PATCH | `/orgs/{slug}/email` | Organization owner or admin | Read or update organization email settings | GET returns current settings; PATCH accepts a bounded preferences object and returns the saved settings |
+| POST | `/orgs/{slug}/transfer` | Organization owner with password confirmation | Transfer organization ownership | JSON `user_id` and current password; returns the completed transfer state |
+| POST | `/server/{admin_path}/orgs` | Server admin | Create an organization | Organization settings; returns the created organization |
+| POST | `/server/{admin_path}/orgs/invites` | Server admin session with CSRF | Create an organization invite code | No body; returns a one-time creation code |
+| GET, PUT | `/server/{admin_path}/network/geoip` | Server admin session | Read or save GeoIP country settings | GET returns settings and presets; PUT accepts updated settings and returns the saved configuration |
+| GET | `/server/{admin_path}/reports` | Server admin session | Search sanitized browser reports | Optional type, date, and source filters; returns up to 500 sanitized entries |
+| GET | `/server/{admin_path}/reports/{type}` | Server admin session | Filter sanitized reports by type | Optional date and source filters; returns up to 500 matching entries |
+| POST | `/server/{admin_path}/moderation/users/{id}/sessions/revoke` | Server admin bearer token | Revoke a user's active sessions | No body; returns the number of revoked sessions |
 | POST | `/imports/{format}` | Server admin | Import INN, Mailman 2/3, or mbox data | Format-specific source options and dry-run flags; returns counts and errors |
 | GET | `/webhooks` | Server admin | List webhooks | Pagination; returns endpoint metadata with secrets redacted |
 | POST | `/webhooks` | Server admin | Add a webhook | URL, events, and signing secret; returns endpoint metadata |
@@ -243,6 +274,8 @@ All paths below are canonical routes under `/api/{api_version}`. Template-owned 
 | GET | `/audit-logs/export` | Server admin | Export audit events | Date/filter query; returns CSV or JSON download |
 | GET | `/server/status` | Server admin | Read operational status | Returns listener, queue, storage, peer, and bounce summaries |
 | POST | `/server/config/reload` | Server admin | Request config reload | No body; returns reload result and pending-restart settings |
+| GET | `/api/autodiscover` (unversioned) | Public | Discover API version, public origins, exposed overlay addresses, and published CLI/agent versions | Standard `{ok,data}` envelope; never includes credentials, admin path, or internal node addresses |
+| GET | `/cli/binaries/{filename}` | Public | Download a published CLI binary | Release binary is served only when its SHA-256 matches the operator-provided release manifest |
 
 NNTP, NNTPS, SMTP, Tor, and I2P protocol surfaces are not HTTP API routes; their command and wire behavior is specified in the corresponding AI.md PARTs and SPEC.md overrides.
 

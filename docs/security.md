@@ -97,6 +97,15 @@ management. The admin token page is available at
 created. Browser security and network reports use the separate append-only
 intake and review page documented above.
 
+Enabled OIDC and SAML providers start browser sign-in under
+`/server/auth/oidc/{provider}` and `/server/auth/saml/{provider}`; LDAP providers
+use `/server/auth/ldap/{provider}`. New external accounts must confirm a local
+username at `/server/auth/external/username`. Provider subjects are stored as
+stable external identity links, separate from mutable local usernames. LDAP
+passwords are checked against the configured directory over the configured
+TLS mode. Configure the provider's claim or attribute mappings and administrator
+groups before enabling sign-in.
+
 ## Debug endpoints
 
 The `/debug/*` routes exist only when `--debug` or `DEBUG=true` enables them.
@@ -117,8 +126,11 @@ and group-management forms are server-rendered and use CSRF tokens.
 Each HTTP request receives a UUID v4 request ID that is returned in
 `X-Request-ID` and included in internal-error and rate-limit logs. Per-client
 HTTP limits and persistent failed-authentication lockouts are configurable on
-the administrator security page. Failed-login attempts are process-local and
-reset when the server restarts.
+the administrator security pages. Per-IP failure counters are process-local
+and reset when the server restarts; per-account failures and active locks are
+stored persistently and are shared by regular users and administrators. An
+allowlisted client IP bypasses account lockout tracking. Administrators can
+review and unlock accounts at `/server/{admin_path}/security/locked-accounts`.
 
 ## Operational notes
 

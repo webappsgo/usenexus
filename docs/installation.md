@@ -5,23 +5,30 @@
 Go compilation uses the project’s Go Docker image:
 
 ```sh
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
 make build
 ```
 
-The server binary is written to `binaries/gospool`. `make test` runs the
+The server binary is written to `$PROJECT_TMP_DIR/go/bin/gospool`. `make test` runs the
 Stylelint, Go, and shell checks, coverage-enforced Go tests, and basic Docker
 binary checks.
 
 ## Run the server
 
 ```sh
-./binaries/gospool --config /path/to/config --data /path/to/data
+"$PROJECT_TMP_DIR/go/bin/gospool" --config /path/to/config --data /path/to/data
 ```
 
 On first start, GoSpool creates `server.yml`, generates an installation
-encryption key, and prints a one-time setup token to stderr. Visit
-`/server/auth/setup` at the configured HTTP address to create the first
-administrator. Protect the token output and configuration directory.
+encryption key, and displays the one-time setup token only on an interactive
+operator terminal. Visit
+`/server/{server.admin_path}/setup` (default: `/server/administration/setup`)
+at the configured HTTP address to complete the server-rendered setup wizard.
+If startup has no interactive terminal, root can run
+`gospool --maintenance setup-token` from an interactive terminal. This
+atomically replaces the pending token digest and invalidates the old token.
+Rotation is refused after setup completes. Protect the token output and
+configuration directory.
 
 The server starts HTTP and NNTP listeners and, unless disabled, an inbound SMTP
 listener. The NNTP reader supports core group, article, date, posting, and
@@ -45,7 +52,7 @@ appropriate service setup. For local development, use unprivileged ports, for
 example:
 
 ```sh
-PORT=8080 NNTP_PORT=1119 SMTP_IN_PORT=2525 ./binaries/gospool
+PORT=8080 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/gospool"
 ```
 
 This sets the HTTP, plain NNTP, and inbound SMTP ports. The HTTP listener is

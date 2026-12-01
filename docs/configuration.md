@@ -6,6 +6,18 @@ the earlier value; maps merge by key. Hidden files, backups, unsupported
 extensions, and symlinks that resolve outside `yaml.d/` are ignored. For
 example, maintenance settings belong in `yaml.d/maintenance.yml`:
 
+CLI release downloads are configured in the same area file. The default
+directory is `{data_dir}/cli`; releases are operator-provisioned with a
+`version.txt`, a `sha256.txt` manifest, and platform binaries. Downloads are
+public by default; enable `require_auth` to require a valid bearer token.
+
+```yaml
+cli:
+  binary_download:
+    dir: "{data_dir}/cli"
+    require_auth: false
+```
+
 Boolean settings accept case-insensitive forms such as `true`/`false`,
 `yes`/`no`, `1`/`0`, `on`/`off`, and `enable`/`disable`. An invalid value in
 configuration or an environment variable logs a warning and keeps the
@@ -120,6 +132,7 @@ server:
       privacy: ""
       terms: ""
   notifications:
+    retention_days: 30
     email:
       smtp:
         host: ""
@@ -259,10 +272,11 @@ The implemented configuration fields are:
 | `server.metrics.auth.tokens.*` | generated | Per-service bearer credentials stored in `secrets.yml`; never put live tokens in `server.yml`. |
 | `server.metrics.auth.allow_unauthenticated` | `false` | Skips metrics token checks; only use behind a trusted firewall. |
 | `server.metrics.include_system` / `.include_runtime` | `true` | Controls host CPU, memory, data-directory disk, process, and Go runtime metric families. |
-| `server.metrics.loki.max_entries` / `.max_age` | `1000` / `1h` | Bounds recent sanitized logs exposed through the Loki service. |
+| `server.metrics.loki.max_entries` / `.max_age` | `1000` / `1h` | Bounds the in-memory sanitized log buffer; the current build has no outbound Loki sink and reports `disabled`. The status endpoint never returns log content or sink details. |
 | `server.metrics.duration_buckets` / `.size_buckets` | standard buckets | Histogram buckets for HTTP request duration and size metrics. |
 | `server.mode` | `production` | `MODE` can override it. |
 | `server.fqdn` | empty | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
+| `server.public_origin` | empty | Trusted absolute HTTPS origin for account activation links; `PUBLIC_ORIGIN` provides an environment override. When empty, user activation links use the first valid hostname in `DOMAIN`. |
 | `server.ssl.enabled` | `false` | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available. HTTP TLS uses the separate `server.https_port` listener. |
 | `server.ssl.cert` / `server.ssl.key` | empty | Optional certificate and key paths; relative paths resolve under the config directory's `ssl/` folder. Configure both or neither. |
 | `server.ssl.min_version` | `TLS1.2` | Minimum TLS version for NNTPS (`TLS1.2` or `TLS1.3`). |
@@ -295,6 +309,7 @@ The implemented configuration fields are:
 | `smtp_in.max_recipients` | `50` | Maximum accepted list recipients per SMTP transaction. |
 | `smtp_in.max_connections` | `256` | Maximum concurrent inbound SMTP connections. |
 | `server.notifications.email.smtp.host` | empty | Outbound relay hostname. Empty triggers first-run detection across loopback, Docker gateway, default gateway, FQDN, global IPv4, `mail.{fqdn}`, and `smtp.{fqdn}` candidates. |
+| `server.notifications.retention_days` | `30` | Keeps WebUI notification records for 1–3650 days; the daily security cleanup removes expired records. |
 | `server.notifications.email.smtp.port` | `587` | Outbound relay port. Detection checks 25, 465, then 587. Port 465 selects implicit TLS in `auto` mode. Invalid numeric/range values fall back to 587 with a warning. |
 | `server.notifications.email.smtp.username` / `.password` | empty | Optional relay credentials; the SMTP password is stored in `secrets.yml`, and authentication is sent only after TLS is established. |
 | `server.notifications.email.smtp.tls` | `auto` | `auto`, `starttls`, `tls`, or `none`; auto uses implicit TLS on 465 and STARTTLS when offered on other ports. Unknown values fall back to `auto` with a warning. |

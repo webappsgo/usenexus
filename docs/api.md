@@ -4,12 +4,28 @@ The current API base is `/api/v1`. The version segment comes from
 `server.api_version`. Routes below are public unless the access column says
 otherwise. Public read routes do not require a token.
 
+The administrator role API at `/api/v1/server/{admin_path}/roles` lists roles,
+creates custom roles from the canonical `read`, `write`, `delete`, and
+`moderate` permissions, and reads, updates, or deletes a role by ID. Built-in
+roles are immutable. Deleting a custom role requires a
+`replacement_role_id`; affected users are reassigned in the same transaction.
+The server-rendered `/server/{admin_path}/roles` page supports creating and
+deleting custom roles without JavaScript.
+
 Every HTTP response includes an `X-Request-ID`. A valid UUID v4 supplied in
 `X-Request-ID`, `X-Correlation-ID`, or `X-Trace-ID` is propagated; otherwise
 the server generates one. Rate-limited requests return HTTP 429, a
 `Retry-After` header, and `{"ok":false,"error":"RATE_LIMITED","message":"Too many requests"}`.
 API routes do not end with `/`; a trailing slash receives a permanent redirect
 to the canonical path (for example, `/api/v1/` redirects to `/api/v1`).
+
+Administrator page settings are available at
+`/api/v1/server/{admin_path}/pages`. The collection returns all settings;
+individual `about`, `privacy`, `terms`, and `contact` resources support GET
+and PATCH. The `about`, `privacy`, `terms`, and `help` resources support DELETE
+to remove their override. POST to `/{page}/preview` returns sanitized Markdown
+HTML without saving. Requests require an administrator session with CSRF
+verification or a write-capable administrator bearer token for changes.
 
 Health JSON reports project/build/runtime metadata, enabled features, cached
 component checks, and aggregate request statistics. `healthy`, `degraded`, and
@@ -59,8 +75,12 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/server/help` | Public | Structured help sections for the web archive, API, NNTP, accounts, and administration. |
 | `GET` | `/api/v1/server/auth/login` | Public | Login form descriptor for API clients; `POST` on the same path authenticates administrators and regular users. |
 | `GET` | `/api/v1/server/auth/register` | Public while registration is open | Registration form descriptor; unavailable when user registration is disabled or private. |
+| `GET`, `POST` | `/server/auth/activate/{token}` | Public, one-time activation token | GET validates the token and renders a password form; CSRF-protected POST sets the password and consumes the token atomically. |
+| `POST` | `/api/v1/server/{admin_path}/users` | Server administrator | Creates a `pending_activation` account and returns a one-use activation URL only when email delivery is unavailable. |
 | `GET` | `/api/v1/server/healthz` | Public | Public-safe project, build, runtime, feature, component-check, and aggregate request-statistics health response. Returns 503 only when a critical database or disk check is unhealthy. |
 | `GET` | `/api/healthz` | Public | Unversioned alias of the versioned health API. |
+| `GET` | `/api/autodiscover` | Public, unversioned | Returns project/version, current API version, public origins, exposed Tor/I2P addresses, and checksum-verified CLI/agent release metadata and minimum versions. The response contains no admin path, secrets, or internal addresses. |
+| `GET` | `/api/v1/cli/binaries/{filename}` | Public | Downloads a CLI release binary only when it matches the SHA-256 manifest in `DATA_DIR/cli`; otherwise returns 404. |
 | `GET` | `/api/v1/server/privacy` | Public | Deployment privacy settings and disclosures. |
 | `GET` | `/api/v1/server/terms` | Public | Terms of service content. |
 | `GET` | `/api/v1/groups` | Public groups anonymously; includes private groups for signed-in users or administrators | Lists visible groups. |
@@ -73,11 +93,33 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/groups/{group}/moderation/{message_id}` | Signed-in group moderator or server administrator | Approves or rejects a held article with an optional reason. |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/groups/{group}/subscribers` | Signed-in group moderator or server administrator | Lists subscribers, adds an active verified user, changes delivery mode, or removes a subscriber. |
 | `POST` | `/api/v1/groups/{group}/subscribers/import` | Signed-in group moderator or server administrator | Imports up to 1,000 CSV rows (`user_id,delivery_mode`, maximum 1 MiB); `?dry_run=true` validates without writing. |
+| `GET` | `/api/v1/server/{admin_path}/moderation/users` | Server administrator | Lists regular users with `q`, `status`, `role`, `limit`, and `offset` filters; email addresses are masked. |
+| `GET` | `/api/v1/server/{admin_path}/moderation/users/{id}` | Server administrator | Reads one user's masked profile, security status, recent login history, and daily API request totals. |
+| `DELETE` | `/api/v1/server/{admin_path}/moderation/users/{id}` | Server administrator | Requires exact username confirmation and a 10–500 character reason; disables login and schedules deletion after 30 days. |
+| `POST` | `/api/v1/server/{admin_path}/moderation/users/{id}/disable` | Server administrator | Disables login and revokes active sessions; accepts no request body. |
+| `POST` | `/api/v1/server/{admin_path}/moderation/users/{id}/enable` | Server administrator | Enables login unless email verification is pending; accepts no request body. |
+| `POST` | `/api/v1/server/{admin_path}/moderation/users/{id}/sessions/revoke` | Server administrator | Revokes all active user sessions and returns the number revoked. |
+| `GET` | `/api/v1/server/{admin_path}/status` | Server administrator session or bearer token | Returns detailed operational status and component checks. |
+| `GET` | `/api/v1/server/{admin_path}/stats` | Server administrator session or bearer token | Returns uptime, request and connection counts, and server/users database-pool statistics. |
+| `POST` | `/api/v1/server/{admin_path}/restart` | Administrator session + CSRF, or write-capable bearer token | Requests a graceful process shutdown with exit status 75 so the installed service manager restarts it; active HTTP requests are drained. Returns `202` when accepted or `503` when no runtime restart signal is available. |
+| `GET` | `/api/v1/server/{admin_path}/nodes` | Server administrator bearer token | Lists cluster nodes without publishing private IP addresses. |
+| `POST` | `/api/v1/server/{admin_path}/nodes/token` | Write-capable server administrator bearer token | Generates a 15-minute, one-use join token; plaintext is returned once. Requires configured shared cluster storage. |
+| `POST` | `/api/v1/server/{admin_path}/nodes/join` | Write-capable server administrator bearer token | Joins this server to an existing cluster using a one-use join token. |
+| `POST` | `/api/v1/server/{admin_path}/nodes/leave` | Write-capable server administrator bearer token | Removes this server from the local cluster registry. |
+| `GET` | `/api/v1/server/{admin_path}/nodes/{node}` | Server administrator bearer token | Reads a node summary and its latest heartbeat telemetry without probing the remote node. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/nodes/settings` | Server administrator bearer token; PATCH requires write scope | Reads or updates local node identity. Node ID is editable only before joining; public URLs must pass public-origin validation and a health check. |
+| `POST` | `/api/v1/server/{admin_path}/orgs` | Server administrator | Creates an organization. |
 | `POST` | `/api/v1/server/{admin_path}/orgs/invites` | Administrator session + CSRF | Creates a one-time organization creation code. |
+| `GET`, `POST` | `/api/v1/server/{admin_path}/users/invites` | Server administrator bearer token | Lists invite summaries or creates a single-use invite for a fixed username. The raw code is returned only by creation. |
+| `GET`, `DELETE` | `/api/v1/server/{admin_path}/users/invites/{id}` | Server administrator bearer token | Reads invite status or revokes an active invite; responses never include the code or its hash. |
+| `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile` | Matching administrator session or bearer token | Returns the authenticated administrator's username and account email; other administrators' profiles are not exposed. |
+| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/password` | Matching administrator session + CSRF, or write-capable bearer token | Requires the current password and matching new password fields (12–1024 characters); changes the password and revokes that administrator's sessions and API tokens. |
+| `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile/token` | Matching administrator session or bearer token | Returns metadata for the newest API token with the secret masked, or `null` when none exists. |
+| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/token` | Matching administrator session + CSRF, or write-capable bearer token | Rotates the newest API token (or creates one when none exists) and returns its secret once. |
 | `GET`, `POST` | `/api/v1/server/{admin_path}/groups/{group}/moderators` | Server administrator session; POST requires CSRF verification | Lists assigned group moderators or grants/revokes a moderator role with `{"username":"name","action":"grant|revoke"}`. Grants require an active, verified user. |
 | `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile/security` | Administrator session or bearer token | Reads TOTP status, registered passkey names and timestamps, and remaining recovery-key count. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/totp/setup` | Administrator session + CSRF, or write-capable admin bearer token | Confirms the current password and returns the setup secret and QR payload. |
-| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/totp/enable` | Administrator session + CSRF, or write-capable admin bearer token | Verifies the authenticator code and returns recovery keys once, pending acknowledgement. |
+| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/totp/verify` | Administrator session + CSRF, or write-capable admin bearer token | Verifies the authenticator code and returns recovery keys once, pending acknowledgement. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` | Administrator session + CSRF, or write-capable admin bearer token | Acknowledges saved recovery keys and completes TOTP or passkey activation, or key regeneration. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/totp/disable` | Administrator session + CSRF, or write-capable admin bearer token | Requires the current password and authenticator code or recovery key. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/totp/recovery-keys` | Administrator session + CSRF, or write-capable admin bearer token | Requires the current password and authenticator code; returns replacement recovery keys once. |
@@ -91,12 +133,15 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/users/security/sessions` | User session or bearer token | Lists the current user's active sessions. |
 | `DELETE` | `/api/v1/users/security/sessions/{session_id}` | User session or bearer token | Revokes one of the current user's sessions. |
 | `GET` | `/api/v1/users/security/2fa` | User session or bearer token | Reads current-user TOTP status. |
-| `POST` | `/api/v1/users/security/2fa/enable` | User session or bearer token | Verifies TOTP and returns recovery keys pending acknowledgement. |
+| `POST` | `/api/v1/users/security/2fa/start` | User session + CSRF, or write-capable user bearer token | Starts password-confirmed TOTP enrollment and returns the secret, QR payload, and expiry. |
+| `POST` | `/api/v1/users/security/2fa/verify` | User session + CSRF, or write-capable user bearer token | Verifies the pending authenticator and returns one-time recovery keys plus an acknowledgement ID. |
 | `POST` | `/api/v1/users/security/2fa/disable` | User session or bearer token | Disables TOTP after password and one-time proof. |
 | `GET` | `/api/v1/users/security/recovery` | User session or bearer token | Reads recovery-key status. |
-| `POST` | `/api/v1/users/security/recovery/regenerate` | User session or bearer token | Rotates recovery keys and requires acknowledgement. |
-| `POST` | `/api/v1/users/security/recovery-keys/ack` | User session or bearer token | Acknowledges recovery keys and activates pending security credentials. |
-| `GET`, `POST` | `/api/v1/users/security/passkeys` | User session or bearer token | Lists passkeys or starts setup/registration using the `stage` field. |
+| `POST` | `/api/v1/users/security/recovery/regenerate` | User session + CSRF, or write-capable user bearer token | Rotates recovery keys and returns an acknowledgement ID. |
+| `POST` | `/api/v1/users/security/recovery-keys/ack` | User session + CSRF, or write-capable user bearer token | Accepts `{ "acknowledgement_id": "…", "acknowledged": true }` and activates only the pending credential bound to that one-time ID. |
+| `GET` | `/api/v1/users/security/passkeys` | User session or bearer token | Lists registered passkeys. |
+| `POST` | `/api/v1/users/security/passkeys/registration/start` | User session + CSRF, or write-capable user bearer token | Starts WebAuthn registration after current-password confirmation and returns creation options and a challenge ID. |
+| `POST` | `/api/v1/users/security/passkeys/registration/complete` | User session + CSRF, or write-capable user bearer token | Accepts the challenge ID, credential, and passkey name; verifies WebAuthn and returns one-time recovery keys and an acknowledgement ID. |
 | `DELETE` | `/api/v1/users/security/passkeys/{passkey_id}` | User session or bearer token | Revokes a passkey owned by the current user. |
 | `GET`, `POST` | `/api/v1/server/client-admin/users` | Administrator session or bearer token; POST requires CSRF or write access | Lists users or creates a single-use user invitation. |
 | `PATCH` | `/api/v1/server/client-admin/users/{user_id}` | Administrator session + CSRF, or write-capable admin bearer token | Suspends or unsuspends a user. |
@@ -111,6 +156,8 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/audit-logs` | Administrator session or bearer token | Searches audit events with the supported filters. |
 | `GET` | `/api/v1/audit-logs/export` | Administrator session or bearer token | Exports matching audit events as CSV or JSON. |
 | `GET` | `/api/v1/server/status` | Administrator session or bearer token | Reads operational health status for the client. |
+| `POST` | `/api/v1/server/config/reload` | Administrator session + CSRF, or write-capable admin bearer token | Reloads and validates configuration; returns applied settings and any pending restart reasons. The request has no body. |
+| `POST` | `/api/v1/imports/{format}` | Administrator session + CSRF, or write-capable admin bearer token | Imports `inn`, `mailman2`, `mailman3`, or `mbox` data from relative source paths under `DATA_DIR/imports`. Set `dry_run: true` to validate and count without writing. The server chooses the article spool path; source and target roots cannot be overridden. |
 | `GET` | `/api/v1/articles/{messageID}` | Public for public articles; signed-in user or administrator session for private articles | Returns article metadata; the body is not included. |
 | `POST` | `/api/v1/groups` | Administrator session + CSRF, or `adm_` bearer token with write access | Creates a group. |
 | `PATCH` | `/api/v1/groups/{group}` | Administrator session + CSRF, or `adm_` bearer token with write access | Updates group name, description, visibility, posting and non-member policies, emergency moderation, sender overrides, peer-exchange setting, and default delivery mode. |
@@ -121,6 +168,13 @@ The `.txt` suffix applies to versioned API routes.
 | `GET`, `POST` | `/api/v1/webhooks` | Administrator session or bearer token; POST requires CSRF or write access | Lists webhook endpoints without secrets or creates one with selected events and a signing secret. |
 | `GET`, `PATCH`, `DELETE` | `/api/v1/webhooks/{webhook}` | Administrator session or bearer token; mutations require CSRF or write access | Reads status and delivery history, updates or enables an endpoint, or removes it. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/ratelimit` | `adm_` Bearer token; PATCH requires a write-capable token | Reads or updates persisted per-client HTTP rate limits. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/settings` | Administrator session or bearer token; PATCH requires CSRF or write access | Reads or updates allowlist, blocklist, IP block, and per-account lockout settings. Lockout defaults are 5 failures in 15 minutes for a 15 minute lock, 10 in an hour for a one hour lock, and 15 in 24 hours for a permanent lock. |
+| `GET` | `/api/v1/server/{admin_path}/security/locked-accounts` | Administrator session or bearer token | Lists active per-account locks with kind, opaque account ID, expiry, and permanent-lock status. |
+| `DELETE` | `/api/v1/server/{admin_path}/security/locked-accounts/{kind}/{id}` | Administrator session + CSRF, or write-capable admin bearer token | Unlocks a user or administrator and clears its recorded failures. |
+| `GET`, `POST` | `/api/v1/server/{admin_path}/breaches` | Server administrator; POST requires CSRF or write access | Lists or reports a security breach. New records include severity-based notification deadlines and an initial timeline event. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/breaches/{breach_id}` | Server administrator; PATCH requires CSRF or write access | Reads a breach or updates its details and lifecycle status. Status changes must follow the detected → investigating → contained → notifying → remediated → resolved sequence. |
+| `POST` | `/api/v1/server/{admin_path}/breaches/{breach_id}/{investigate,contain,notify,resolve}` | Server administrator; requires CSRF or write access | Performs the named lifecycle action. Notification requires configured security contact email and successful delivery. |
+| `GET` | `/api/v1/server/{admin_path}/breaches/{breach_id}/{affected,timeline,report}` | Server administrator | Reads the affected-user count, event timeline, or report record. User identities are not currently disclosed. |
 | `GET`, `PUT` | `/api/v1/server/{admin_path}/network/geoip` | Administrator session; PUT requires CSRF | Reads or saves GeoIP country settings and operator-authored presets. |
 | `GET` | `/api/v1/server/{admin_path}/scheduler` | Administrator session | Lists persisted scheduler tasks. |
 | `GET` | `/api/v1/server/{admin_path}/scheduler/{id}` | Administrator session | Reads one task and its latest 100 recorded runs. |
@@ -129,20 +183,54 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/scheduler/{id}/enable` | Administrator session + CSRF | Enables a registered task. |
 | `POST` | `/api/v1/server/{admin_path}/scheduler/{id}/disable` | Administrator session + CSRF | Disables a task only when its policy permits it. |
 | `GET` | `/api/v1/server/{admin_path}/scheduler/{id}/history` | Administrator session | Returns the latest 100 recorded runs for a task. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/backup/settings` | Server administrator; PATCH requires CSRF or a write-capable bearer token | Reads or updates backup retention limits and the hourly incremental backup toggle. |
+| `POST` | `/api/v1/server/{admin_path}/backup/test` | Server administrator; requires CSRF or a write-capable bearer token | Verifies an existing full or incremental backup, including archive limits and SQLite integrity, without restoring it. Body: `{"backup_file":"…","password":"…"}` when encrypted. |
+| `GET`, `POST` | `/api/v1/server/{admin_path}/backup` | Server administrator; POST requires CSRF or a write-capable bearer token | Lists backup metadata or creates and verifies a backup. |
+| `GET`, `DELETE` | `/api/v1/server/{admin_path}/backup/{id}` | Server administrator; DELETE requires CSRF or a write-capable bearer token | Reads backup metadata or deletes an archive when no retained incremental depends on it. |
+| `GET` | `/api/v1/server/{admin_path}/backup/{id}/download` | Server administrator | Downloads a validated archive. |
 | `GET` | `/api/v1/server/swagger` | Public | Returns the current OpenAPI JSON document. |
 | `GET`, `POST` | `/api/v1/server/graphql` | Public | Read-only GraphQL endpoint. `GET` accepts `query`, optional `variables` JSON, and optional `operationName`; `POST` accepts a JSON request. |
 | `POST` | `/api/v1/server/auth/login` | Public | Authenticates an administrator or verified, active regular user; returns a bearer token or a partial-session challenge when second-factor verification is required. |
 | `POST` | `/api/v1/server/auth/2fa` | Partial-session | Completes a TOTP or passkey challenge and returns the account's bearer token. |
 | `POST` | `/api/v1/server/auth/recovery/use` | Partial-session | Completes login with a one-time recovery key and returns the bearer token and remaining-key count. |
+| `POST` | `/api/v1/server/auth/logout` | User or administrator bearer token | Revokes the presented bearer token and returns `{ "logged_out": true }`; it does not revoke other sessions or tokens. |
+| `POST` | `/api/v1/server/auth/refresh` | Exactly one administrator or regular-user session cookie plus its CSRF token | Atomically rotates the cookie session ID, invalidates the previous ID, and returns the new `expires_at`. Bearer tokens return `400`; requests carrying both session cookies return `400 AMBIGUOUS_SESSION`. |
+| `POST` | `/api/v1/server/auth/password/reset` | Public, rate-limited per source IP | Accepts a reset token and new password in JSON, consumes the token atomically, revokes existing user sessions, and never places the token in the URL. |
+| `POST` | `/api/v1/server/auth/verify` | Public | Consumes an email verification token and returns only `{ "verified": true }`; invalid, expired, and replayed tokens share one generic error. |
+| `POST` | `/api/v1/server/auth/register` | Public, when registration mode is open | Creates a regular-user account from username, email, and password; returns a masked email and `active` or `pending_verification` status. |
+| `POST` | `/api/v1/server/auth/password/forgot` | Public, rate-limited per source IP | Requests password-reset email using `identifier` or `email`; always returns a generic `202` response. |
+| `POST` | `/api/v1/server/auth/username/forgot` | Public, rate-limited per source IP | Accepts an email and always returns the same generic `202` response; sends a username reminder only when a verified account matches. |
+| `GET`, `POST` | `/api/v1/server/auth/activate/{token}` | Public | Validates a direct activation token without consuming it, then accepts a password to activate the account atomically. Invalid and consumed tokens share a generic `404`. |
+| `GET`, `POST` | `/api/v1/server/auth/invite/user/{token}` | Public | Validates an invite without consuming it, then atomically creates the fixed-username account from email and password. |
 | `POST` | `/api/v1/server/reports/{name}` | Public, rate-limited per source IP | Accepts sanitized browser reports for `csp`, `nel`, `deprecation`, `intervention`, `crash`, `error`, and `default`; returns 204 without echoing report data. |
 | `GET` | `/api/v1/server/{admin_path}/reports[/{type}]` | Administrator session or bearer token | Lists recent sanitized reports with optional `type`, `from`, `to`, and `source` filters. |
+| `GET` | `/api/v1/server/{admin_path}/admins/count` | Administrator session or bearer token | Returns only the aggregate administrator count; it does not list or reveal other administrator accounts. |
+| `DELETE` | `/api/v1/server/{admin_path}/admins/{username}` | Administrator session with CSRF or write-capable bearer token | Deletes a known non-primary administrator and its credentials, sessions, and account-owned records. |
+| `POST` | `/api/v1/server/{admin_path}/admins/{username}/disable` | Administrator session with CSRF or write-capable bearer token | Requires JSON `{ "reason": "…" }` (10–500 characters); disables the account, revokes tokens and sessions, and returns `username`, `status`, `changed`, and `active_sessions_revoked`. The final active administrator cannot be disabled. If the separate session store is unavailable, `503 CLEANUP_PENDING` reports the disabled state and the operation can be retried safely. |
+| `POST` | `/api/v1/server/{admin_path}/admins/{username}/enable` | Administrator session with CSRF or write-capable bearer token | Requires JSON `{ "reason": "…" }` (10–500 characters); restores login eligibility without restoring revoked credentials and returns change metadata. |
+| `POST` | `/api/v1/server/{admin_path}/admins/invite` | Administrator session with CSRF or write-capable bearer token | Creates an administrator invite and returns its URL once; only the token hash is stored. |
+| `GET` | `/api/v1/server/auth/invite/server/{token}` | Public | Validates an administrator invite without consuming it or revealing an account identity. |
+| `POST` | `/api/v1/server/auth/invite/server/{token}` | Public | Accepts an invite with username, email, and password; consumes one use atomically and returns only a masked email. |
 | `GET` | `/api/v1/users/tokens` | Regular-user bearer token | Lists the caller’s tokens with secrets redacted. |
 | `POST` | `/api/v1/users/tokens` | Regular-user bearer token with `read-write` or `global` scope | Creates a token; the secret is returned once. |
 | `GET` | `/api/v1/users/tokens/{id}` | Regular-user bearer token | Returns metadata for one of the caller's tokens without a token hash or secret. |
 | `DELETE` | `/api/v1/users/tokens/{id}` | Regular-user bearer token with `read-write` or `global` scope | Revokes one of the caller’s tokens. |
-| `GET`, `PATCH` | `/api/v1/users/settings` | Regular-user bearer session or token | Reads account, privacy, notification, and appearance settings; partially updates any category. |
+| `GET`, `PATCH` | `/api/v1/users/settings` | Regular-user bearer token | Reads account, privacy, event-level notification preferences, and appearance settings; partially updates supplied settings. |
+| `GET`, `PATCH` | `/api/v1/users/consents` | Regular-user bearer token | Reads the caller's latest consent values and append-only history, or records optional-category changes using the current server policy version. |
+| `POST` | `/api/v1/users/consents/import` | Regular-user bearer token | Imports the caller's percent-encoded cookie consent snapshot as a user assertion; it does not prove when or how the choice was made. |
+| `GET`, `DELETE` | `/api/v1/users/notifications` | Regular-user bearer token | Reads the caller's notification history or clears it; security events remain in the audit log. |
+| `POST` | `/api/v1/users/notifications/{notification_id}/read` | Regular-user bearer token with write scope | Marks one of the caller's notifications as read. |
+| `POST` | `/api/v1/users/notifications/read-all` | Regular-user bearer token with write scope | Marks all of the caller's notifications as read. |
+| `GET`, `PATCH` | `/api/v1/users/notifications/preferences` | Regular-user bearer token | Reads or updates event-level WebUI and Email preferences; required security events remain enabled. |
 | `GET` | `/api/v1/users?q={query}` | Public | Searches public profiles with search visibility enabled; queries require at least two characters. |
 | `GET` | `/api/v1/users/{username}` | Public | Returns a public profile; private profiles return 404, and email appears only when the user opts in. |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/users/avatar` | User session or bearer token | Reads the caller's avatar, uploads a raster image (2 MB maximum), rejects external URLs, or resets to Gravatar. |
+| `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/orgs/{slug}/avatar` | Organization member; writes require owner or admin | Reads or uploads an organization avatar, rejects external URLs, or resets it to the built-in default. |
+| `GET` | `/uploads/avatars/{owner_type}_{owner_id}_{size}.png` | Public owner, or authenticated owner/member for private profiles | Serves only generated PNG variants; private variants are not cached. |
+| `GET`, `POST` | `/api/v1/orgs/{slug}/invites` | Organization owner or admin; session writes require CSRF | Lists pending invitations or sends a new invitation email. Owner may assign `member` or `admin`; admins may assign only `member`. Raw invite tokens are never returned. |
+| `DELETE` | `/api/v1/orgs/{slug}/invites/{invite_id}` | Organization owner or admin; session requests require CSRF | Revokes a pending invitation. |
+| `GET` | `/api/v1/orgs/{slug}/security/sessions` | Organization owner or admin | Lists active member sessions using usernames and creation, activity, and expiry timestamps; no IP address, user agent, or credential data is exposed. |
+| `GET`, `POST` | `/orgs/invite/accept/{token}` | Signed-in user; POST requires CSRF and verified email match | GET renders a confirmation without consuming the invite; POST atomically consumes it and creates membership. |
 | `GET` | `/api/v1/server/{admin_path}/email` | Administrator session | Returns outbound SMTP settings with the password redacted. |
 | `PATCH` | `/api/v1/server/{admin_path}/email` | Administrator session + CSRF | Saves SMTP and sender settings, then tests the relay handshake. Environment overrides retain precedence. |
 | `POST` | `/api/v1/server/{admin_path}/email/test` | Administrator session + CSRF | Sends the built-in test email to the supplied recipient. |
@@ -157,6 +245,10 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/users/domains/{domain}/dns` | Regular-user session or bearer token | Returns verification and routing instructions. |
 | `GET`, `POST` | `/api/v1/users/domains/{domain}/ssl` | Regular-user session or bearer token | Reads SSL state or issues a certificate; DNS-01 accepts a Cloudflare API token. |
 | `POST` | `/api/v1/users/domains/{domain}/ssl/renew` | Regular-user session or bearer token | Forces renewal using the saved challenge configuration. |
+| `PATCH` | `/api/v1/orgs/{slug}` | Organization owner or admin | Updates organization profile settings using the canonical organization resource route. |
+| `GET` | `/api/v1/orgs/{slug}/members/{member_id}` | Organization member or caller allowed to view public member listings | Reads a member summary subject to organization and profile visibility; hidden or inaccessible members return `404`. |
+| `GET`, `PATCH` | `/api/v1/orgs/{slug}/email` | Organization owner or admin | Reads or updates organization email preferences. |
+| `POST` | `/api/v1/orgs/{slug}/transfer` | Organization owner with current-password confirmation | Transfers ownership to an active member using `user_id`. |
 | `GET`, `POST` | `/api/v1/orgs/{slug}/domains` | Organization member with profile management access | Lists or adds organization domains. |
 | `GET`, `DELETE` | `/api/v1/orgs/{slug}/domains/{domain}` | Organization member with profile management access | Reads or removes an organization domain. |
 | `POST` | `/api/v1/orgs/{slug}/domains/{domain}/verify` | Organization member with profile management access | Checks the ownership TXT record. |
@@ -168,6 +260,7 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/suspend` | Administrator session + CSRF | Suspends a domain with a required reason. |
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/unsuspend` | Administrator session + CSRF | Re-enables a suspended domain. |
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/ssl/renew` | Administrator session + CSRF | Forces certificate renewal. |
+| `POST` | `/api/v1/server/{admin_path}/ssl/renew` | Administrator bearer token with write scope | Renews the app-managed server certificate; system-managed and user-managed certificates return `409` with their source. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/network/tor` | Administrator bearer token; PATCH requires write scope | Reads Tor status and settings or updates settings. |
 | `POST` | `/api/v1/server/{admin_path}/network/tor/validate` | Administrator bearer token | Validates Tor settings without saving. |
 | `POST` | `/api/v1/server/{admin_path}/network/tor/restart` | Administrator session or write-capable bearer token | Restarts the Tor provider. |
@@ -222,7 +315,7 @@ with `server.metrics.root.enabled: false`.
 | --- | --- | --- |
 | Prometheus | `/server/metrics` or `/server/metrics/prometheus` | Prometheus exposition text |
 | Grafana | `/server/metrics/grafana` | Importable Grafana dashboard V2 resource JSON |
-| Loki | `/server/metrics/loki` | Bounded recent log entries in Loki stream JSON |
+| Loki | `/server/metrics/loki` | Read-only delivery status: enabled state, queue depth, last successful delivery time, and a stable failure code; no log content or sink details |
 
 The same services are available under `/api/{api_version}/server/metrics`,
 `/api/metrics`, and, when enabled, `/metrics`. Use the matching service token
@@ -301,7 +394,22 @@ Private group detail and article-list pages require an active user or administra
 appearance forms at `/users/settings`, `/users/settings/privacy`,
 `/users/settings/notifications`, and `/users/settings/appearance` work without
 JavaScript and require a valid user session plus CSRF token. The settings API
-returns those categories under `data` and accepts partial category objects.
+returns those categories under `data`; notification changes use the event-level
+`notifications.webui` and `notifications.email` maps. Required security events
+are synthesized as enabled and cannot be disabled.
+The server-rendered `/users/consents` page displays append-only account consent
+history and saves optional-category choices with CSRF protection. Its API
+accepts `PATCH {"consents":{"preferences":true,"analytics":false}}` and
+`POST /api/v1/users/consents/import` with a percent-encoded `cookie_consent`
+value; both bind entries to the authenticated caller and use the current server
+policy version.
+The `/users/notifications` page lists the account's notices and supports
+CSRF-protected mark-read, mark-all-read, and clear actions without JavaScript.
+The notification API is owner scoped and supports unread filtering with
+`?unread=true`. `GET` and `PATCH /api/v1/users/notifications/preferences`
+read and update event preferences; for example,
+`{"notifications":{"webui":{"profile_updated":false}}}` disables the
+optional profile-update notice while leaving required security events enabled.
 Public profiles are server-rendered at `/users/{username}` and use the same
 visibility and email opt-in rules as the public profile API.
 The server-rendered settings page at
@@ -321,9 +429,16 @@ or human-readable size threshold is reached. `nomail` and `announcement`
 preferences can be saved. `nomail` keeps the subscription active without
 outgoing email; `announcement` currently does not filter delivery to moderator
 and administrator posts.
-Email-command management, email-based moderation, imports, webhooks, and some
-routes from the full administrator API inventory in `AI.md` are not
-implemented yet. Moderated articles are held for web review at
+Email-command management, email-based moderation, the CLI migration command,
+and some routes from the full administrator API inventory in `AI.md` are not
+implemented yet. The admin import API uses format-specific fields: INN accepts
+`inn_spool_dir`, `active_file`, and `newsgroups_file`; Mailman 2 accepts
+`lists_dir`, `list`, and `skip_archives`; Mailman 3 accepts `database_dsn`,
+`mbox_file`, and `list`; mbox accepts `mbox_file`, `group`, and
+`create_group`. Optional `group_filter` and `skip_errors` apply where relevant.
+Import source files must be regular files under `DATA_DIR/imports`; path
+traversal, symlink escapes, client-selected spool roots, and unknown JSON fields
+are rejected. Moderated articles are held for web review at
 `/groups/{group}/queue`; moderator and server administrator forms approve or
 reject them with CSRF protection. Authenticated inbound peer feeds, NEWNEWS-based passive pull,
 and queued outbound peer feeds are available. Inbound `newgroup`, `rmgroup`,
