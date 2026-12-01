@@ -139,13 +139,15 @@ server:
       ssl_renewal: {schedule: "0 3 * * *", enabled: true}
       geoip_update: {schedule: "0 3 * * 0", enabled: true}
       blocklist_update: {schedule: "0 4 * * *", enabled: true, retry_on_fail: true, retry_delay: 1h}
+      ip_block_cleanup: {schedule: "@every 1m", enabled: true}
       security_cleanup: {schedule: "0 3 * * *", enabled: true}
       keyserver_retry: {schedule: "@every 15m", enabled: true}
       peer_feed_retry: {schedule: "@every 1m", enabled: true, retry_on_fail: true, retry_delay: 1m}
       webhook_delivery: {schedule: "@every 1m", enabled: true, retry_on_fail: true, retry_delay: 1m}
       digest_delivery: {schedule: "@every 15m", enabled: true, retry_on_fail: true, retry_delay: 15m}
-      cve_update: {schedule: "0 5 * * *", enabled: true, retry_on_fail: true, retry_delay: 1h}
+      cve_update: {schedule: "0 5 * * *", enabled: true, retry_on_fail: true, retry_delay: 5m}
       update_check: {schedule: "0 6 * * *", enabled: true}
+      public_ip_refresh: {schedule: "@every 12h", enabled: true}
       session_cleanup: {schedule: "@every 15m", enabled: true}
       token_cleanup: {schedule: "@every 15m", enabled: true}
       log_rotation: {schedule: "0 0 * * *", enabled: true}
@@ -211,10 +213,12 @@ database:
   driver: sqlite
 ```
 
-Scheduler configuration is loaded and validated. Custom-domain verification,
-SSL renewal, and pending-domain cleanup run on their configured schedules.
-The `digest_delivery` task checks for subscriber digest batches every 15
-minutes and retries temporary SMTP failures. Groups can use daily or weekly
+The built-in scheduler persists task state and run history, catches up missed
+runs within the configured window, isolates task panics, and applies per-task
+timeouts. Its task list is available in the server administrator page. The
+`security_cleanup` task retains released and expired IP-block history for the
+configured period. The `digest_delivery` task checks for subscriber digest
+batches every 15 minutes and retries temporary SMTP failures. Groups can use daily or weekly
 delivery windows, or a threshold trigger based on article count, total message
 size, or either configured threshold. The default remains daily delivery.
 
