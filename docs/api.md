@@ -229,7 +229,10 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/uploads/avatars/{owner_type}_{owner_id}_{size}.png` | Public owner, or authenticated owner/member for private profiles | Serves only generated PNG variants; private variants are not cached. |
 | `GET`, `POST` | `/api/v1/orgs/{slug}/invites` | Organization owner or admin; session writes require CSRF | Lists pending invitations or sends a new invitation email. Owner may assign `member` or `admin`; admins may assign only `member`. Raw invite tokens are never returned. |
 | `DELETE` | `/api/v1/orgs/{slug}/invites/{invite_id}` | Organization owner or admin; session requests require CSRF | Revokes a pending invitation. |
-| `GET` | `/api/v1/orgs/{slug}/security/sessions` | Organization owner or admin | Lists active member sessions using usernames and creation, activity, and expiry timestamps; no IP address, user agent, or credential data is exposed. |
+| `GET` | `/api/v1/orgs/{slug}/security/sessions` | Organization owner or admin | Paginated active member sessions with opaque session IDs, usernames, activity timestamps, IP addresses, and user agents; never exposes session tokens. |
+| `DELETE` | `/api/v1/orgs/{slug}/security/sessions/{session_id}` | Organization owner or admin | Ends a member session; an organization admin cannot end an owner's session. |
+| `DELETE` | `/api/v1/orgs/{slug}/members/me` | Organization member | Leaves the organization; the last owner must transfer ownership first. |
+| `POST` | `/api/v1/orgs/invite/accept/{token}` | Verified signed-in user | Accepts an invitation when the account email matches; returns a generic 404 for invalid or consumed tokens. |
 | `GET`, `POST` | `/orgs/invite/accept/{token}` | Signed-in user; POST requires CSRF and verified email match | GET renders a confirmation without consuming the invite; POST atomically consumes it and creates membership. |
 | `GET` | `/api/v1/server/{admin_path}/email` | Administrator session | Returns outbound SMTP settings with the password redacted. |
 | `PATCH` | `/api/v1/server/{admin_path}/email` | Administrator session + CSRF | Saves SMTP and sender settings, then tests the relay handshake. Environment overrides retain precedence. |
