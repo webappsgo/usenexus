@@ -67,6 +67,8 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/groups/{group}` | Public for public groups; signed-in user or administrator session/bearer token for private groups | Returns group settings and article watermarks. |
 | `GET` | `/api/v1/groups/{group}/articles` | Public for public groups; signed-in user or administrator session/bearer token for private groups | Returns up to 100 recent article summaries. |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/groups/{group}/subscriptions` | Signed-in user; group moderator for roster/removal actions | Reads own membership, requests a double-opt-in public-group subscription, updates confirmed delivery preferences, or unsubscribes/removes a member. Private-group membership is invitation-only. POST returns `202` while confirmation is pending. |
+| `GET` | `/api/v1/groups/{group}/subscriptions/requests` | Assigned group moderator or server administrator | Lists paginated email-confirmed membership requests for a public group with moderated membership. Returns request ID, username, creation time, comment, and status; never exposes requester email. |
+| `POST` | `/api/v1/groups/{group}/subscriptions/requests/{subscription_id}` | Assigned group moderator or server administrator | Approves or rejects a request with `{"decision":"approve"}` or `{"decision":"reject"}`; records the decision in the audit log. |
 | `GET` | `/api/v1/groups/{group}/moderation` | Signed-in group moderator or server administrator | Lists pending article summaries. |
 | `POST` | `/api/v1/groups/{group}/moderation/{message_id}` | Signed-in group moderator or server administrator | Approves or rejects a held article with an optional reason. |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/groups/{group}/subscribers` | Signed-in group moderator or server administrator | Lists subscribers, adds an active verified user, changes delivery mode, or removes a subscriber. |
@@ -244,7 +246,7 @@ token in the `X-CSRF-Token` header. API clients may use an `adm_` bearer token;
 token also has administrator access.
 
 Group updates accept any non-empty subset of `name`, `description`,
-`visibility`, `posting_policy`, `non_member_policy`, `emergency_moderation`,
+`visibility`, `membership_moderated`, `posting_policy`, `non_member_policy`, `emergency_moderation`,
 `hold_senders`, `accept_senders`, `reject_senders`, `discard_senders`,
 `peering_enabled`, and `default_delivery_mode`. Supplying a new `name` renames the group while
 preserving its article and subscription relationships.

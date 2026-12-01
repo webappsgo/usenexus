@@ -47,7 +47,7 @@ The group manager at `/server/{server.admin_path}/groups` lists all public and
 private groups and provides standard HTML forms to create, rename, update, and
 delete them. Mutations use the administrator session and CSRF token; no
 JavaScript is required. Group forms expose name, description, visibility,
-posting and non-member policies, peer-exchange setting, and the default
+moderated-membership setting, posting and non-member policies, peer-exchange setting, and the default
 delivery mode for new subscribers (`realtime`, `digest`, `nomail`, or
 `announcement`). Non-member policy supports `hold`, `reject`, `discard`, and
 `accept`, defaulting to `hold`. Address/glob sender overrides are checked in
@@ -73,8 +73,10 @@ reject them through CSRF-protected forms. Approval publishes the article and
 starts subscriber fanout. Administrators can promote and demote active,
 verified users through the no-JavaScript forms on the Groups page or the
 versioned moderator-management API. Per-origin trust is applied after sender
-overrides, while emergency moderation holds every post. Email-based moderation
-review and rejection notifications remain unavailable.
+overrides, while emergency moderation holds every post. Groups may enable
+moderated membership; requesters confirm their email before moderators review
+their optional reason in this queue. Membership decisions are recorded in the
+audit log and approved subscribers receive the normal joined event.
 
 The scheduler page at `/server/{server.admin_path}/scheduler` lists registered
 tasks and their last and next run state. Select a task to view its recent run

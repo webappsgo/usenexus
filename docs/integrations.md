@@ -22,10 +22,13 @@
 - Outbound SMTP can deliver registration verification and password-reset
   messages through `server.notifications.email.smtp`. The relay is tested at startup;
   account-email delivery is disabled if the handshake fails. The sender applies
-  the configured TLS mode and builds RFC 5322 multipart messages. All 27 default
+  the configured TLS mode and builds RFC 5322 multipart messages. All 31 default
   notification templates are embedded in the server; overrides in
   `{config_dir}/template/email/email_verify.tmpl` and
   `{config_dir}/template/email/password_reset.tmpl` are read on every send.
+  Moderated membership uses `subscription_request.tmpl` for moderator alerts
+  and `subscription_request_confirm.tmpl` for requesters after email
+  confirmation; custom files with those names are read on every send.
   Each template starts with `Subject: ...`, then a `---` separator and a
   plain-text body. Account templates use `{verify_link}` or `{reset_link}` as
   appropriate, plus `{recipient_email}`, `{app_name}`, `{fqdn}`, and `{expires}`;
