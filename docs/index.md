@@ -55,6 +55,6 @@ details are documented in the guides below.
 
 - [Project repository](https://github.com/webappsgo/usenexus)
 - [Project site](https://gospool.dev)
-- [OpenAPI document](https://gospool.dev/api/v1/server/swagger)
-- [GraphQL explorer](https://gospool.dev/server/docs/graphql)
+- OpenAPI document: `/api/v1/server/swagger`
+- GraphQL explorer: `/server/docs/graphql`
 - [MIT License](https://github.com/webappsgo/usenexus/blob/main/LICENSE.md)

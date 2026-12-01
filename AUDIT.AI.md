@@ -6,19 +6,21 @@ Started: 2026-11-30
 - [ ] Account recovery and auth provider flows required by AI.md PART 11 are incomplete: email verification, external username recovery, LDAP/OIDC/SAML, and server invites are absent from the registered router. Route inventory evidence: `src/server/route_drift_test.go`; run output: `/tmp/webappsgo/usenexus/test.log`.
 
 ## Pass 2: Code Quality
-- [ ] Windows elevation detection in `src/runtime/privilege_windows.go` returned `false` unconditionally, so administrator startup was misclassified and automatic update installation was skipped. The implementation and a Windows regression test are added; primary verification is pending.
+- [x] Windows elevation detection in `src/runtime/privilege_windows.go` returned `false` unconditionally, so administrator startup was misclassified and automatic update installation was skipped. It now checks membership in the built-in Administrators SID and has a regression test. Windows execution remains unverified; primary-session cross-compilation passed.
 
 ## Pass 3: Logic
 - [ ] AI.md PART 11 privacy, security and compliance operations are not implemented: consent history, data export/deletion state, organization security audit, locked accounts, breach and compliance workflows.
-- [ ] AI.md PART 14 server-admin user CRUD routes are not registered, despite multi-user being activated by IDEA.md. `src/server/route_drift_test.go` reports the missing detail, update and delete routes.
+- [ ] AI.md PART 14 server-admin user creation, moderation detail, update, and deletion routes remain incomplete despite multi-user being activated by IDEA.md. The paginated user-list route is now registered and tested. The existing users table uses TEXT primary keys while AI.md defines INTEGER keys, so migrate users and dependent records before activation/moderation persistence.
 - [ ] AI.md PART 17 admin routes remain incomplete, including agents, pages, admin profile/token, backup settings, setup, restart, and status operations reported by the route inventory.
-- [ ] AI.md PART 18 user/admin notification inbox operations (list, preferences, read, read-all and clear) are not registered.
+- [ ] AI.md PART 18 notification parity is incomplete: the administrator center, preferences link, read/read-all/clear actions and admin API endpoints are now registered; the regular-user notification center/APIs, event producers, real-time delivery and complete preference behavior remain absent.
 - [ ] AI.md PART 32 I2P settings/regeneration/restart and Tor restart route operations are absent from the HTTP router.
 - [ ] AI.md PART 33 required CLI and agent binary download routes are absent from the router.
 - [ ] AI.md PART 34 activated multi-user APIs remain incomplete, including moderation, user invites, user avatar/security, organization membership/token, and server node operations.
 - [ ] IDEA.md requires `POST /imports/{format}` and `POST /server/config/reload`; neither is registered.
 
 ## Pass 4: Documentation
+- [x] README API examples used `official_site` as the server endpoint. They now show route paths and a `https://YOUR_SERVER` example as required by AI.md's explicit URL Standards rule. The template also contains conflicting URL instructions; this has been reported for TODO.SERVER tracking.
+- [x] README production deployment instructions omitted concrete Docker Compose, binary and service-manager steps. Added instructions using the repository Compose file, the documented binary flags, and the implemented `--service install` command.
 - [ ] API, admin, installation and ReadTheDocs material still needs a full synchronization pass after the missing features and server pages are implemented.
 - [ ] Server pages and API/email responses still contain untranslated strings; locale selection and RTL behavior are not consistently applied across all pages. The embedded locale endpoint itself is implemented.
 

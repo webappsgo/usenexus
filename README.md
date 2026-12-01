@@ -83,10 +83,44 @@ This build is not ready for production use as a public news server.
 
 ## Production deployment
 
-The Compose files publish the HTTP, HTTPS, NNTP, NNTPS, and SMTP ports. The inbound
-SMTP listener uses the configured fallback port sequence. The default HTTP,
-NNTP, and SMTP ports (80, 119, and 25) are privileged on Unix-like systems.
-Use a service manager or choose unprivileged ports for local use.
+### Docker Compose
+
+From a repository checkout, start the production services with:
+
+```sh
+docker compose -f docker/docker-compose.yml up -d
+```
+
+The Compose file publishes HTTP, NNTP, NNTPS, and inbound SMTP ports and starts
+Valkey for the configured cache. It stores configuration and application data
+under `docker/volumes/`. Review the published host ports and bind addresses in
+the Compose file before exposing the service outside the host.
+
+### Binary
+
+Build the server in the project Go container, then run it with operator-owned
+configuration and data directories:
+
+```sh
+make build
+./binaries/gospool --config /path/to/config --data /path/to/data
+```
+
+The default HTTP, NNTP, and inbound SMTP ports (80, 119, and 25) require
+privileges on Unix-like systems. Use a service manager or configure unprivileged
+ports when appropriate.
+
+### systemd and other service managers
+
+On a supported host, install, enable, and start the service with:
+
+```sh
+sudo ./binaries/gospool --service install
+```
+
+The binary detects the available service manager and installs its service
+definition. Run `./binaries/gospool --service help` to see the supported
+operations and current status.
 
 ## Client
 
@@ -156,12 +190,15 @@ uses the configured `server.notifications.email.smtp` relay and TLS mode.
 
 ## API
 
-- API root: `https://gospool.dev/api/v1`
-- Health: `https://gospool.dev/api/v1/server/healthz`
-- Unversioned health: `https://gospool.dev/api/healthz`
-- OpenAPI JSON: `https://gospool.dev/api/v1/server/swagger`
-- GraphQL endpoint: `https://gospool.dev/api/v1/server/graphql`
-- GraphQL browser page: `https://gospool.dev/server/docs/graphql`
+- API root: `/api/v1`
+- Health: `/api/v1/server/healthz`
+- Unversioned health: `/api/healthz`
+- OpenAPI JSON: `/api/v1/server/swagger`
+- GraphQL endpoint: `/api/v1/server/graphql`
+- GraphQL browser page: `/server/docs/graphql`
+
+Replace `https://YOUR_SERVER` with the server URL when running a request, for
+example `curl -q -LSsf https://YOUR_SERVER/api/v1/server/healthz`.
 
 Only public reads are available without an administrator session. See the
 [API guide](https://webappsgo-gospool.readthedocs.io/en/latest/api/) for

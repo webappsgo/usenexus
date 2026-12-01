@@ -134,6 +134,18 @@ email verification.
 NNTP `AUTHINFO` over STARTTLS or NNTPS accepts verified, active regular-user
 credentials.
 
+## Notifications
+
+Each administrator has a personal notification center at
+`/server/{admin_path}/{admin_username}/notifications`. It lists the newest
+notifications, supports an unread-only view, and provides server-rendered
+actions to mark one or all notifications read. Clearing the center requires a
+server-rendered confirmation dialog; security events remain in the audit log.
+
+Personal delivery preferences are managed at
+`/server/{admin_path}/{admin_username}/notifications/preferences`. The API
+counterpart is documented in the [API reference](api.md).
+
 ## Custom-domain administration
 
 Review custom domains, status, SSL errors, and audit history at

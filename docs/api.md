@@ -100,6 +100,11 @@ The `.txt` suffix applies to versioned API routes.
 | `DELETE` | `/api/v1/users/security/passkeys/{passkey_id}` | User session or bearer token | Revokes a passkey owned by the current user. |
 | `GET`, `POST` | `/api/v1/server/client-admin/users` | Administrator session or bearer token; POST requires CSRF or write access | Lists users or creates a single-use user invitation. |
 | `PATCH` | `/api/v1/server/client-admin/users/{user_id}` | Administrator session + CSRF, or write-capable admin bearer token | Suspends or unsuspends a user. |
+| `GET` | `/api/v1/server/{admin_path}/users` | Administrator session or bearer token | Lists user records with `limit` (1–100) and `offset` pagination. |
+| `GET`, `DELETE` | `/api/v1/server/{admin_path}/{admin_username}/notifications` | Administrator bearer token; DELETE requires write scope | Lists the caller's newest notifications (optionally `?unread=true`) or clears their notification center. |
+| `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/{notification_id}/read` | Administrator bearer token with write scope | Marks one owned notification as read. |
+| `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/read-all` | Administrator bearer token with write scope | Marks all of the caller's notifications as read. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/{admin_username}/notifications/preferences` | Administrator bearer token; PATCH requires write scope | Reads or updates personal notification delivery preferences. |
 | `GET` | `/api/v1/articles/search` | Public; returns public-group articles only | Searches by group, sender, subject, and date range. |
 | `POST` | `/api/v1/articles/{message_id}/cancel` | Administrator session + CSRF, or write-capable admin bearer token | Cancels an active article. |
 | `POST` | `/api/v1/groups/{group}/senders/{action}` | Administrator or assigned group moderator; mutations require CSRF or write access | Holds or unholds a sender for one group. |
@@ -163,6 +168,17 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/suspend` | Administrator session + CSRF | Suspends a domain with a required reason. |
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/unsuspend` | Administrator session + CSRF | Re-enables a suspended domain. |
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/ssl/renew` | Administrator session + CSRF | Forces certificate renewal. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/network/tor` | Administrator bearer token; PATCH requires write scope | Reads Tor status and settings or updates settings. |
+| `POST` | `/api/v1/server/{admin_path}/network/tor/validate` | Administrator bearer token | Validates Tor settings without saving. |
+| `POST` | `/api/v1/server/{admin_path}/network/tor/restart` | Administrator session or write-capable bearer token | Restarts the Tor provider. |
+| `POST` | `/api/v1/server/{admin_path}/network/tor/regenerate` | Administrator session or write-capable bearer token | Regenerates the Tor address. |
+| `GET`, `POST`, `DELETE` | `/api/v1/server/{admin_path}/network/tor/vanity` | Administrator session or bearer token; mutations require CSRF or write access | Reads, starts, or cancels vanity address generation. |
+| `POST` | `/api/v1/server/{admin_path}/network/tor/vanity/apply` | Administrator session or write-capable bearer token | Applies a generated vanity address. |
+| `POST` | `/api/v1/server/{admin_path}/network/tor/import` | Administrator session or write-capable bearer token | Imports Tor service keys. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/network/i2p` | Administrator bearer token; PATCH requires write scope | Reads I2P status and settings or updates settings. |
+| `POST` | `/api/v1/server/{admin_path}/network/i2p/validate` | Administrator bearer token | Validates I2P settings without saving. |
+| `POST` | `/api/v1/server/{admin_path}/network/i2p/regenerate` | Administrator session or write-capable bearer token | Regenerates the I2P address. |
+| `POST` | `/api/v1/server/{admin_path}/network/i2p/restart` | Administrator session or write-capable bearer token | Restarts the I2P provider. |
 
 `GET /api/v1/` redirects to `/api/v1`. Article IDs contain angle brackets;
 URL-encode the Message-ID when placing it in the path. Unknown routes return

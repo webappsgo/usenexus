@@ -2,12 +2,12 @@
 
 ## P1 — Product features and baseline parity
 
-- [ ] Clarify and implement the reported manual group home-page setting: the current group model/editor have no home-page field, while IDEA.md only defines the generated public info page; confirm the prior product decision before adding schema and UI behavior.
 - [ ] Finish the IDEA.md client commands for subscriber management, moderation, and peer configuration; expose the corresponding server operations instead of returning unsupported-command errors.
 - [ ] Implement the IDEA.md `POST /imports/{format}` and `/server/config/reload` operations with the format-specific import behavior and reload result contract.
 - [ ] Implement the missing PART 11 user consent, privacy export/deletion, external authentication and account recovery routes, plus the required organization and server security audit operations.
-- [ ] Implement the PART 14 server-admin user list, detail, creation, update, and deletion APIs and pages.
-- [ ] Implement the PART 18 user and administrator notification centers, preferences, read, read-all, and clear flows.
+- [ ] Migrate regular-user primary keys and dependent records from the current TEXT schema to AI.md's INTEGER user keys before implementing activation and moderation persistence; update all store consumers while preserving existing data.
+- [ ] Implement the remaining PART 14 server-admin user creation, moderation detail, update, and deletion APIs and pages; the paginated list API is registered and tested.
+- [ ] Finish PART 18 notifications: add the regular-user center and APIs, event-driven notification producers, real-time delivery, complete preference handling, and retention scheduling. The administrator center, read/read-all/clear actions, and admin API endpoints are implemented.
 - [ ] Reconcile the registered admin pages and operations with AI.md/IDEA.md route inventories and generated OpenAPI; keep every route's purpose and access scope explicit.
 - [ ] Complete i18n parity: move remaining server-page, API, and email strings to translation keys; render the selected language and RTL direction consistently; and verify all supported locales across the server and client. The embedded locale route is already implemented.
 - [ ] Bring the shared CSS files and every page into AI.md's layered token/component system; remove the extra page stylesheet, add the required Stylelint checks to the Makefile gates, and verify responsive states in the browser.
