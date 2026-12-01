@@ -67,6 +67,10 @@ These routes are public in the current implementation:
 - Read-only GraphQL at `/api/v1/server/graphql` and its browser page at
   `/server/docs/graphql`.
 - OpenAPI JSON at `/api/v1/server/swagger`, `/robots.txt`, and `/sitemap.xml`.
+- Browser report intake at `/api/v1/server/reports/{name}`. It accepts only
+  the configured report types, applies per-IP rate limiting and field
+  sanitization, writes append-only log entries, and responds with 204 without
+  echoing submitted data. It does not write to the application database.
 
 Article and group reads expose public data. The article JSON endpoint returns
 metadata and a `body_available` flag, not the message body. The public archive
@@ -85,11 +89,13 @@ Loki each require their own bearer token from `secrets.yml`; query-string
 tokens are rejected. The root `/metrics` aliases can be disabled while keeping
 the internal `/server/metrics` routes available.
 
-The application does not currently provide security-reporting policy
-endpoints, `security.txt`, a PGP key, or OAuth/OIDC/LDAP/SAML flows. Admin
-token creation and revocation do not yet have a self-service management page.
-Unknown routes return a server-rendered 404 page. Do not assume other planned
-features exist because they appear in the product plan or a container image.
+The application provides a vulnerability disclosure form and status workflow,
+an administrator review page, a configured PGP key, `security.txt`, external
+authentication provider settings, passkey login, and administrator token
+management. The admin token page is available at
+`/server/{admin_path}/security/tokens`; token secrets are shown only when
+created. Browser security and network reports use the separate append-only
+intake and review page documented above.
 
 ## Debug endpoints
 
@@ -114,11 +120,11 @@ HTTP limits and persistent failed-authentication lockouts are configurable on
 the administrator security page. Failed-login attempts are process-local and
 reset when the server restarts.
 
-## Remaining security gaps
+## Operational notes
 
-Passkeys/WebAuthn, distributed cache-backed rate limiting, comprehensive audit
-events, administrator token management, IP restrictions, and several planned
-security controls remain outstanding. HTTP rate-limit configuration is
-persisted to `server.yml`; failed-login attempts are process-local. Trusted
-proxy handling is active for client IP and public URL resolution. The current
-build is not production-ready for a public news service.
+The administrator security pages expose authentication providers, token
+management, rate limits, IP blocks, security disclosures, and PGP key state.
+Review the current configuration and deployment controls before exposing a
+server publicly. Trusted proxy handling is active for client IP and public URL
+resolution; only explicitly trusted proxies may supply forwarded client
+addresses.

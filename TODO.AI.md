@@ -2,8 +2,6 @@
 
 ## P0 — Moderation and delivery behavior
 
-- [ ] Add signed, expiring one-click moderation links to moderator hold emails; record every decision in the audit log and notify rejected senders with the configured reason.
-- [ ] Implement sender trust rules for authenticated subscribers and configured allowlisted addresses, plus the emergency setting that holds every post regardless of trust.
 - [ ] Support subscription-request comments and expose the comment to moderators during approval or rejection.
 
 ## P1 — Product features and baseline parity

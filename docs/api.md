@@ -127,8 +127,11 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/auth/login` | Public | Authenticates an administrator or verified, active regular user; returns a bearer token or a partial-session challenge when second-factor verification is required. |
 | `POST` | `/api/v1/server/auth/2fa` | Partial-session | Completes a TOTP or passkey challenge and returns the account's bearer token. |
 | `POST` | `/api/v1/server/auth/recovery/use` | Partial-session | Completes login with a one-time recovery key and returns the bearer token and remaining-key count. |
+| `POST` | `/api/v1/server/reports/{name}` | Public, rate-limited per source IP | Accepts sanitized browser reports for `csp`, `nel`, `deprecation`, `intervention`, `crash`, `error`, and `default`; returns 204 without echoing report data. |
+| `GET` | `/api/v1/server/{admin_path}/reports[/{type}]` | Administrator session or bearer token | Lists recent sanitized reports with optional `type`, `from`, `to`, and `source` filters. |
 | `GET` | `/api/v1/users/tokens` | Regular-user bearer token | Lists the caller’s tokens with secrets redacted. |
 | `POST` | `/api/v1/users/tokens` | Regular-user bearer token with `read-write` or `global` scope | Creates a token; the secret is returned once. |
+| `GET` | `/api/v1/users/tokens/{id}` | Regular-user bearer token | Returns metadata for one of the caller's tokens without a token hash or secret. |
 | `DELETE` | `/api/v1/users/tokens/{id}` | Regular-user bearer token with `read-write` or `global` scope | Revokes one of the caller’s tokens. |
 | `GET`, `PATCH` | `/api/v1/users/settings` | Regular-user bearer session or token | Reads account, privacy, notification, and appearance settings; partially updates any category. |
 | `GET` | `/api/v1/users?q={query}` | Public | Searches public profiles with search visibility enabled; queries require at least two characters. |
@@ -168,6 +171,16 @@ For DNS-01 certificate issuance, submit `challenge: "dns-01"`,
 `provider: "cloudflare"`, and `credentials.api_token`; the token is validated
 and encrypted at rest. Wildcard domains require DNS-01. See the
 [custom-domain guide](custom-domains.md) for DNS and TLS setup.
+
+Browser reports are append-only operational telemetry and do not write to the
+application database. CSP, NEL, and frontend error reports go to `security.log`;
+other Reporting API types go to `server.log`. The intake strips URL query
+strings, limits free text and stack traces, drops fields outside each report
+type's allow-list, and returns no response body. Source IPs are daily hashes by
+default. Administrators can review them at
+`/server/{admin_path}/reports`; the JSON API accepts administrator sessions or
+administrator bearer tokens. Report filters support dates in `YYYY-MM-DD`
+format and match the source hash or report origin.
 
 ## Responses
 

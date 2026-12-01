@@ -99,7 +99,10 @@ routes. SMTP changes are saved before the relay handshake; a failed handshake
 keeps the settings and disables email delivery until a later successful check.
 Environment variables in the `SMTP_*` family take precedence and are not
 written into `server.yml` by the settings page.
-HTTP rate limits are configurable at
+Sanitized browser security and network reports are available at
+`/server/{server.admin_path}/reports`, with filters for report type, date range,
+and source hash or origin. The equivalent JSON API accepts administrator
+sessions or administrator bearer tokens. HTTP rate limits are configurable at
 `/server/{server.admin_path}/security/ratelimit` and through the
 `/api/v1/server/{server.admin_path}/security/ratelimit` API using an `adm_`
 Bearer token. Changes apply immediately and are persisted to `server.yml`.
