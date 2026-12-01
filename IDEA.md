@@ -251,11 +251,17 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | POST | `/server/{admin_path}/users/invites` | Server admin bearer token | Create a single-use user invite | JSON username and optional RFC3339 expiration; returns invite ID and raw code once |
 | GET | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Read a user invite summary | Returns status and expiration without the code or token hash |
 | DELETE | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Revoke an active user invite | Marks the invite revoked and preserves its status history |
+| GET, POST | `/server/{admin_path}/roles` | Server admin | List roles or create a custom role | Custom roles use canonical permissions; built-in roles are immutable |
+| GET, PATCH, DELETE | `/server/{admin_path}/roles/{id}` | Server admin | Read, update, or delete a role | Built-ins cannot change; deletion requires a replacement role and reassigns users transactionally |
+| PUT | `/server/{admin_path}/moderation/users/{id}/role` | Server admin | Assign an existing regular-user role | Accepts `{ "role": "name" }` and audits the role change |
 | GET, POST | `/server/client-admin/users` | Server admin | List users or create an invitation | GET is paginated; POST accepts username and email and returns a one-time invite path |
 | PATCH | `/server/client-admin/users/{user_id}` | Server admin | Suspend or unsuspend a user | JSON `suspended` boolean; returns the updated state |
 | GET, POST | `/orgs/{slug}/invites` | Organization owner or admin | List pending invitations or send an invitation email | POST accepts email, role, and optional RFC3339 expiry; raw token is never returned |
 | DELETE | `/orgs/{slug}/invites/{invite_id}` | Organization owner or admin | Revoke a pending invitation | Returns 404 when the invitation is absent or no longer pending |
-| GET | `/orgs/{slug}/security/sessions` | Organization owner or admin | List active member sessions | Returns member username and session creation, activity, and expiry timestamps; omits IP and user-agent data |
+| GET | `/orgs/{slug}/security/sessions` | Organization owner or admin | List active member sessions | Paginated session IDs, user IDs, usernames, activity timestamps, IP addresses, and user agents; no credentials |
+| DELETE | `/orgs/{slug}/security/sessions/{session_id}` | Organization owner or admin | End a member session | An admin cannot end an owner's session |
+| DELETE | `/orgs/{slug}/members/me` | Organization member | Leave the organization | The last owner must transfer ownership first |
+| POST | `/orgs/invite/accept/{token}` | Verified signed-in user | Accept an organization invitation | Email must match; invalid and consumed tokens return 404 |
 | GET, PATCH | `/orgs/{slug}/email` | Organization owner or admin | Read or update organization email settings | GET returns current settings; PATCH accepts a bounded preferences object and returns the saved settings |
 | POST | `/orgs/{slug}/transfer` | Organization owner with password confirmation | Transfer organization ownership | JSON `user_id` and current password; returns the completed transfer state |
 | POST | `/server/{admin_path}/orgs` | Server admin | Create an organization | Organization settings; returns the created organization |

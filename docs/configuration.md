@@ -331,6 +331,9 @@ The implemented configuration fields are:
 | `users.registration.allowed_domains` | `[]` | Optional exact or parent domains allowed during public registration and admin invitations. |
 | `users.registration.blocked_domains` | `[]` | Domains rejected during public registration and admin invitations. |
 | `users.registration.invite_expiration_days` | `7` | Lifetime of admin-issued user invitations. |
+| `users.roles.available` | `[admin, moderator, user]` | Built-in regular-user roles plus any configured custom role slugs. All three built-ins are required. |
+| `users.roles.default` | `user` | Role assigned to new regular-user accounts; it must appear in `available`. |
+| `users.roles.permissions` | `{}` | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
 | `auth.password_reset_ttl` | `1h` | Lifetime of one-time password reset links. |
 | `auth.partial_session_ttl` | `5m` | Lifetime of the hashed, single-use continuation token while login awaits second-factor verification. |
 | `database.driver` | `sqlite` | SQLite or PostgreSQL (`pgx`). |
