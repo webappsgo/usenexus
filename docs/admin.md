@@ -81,9 +81,7 @@ Bearer tokens; password changes return 204 and do not revoke API tokens.
 
 The server-rendered `/server/{server.admin_path}/security/locked-accounts`
 page lists active user and administrator lockouts and provides a CSRF-protected
-form to unlock each account. It works without JavaScript. Account-lockout
-thresholds are available through the security settings API; an HTML settings
-form is not currently exposed on this page.
+form to unlock each account. It works without JavaScript.
 
 ## Current administration page
 
@@ -123,6 +121,16 @@ lockout thresholds and durations, automatic IP blocking and escalation,
 trusted IP ranges, and the global blocklist policy. It uses an administrator
 session, CSRF-protected HTML form, and a redirect after a successful save.
 Additional blocklist sources remain managed on the Network → Blocklists page.
+
+## Public pages
+
+The server-rendered `/server/{server.admin_path}/pages` editor manages the
+operator additions for About and Privacy, the Terms of Service override, and
+contact-form settings. Content entries support Markdown, HTML, or plain text
+and can provide a default body plus language-specific bodies. Save forms use
+the administrator session and CSRF token; resets for Privacy and Terms require
+typing the page name. The Help editor remains at
+`/server/{server.admin_path}/pages/help`.
 
 The `/server/{server.admin_path}/maintenance` page shows the current health
 state, configured server mode, component checks, and operator recovery guidance.

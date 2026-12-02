@@ -369,6 +369,11 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/nodes/remove` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/nodes/settings` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/pages/help` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/pages/{page}` | Server administrator session; CSRF required | Save the About, Privacy, Contact, or Terms editor and redirect to that page |
+| POST | `/server/{admin_path}/pages/{page}/delete` | Server administrator session; CSRF required | Typed confirmation resets the selected public page to its built-in content |
+| POST | `/server/{admin_path}/network/blocklists/sources` | Server administrator session; CSRF required | Add a validated blocklist source and redirect to network settings |
+| POST | `/server/{admin_path}/network/blocklists/sources/{id}` | Server administrator session; CSRF required | Update a source URL, format, or enabled state |
+| POST | `/server/{admin_path}/network/blocklists/sources/{id}/remove` | Server administrator session; CSRF required | Typed confirmation removes the selected blocklist source |
 | POST | `/server/{admin_path}/peer-controls` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/peers` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/auth` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |

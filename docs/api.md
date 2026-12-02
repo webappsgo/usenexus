@@ -86,7 +86,7 @@ The `.txt` suffix applies to versioned API routes.
 | Method | Path | Access | Behavior |
 |---|---|---|---|
 | `GET` | `/api/v1` | Public groups anonymously; includes private groups for signed-in users or administrators | API name, version, OpenAPI document path, and the structured data rendered on the homepage. |
-| `GET` | `/api/v1/server/about` | Public | Structured project description and public feature information. |
+| `GET` | `/api/v1/server/about` | Public | `{title, content, format}`; `content` is localized source text from the branding entry (never rendered HTML), or the built-in About Markdown. |
 | `GET` | `/api/v1/server/help` | Public | Structured help sections for the web archive, API, NNTP, accounts, and administration. |
 | `GET` | `/api/v1/server/auth/login` | Public | Login form descriptor for API clients; `POST` on the same path authenticates administrators and regular users. |
 | `GET` | `/api/v1/server/auth/register` | Public while registration is open | Registration form descriptor; unavailable when user registration is disabled or private. |
@@ -98,7 +98,7 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/autodiscover` | Public, unversioned | Returns project/version, current API version, public origins, exposed Tor/I2P addresses, and checksum-verified CLI/agent release metadata and minimum versions. The response contains no admin path, secrets, or internal addresses. |
 | `GET` | `/api/v1/cli/binaries/{filename}` | Public | Downloads a CLI release binary only when it matches the SHA-256 manifest in `DATA_DIR/cli`; otherwise returns 404. |
 | `GET` | `/api/v1/server/privacy` | Public | Deployment privacy settings and disclosures. |
-| `GET` | `/api/v1/server/terms` | Public | Terms of service content. |
+| `GET` | `/api/v1/server/terms` | Public | `{title, content, format}`; returns localized source text with `markdown`, `html`, or `text` format, or the built-in Markdown terms. |
 | `GET` | `/api/v1/groups` | Public groups anonymously; includes private groups for signed-in users or administrators | Lists visible groups. |
 | `GET` | `/api/v1/groups/{group}` | Public for public groups; signed-in user or administrator session/bearer token for private groups | Returns group settings and article watermarks. |
 | `GET` | `/api/v1/groups/{group}/articles` | Public for public groups; signed-in user or administrator session/bearer token for private groups | Returns up to 100 recent article summaries. |
