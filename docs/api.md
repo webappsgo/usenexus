@@ -126,6 +126,9 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/passkey/setup` | Administrator session + CSRF, or write-capable admin bearer token | Confirms the current password and returns WebAuthn creation options. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/passkey/register` | Administrator session + CSRF, or write-capable admin bearer token | Verifies the passkey attestation and returns recovery keys once, pending acknowledgement. |
 | `PATCH`, `DELETE` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/passkey/{id}` | Administrator session + CSRF, or write-capable admin bearer token | Renames or revokes one passkey. |
+| `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/sessions` | Matching administrator session or bearer token | Lists the signed-in administrator's active sessions, including opaque IDs, creation and activity timestamps, IP addresses, user agents, and a current-session marker. |
+| `DELETE` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/sessions/{id}` | Matching administrator session + CSRF, or write-capable admin bearer token | Revokes one owned session; the current session cannot revoke itself. |
+| `POST` | `/server/{admin_path}/{admin_username}/profile/security/sessions/{id}/revoke` | Matching administrator session + CSRF | Server-rendered form action to revoke one other session and return to the security page. |
 | `POST` | `/api/v1/server/auth/passkey/challenge` | Public | Returns WebAuthn authentication options. |
 | `POST` | `/api/v1/server/auth/passkey/verify` | Public | Verifies an authentication response and creates an administrator or regular-user session according to the credential owner. |
 | `GET` | `/api/v1/users/security` | User session or bearer token | Reads the current user's TOTP, passkey, recovery-key, and session status. |
@@ -157,7 +160,7 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/audit-logs/export` | Administrator session or bearer token | Exports matching audit events as CSV or JSON. |
 | `GET` | `/api/v1/server/status` | Administrator session or bearer token | Reads operational health status for the client. |
 | `POST` | `/api/v1/server/config/reload` | Administrator session + CSRF, or write-capable admin bearer token | Reloads and validates configuration; returns applied settings and any pending restart reasons. The request has no body. |
-| `POST` | `/api/v1/imports/{format}` | Administrator session + CSRF, or write-capable admin bearer token | Imports `inn`, `mailman2`, `mailman3`, or `mbox` data from relative source paths under `DATA_DIR/imports`. Set `dry_run: true` to validate and count without writing. The server chooses the article spool path; source and target roots cannot be overridden. |
+| `POST` | `/api/v1/imports/{format}` | Administrator session + CSRF, or write-capable admin bearer token | Imports `inn`, `mailman2`, `mailman3`, or `mbox` data from relative source paths under `DATA_DIR/imports`. INN accepts an optional `peer_config_file` naming a staged `innfeed.conf`; supported peers are imported as enabled outbound peers without credentials. Set `dry_run: true` to validate and count without writing. The server chooses the article spool path; source and target roots cannot be overridden. |
 | `GET` | `/api/v1/articles/{messageID}` | Public for public articles; signed-in user or administrator session for private articles | Returns article metadata; the body is not included. |
 | `POST` | `/api/v1/groups` | Administrator session + CSRF, or `adm_` bearer token with write access | Creates a group. |
 | `PATCH` | `/api/v1/groups/{group}` | Administrator session + CSRF, or `adm_` bearer token with write access | Updates group name, description, visibility, posting and non-member policies, emergency moderation, sender overrides, peer-exchange setting, and default delivery mode. |
@@ -196,6 +199,7 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/auth/logout` | User or administrator bearer token | Revokes the presented bearer token and returns `{ "logged_out": true }`; it does not revoke other sessions or tokens. |
 | `POST` | `/api/v1/server/auth/refresh` | Exactly one administrator or regular-user session cookie plus its CSRF token | Atomically rotates the cookie session ID, invalidates the previous ID, and returns the new `expires_at`. Bearer tokens return `400`; requests carrying both session cookies return `400 AMBIGUOUS_SESSION`. |
 | `POST` | `/api/v1/server/auth/password/reset` | Public, rate-limited per source IP | Accepts a reset token and new password in JSON, consumes the token atomically, revokes existing user sessions, and never places the token in the URL. |
+| `POST` | `/api/v1/server/auth/password/change-required` | Restricted administrator session with CSRF token | Applies current password policy and history, updates the password timestamp, rotates the session ID, and returns `{ "changed": true }`. |
 | `POST` | `/api/v1/server/auth/verify` | Public | Consumes an email verification token and returns only `{ "verified": true }`; invalid, expired, and replayed tokens share one generic error. |
 | `POST` | `/api/v1/server/auth/register` | Public, when registration mode is open | Creates a regular-user account from username, email, and password; returns a masked email and `active` or `pending_verification` status. |
 | `POST` | `/api/v1/server/auth/password/forgot` | Public, rate-limited per source IP | Requests password-reset email using `identifier` or `email`; always returns a generic `202` response. |
@@ -250,7 +254,7 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/users/domains/{domain}/ssl/renew` | Regular-user session or bearer token | Forces renewal using the saved challenge configuration. |
 | `PATCH` | `/api/v1/orgs/{slug}` | Organization owner or admin | Updates organization profile settings using the canonical organization resource route. |
 | `GET` | `/api/v1/orgs/{slug}/members/{member_id}` | Organization member or caller allowed to view public member listings | Reads a member summary subject to organization and profile visibility; hidden or inaccessible members return `404`. |
-| `GET`, `PATCH` | `/api/v1/orgs/{slug}/email` | Organization owner or admin | Reads or updates organization email preferences. |
+| `GET`, `PUT` | `/api/v1/orgs/{slug}/email` | Organization owner or admin | Reads the verified/pending organization email and notification preferences, or sends a verification link for a new email (`202`). |
 | `POST` | `/api/v1/orgs/{slug}/transfer` | Organization owner with current-password confirmation | Transfers ownership to an active member using `user_id`. |
 | `GET`, `POST` | `/api/v1/orgs/{slug}/domains` | Organization member with profile management access | Lists or adds organization domains. |
 | `GET`, `DELETE` | `/api/v1/orgs/{slug}/domains/{domain}` | Organization member with profile management access | Reads or removes an organization domain. |
@@ -432,10 +436,11 @@ or human-readable size threshold is reached. `nomail` and `announcement`
 preferences can be saved. `nomail` keeps the subscription active without
 outgoing email; `announcement` currently does not filter delivery to moderator
 and administrator posts.
-Email-command management, email-based moderation, the CLI migration command,
-and some routes from the full administrator API inventory in `AI.md` are not
+Email-command management, email-based moderation, and some routes from the full
+administrator API inventory in `AI.md` are not
 implemented yet. The admin import API uses format-specific fields: INN accepts
-`inn_spool_dir`, `active_file`, and `newsgroups_file`; Mailman 2 accepts
+`inn_spool_dir`, `active_file`, `newsgroups_file`, and optional
+`peer_config_file`; Mailman 2 accepts
 `lists_dir`, `list`, and `skip_archives`; Mailman 3 accepts `database_dsn`,
 `mbox_file`, and `list`; mbox accepts `mbox_file`, `group`, and
 `create_group`. Optional `group_filter` and `skip_errors` apply where relevant.

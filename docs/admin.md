@@ -80,6 +80,8 @@ The SSL settings API can force renewal of the app-managed certificate with
 `POST /api/v1/server/{server.admin_path}/ssl/renew`. System-managed
 `/etc/letsencrypt` certificates and explicitly configured local certificates
 return `409` with the detected source; the app does not replace them.
+An unsuccessful scheduled or administrator-requested renewal creates an
+administrator notification; manual renewal also returns a generic `503` error.
 
 The administrator-only server information page at
 `/server/{server.admin_path}/info` shows the running version, build metadata,

@@ -70,7 +70,7 @@ CLI configuration.
 | `moderation reject GROUP MESSAGE-ID [REASON]` | Rejects a held article with an optional reason. |
 | `moderation hold GROUP SENDER-PATTERN` | Holds matching sender posts for a group. |
 | `moderation unhold GROUP SENDER-PATTERN` | Removes a sender hold. |
-| `import inn spool_dir=DIR active_file=FILE [newsgroups_file=FILE] [group_filter=PATTERN] [--dry-run] [--skip-errors]` | Imports an INN spool and group metadata from files staged under `DATA_DIR/imports`. |
+| `import inn spool_dir=DIR active_file=FILE [newsgroups_file=FILE] [peer_config_file=FILE] [group_filter=PATTERN] [--dry-run] [--skip-errors]` | Imports an INN spool and group metadata; optionally imports outbound peers from staged `innfeed.conf` entries. Peer credentials are not imported. |
 | `import mailman2 lists_dir=DIR [list=NAME] [skip_archives=true] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 2 lists, members, and optionally archives. |
 | `import mailman3 database_dsn=DSN [list=NAME] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 3 lists, members, and optionally an archive export. |
 | `import mbox mbox_file=FILE group=NAME [create_group=true] [--dry-run] [--skip-errors]` | Imports an mbox archive into a group. |

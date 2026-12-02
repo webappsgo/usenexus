@@ -9,8 +9,8 @@ export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
 make build
 ```
 
-The server binary is written to `$PROJECT_TMP_DIR/go/bin/gospool`. `make test` runs the
-Stylelint, Go, and shell checks, coverage-enforced Go tests, and basic Docker
+The server binary is written to `$PROJECT_TMP_DIR/go/bin/gospool`. `make test` runs
+CSS conformance, Go and shell checks, coverage-enforced Go tests, and basic Docker
 binary checks.
 
 ## Run the server

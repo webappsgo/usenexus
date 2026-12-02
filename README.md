@@ -167,7 +167,9 @@ with bounded retry history. Peer-state changes and TLS renewal/expiry checks
 also produce webhook events. CLI self-update is implemented; TUI revoked-session
 re-login and cluster health refresh/promotion remain incomplete. CLI import
 supports INN, Mailman 2/3, and mbox through the server-admin API, with source
-files placed under `DATA_DIR/imports`. The configuration reload endpoint is
+files placed under `DATA_DIR/imports`. INN imports can also load supported
+outbound peer entries from a staged `innfeed.conf`; peer credentials must be
+configured separately. The configuration reload endpoint is
 available, while some runtime integrations such as ACME renewal settings still
 need completion. See
 [CLI documentation](docs/cli.md) for the command tree and exact coverage gaps.

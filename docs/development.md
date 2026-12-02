@@ -13,8 +13,9 @@ make test
 make build
 ```
 
-`make test` runs Stylelint, `go vet`, `staticcheck`, `govulncheck`, ShellCheck,
-`shfmt`, the Go tests with coverage, and the basic Docker binary checks. The
+`make test` runs the Go CSS conformance test, `go vet`, `staticcheck`,
+`govulncheck`, ShellCheck, `shfmt`, the Go tests with coverage, and the basic
+Docker binary checks. The
 project implementation standard is `AI.md`, with project-specific overrides
 in `SPEC.md`. `IDEA.md` is the product behavior reference. For documentation
 changes, install `docs/requirements.txt` in a Python environment and build the

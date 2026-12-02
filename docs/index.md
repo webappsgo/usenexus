@@ -26,8 +26,10 @@ exchange selected groups with other news servers.
 
 Web review of held articles, subscriber trust bypass, per-group non-member
 policies and sender overrides, emergency moderation, and daily, weekly, and
-threshold subscriber digests are available. Email-based moderation and parts
-of the complete RFC 3977/4644 NNTP command set are not yet available.
+threshold subscriber digests are available. The implemented NNTP command set
+includes RFC 3977 commands and RFC 4644 streaming commands, with XOVER, XHDR,
+and XPAT compatibility aliases. Some optional `LIST` metadata variants return
+empty lists, and email-based moderation is not available yet.
 See the [development guide](development.md) and [CLI guide](cli.md) for the
 implemented surface and its limits. The README also summarizes the current
 release state.

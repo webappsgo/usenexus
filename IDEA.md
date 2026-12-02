@@ -251,6 +251,7 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | POST | `/server/{admin_path}/users/invites` | Server admin bearer token | Create a single-use user invite | JSON username and optional RFC3339 expiration; returns invite ID and raw code once |
 | GET | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Read a user invite summary | Returns status and expiration without the code or token hash |
 | DELETE | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Revoke an active user invite | Marks the invite revoked and preserves its status history |
+| POST | `/server/auth/password/change-required` | Restricted administrator session with CSRF token | Set a new password under the current policy, consume password history, rotate the session, and return `{ "changed": true }` |
 | GET, POST | `/server/{admin_path}/roles` | Server admin | List roles or create a custom role | Custom roles use canonical permissions; built-in roles are immutable |
 | GET, PATCH, DELETE | `/server/{admin_path}/roles/{id}` | Server admin | Read, update, or delete a role | Built-ins cannot change; deletion requires a replacement role and reassigns users transactionally |
 | PUT | `/server/{admin_path}/moderation/users/{id}/role` | Server admin | Assign an existing regular-user role | Accepts `{ "role": "name" }` and audits the role change |
@@ -262,7 +263,7 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | DELETE | `/orgs/{slug}/security/sessions/{session_id}` | Organization owner or admin | End a member session | An admin cannot end an owner's session |
 | DELETE | `/orgs/{slug}/members/me` | Organization member | Leave the organization | The last owner must transfer ownership first |
 | POST | `/orgs/invite/accept/{token}` | Verified signed-in user | Accept an organization invitation | Email must match; invalid and consumed tokens return 404 |
-| GET, PATCH | `/orgs/{slug}/email` | Organization owner or admin | Read or update organization email settings | GET returns current settings; PATCH accepts a bounded preferences object and returns the saved settings |
+| GET, PUT | `/orgs/{slug}/email` | Organization owner or admin | Read organization email state or request an email change | GET includes verification state and notification preferences; PUT accepts `{ "email": "…" }` and returns `202` while verification is pending |
 | POST | `/orgs/{slug}/transfer` | Organization owner with password confirmation | Transfer organization ownership | JSON `user_id` and current password; returns the completed transfer state |
 | POST | `/server/{admin_path}/orgs` | Server admin | Create an organization | Organization settings; returns the created organization |
 | POST | `/server/{admin_path}/orgs/invites` | Server admin session with CSRF | Create an organization invite code | No body; returns a one-time creation code |
@@ -284,6 +285,104 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | GET | `/cli/binaries/{filename}` | Public | Download a published CLI binary | Release binary is served only when its SHA-256 matches the operator-provided release manifest |
 
 NNTP, NNTPS, SMTP, Tor, and I2P protocol surfaces are not HTTP API routes; their command and wire behavior is specified in the corresponding AI.md PARTs and SPEC.md overrides.
+
+### Page routes
+
+These explicit-method rows inventory server-rendered pages and form actions that are not fully listed in the template route tables. Their fields, CSRF rules, state changes, and responses follow the corresponding AI.md PART.
+
+| Method | Path | Access | Behavior |
+|--------|------|--------|----------|
+| GET | `/server/{admin_path}/` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/admins/invite` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/groups` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/logs/download` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/nodes/remove` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/orgs/invites` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/peer-controls` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/peers` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/security/auth/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/security/auth/{param}/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/security/auth/{param}/{param}/metadata` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/security/keypair/public` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/security/policy` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/{param}/profile/security/totp/setup` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/{param}/profile/security/totp/setup/qr` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| HEAD | `/server/{admin_path}/security/keypair/public` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/groups/{param}/queue` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/groups/{param}/subscribe` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/orgs/create` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/delete` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/domains/add` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/domains/{param}/delete` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/email` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/email/verify/{param}` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/members/invite` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/members/leave` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/members/{param}/remove` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/members/{param}/role` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/settings` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/tokens/{param}/rotate` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| GET | `/server/auth/password/change-required` | Restricted administrator session with `must_change_password` | Server-rendered forced password change form; see AI.md PART 11 |
+| POST | `/server/auth/password/change-required` | Restricted administrator session with `must_change_password` | CSRF-protected password update and session rotation; see AI.md PART 11 |
+| POST | `/server/auth/subscriptions/confirm/{param}` | Session or one-time confirmation token, as required by the flow | Server-rendered form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/branding` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/domains/{param}/delete` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/email` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/email/templates` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/groups` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/logs` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/moderation/users/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/network/blocklists` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/network/geoip` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/network/i2p` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/network/tor` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/network/tor/vanity/cancel` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/nodes/add` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/nodes/remove` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/nodes/settings` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/pages/help` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/peer-controls` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/peers` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/auth` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/auth/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/auth/{param}/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/auth/{param}/{param}/metadata` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/firewall` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/keypair` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/locked-accounts` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/policy` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/ratelimit` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/thanks` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/tokens` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/settings` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/ssl` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/updates` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/web` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/web/robots` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/web/security` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/web/well-known` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/{param}/preferences` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/{param}/profile` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/{param}/profile/security/passkey/{param}/rename` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/{param}/profile/security/passkey/{param}/revoke` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/{param}/profile/security/totp/enable` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/domains/add` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/domains/{param}/delete` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/profile` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/security/2fa` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/security/2fa/enable` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/security/passkeys/{param}/rename` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/security/passkeys/{param}/revoke` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/sessions` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/settings/appearance` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/settings/email/account` | Regular-user session; CSRF required | Requests account email change after current-password confirmation and sends a one-time verification link |
+| POST | `/users/settings/email/notification` | Regular-user session; CSRF required | Sets a notification email and sends a one-time verification link |
+| POST | `/users/settings/email/notification/remove` | Regular-user session; CSRF required | Removes the notification email |
+| POST | `/users/settings/email/use-account` | Regular-user session; CSRF required | Uses the verified account email for notifications |
+| POST | `/users/settings/privacy` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/users/subscriptions` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
 
 ### Roles & permissions
 

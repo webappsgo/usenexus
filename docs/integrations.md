@@ -22,7 +22,7 @@
 - Outbound SMTP can deliver registration verification and password-reset
   messages through `server.notifications.email.smtp`. The relay is tested at startup;
   account-email delivery is disabled if the handshake fails. The sender applies
-  the configured TLS mode and builds RFC 5322 multipart messages. All 31 default
+  the configured TLS mode and builds RFC 5322 multipart messages. Default
   notification templates are embedded in the server; overrides in
   `{config_dir}/template/email/email_verify.tmpl` and
   `{config_dir}/template/email/password_reset.tmpl` are read on every send.
@@ -48,9 +48,16 @@
   document is at `/api/v1/server/swagger`; interactive Swagger UI is at
   `/server/docs/swagger`; GraphQL is at `/server/docs/graphql` and
   `/api/v1/server/graphql`.
-- Public discovery includes `/robots.txt` and `/sitemap.xml`. There are no
-  `/.well-known/*`, OAuth/OIDC, app-association, webhook, or federation
-  endpoints in the current server.
+- Public discovery includes `/robots.txt`, `/sitemap.xml`, and the registered
+  `/.well-known/security.txt`, `/.well-known/pgp-key.asc`,
+  `/.well-known/change-password`, and `/.well-known/llms.txt` resources.
+- Configured OIDC, LDAP, and SAML browser sign-in flows are available. Provider
+  management and browser routes exist; provider API flows, some identity
+  mapping cases, and SAML logout requirements remain incomplete.
+- Administrators can manage webhook endpoints through the versioned API. The
+  delivery worker validates destinations, signs requests, and retries queued
+  events. Custom-domain TLS can use ACME; certificate issuance and renewal
+  controls are available in the administration interface.
 
 ### NNTP reader
 
@@ -86,12 +93,15 @@ inbound/outbound article counters, and outbound queue depth. If `nntp.auth_requi
 authenticated content reads require STARTTLS or NNTPS; plaintext NNTP cannot
 authenticate.
 
-## Planned
+## Migration and email administration
 
-Webhooks, ACME certificate renewal, and Mailman/INN imports are part of the
-product plan but are not currently available in the running server. Outbound
-SMTP currently covers account
-verification, password reset, and confirmed `realtime` subscription fanout.
-All 27 embedded email templates can be listed, previewed, updated, and reset through the admin interface at
-`/server/{admin_path}/email/templates`. Administrators can configure and test
-the relay at `/server/{admin_path}/email`.
+The server supports INN spool, Mailman 2, Mailman 3, and mbox imports through
+the CLI and authenticated import API. INN imports can also read supported
+`innfeed.conf` peer entries and create enabled outbound peers; peer credentials
+are intentionally omitted and must be configured separately. Imports support
+dry runs, progress summaries, bounded error reporting, and skip-errors mode.
+
+Outbound SMTP delivers account verification, password-reset, and configured
+notification messages. The administration interface can list, preview, update,
+and reset embedded email templates at `/server/{admin_path}/email/templates`.
+Administrators can configure and test the relay at `/server/{admin_path}/email`.
