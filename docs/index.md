@@ -47,6 +47,7 @@ details are documented in the guides below.
 - [HTTP API](api.md)
 - [Command-line client](cli.md)
 - [Administrator access](admin.md)
+- [Organizations](organizations.md)
 - [Security](security.md)
 - [GeoIP country controls](geoip.md)
 - [Integrations](integrations.md)

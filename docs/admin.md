@@ -33,6 +33,29 @@ exposing the service.
 - Once TOTP is enabled, login accepts an authenticator code or an unused
   recovery key.
 
+## External identity providers
+
+The server-rendered, CSRF-protected configuration pages are available at
+`/server/{server.admin_path}/security/auth` and its `oidc`, `ldap`, and `saml`
+provider subpages. They let an administrator configure multiple providers,
+enable each provider family, test connectivity and identity mapping, and
+manage SAML service-provider certificates and metadata. Provider credentials
+are encrypted in local secrets storage and are omitted from reads; when
+editing a provider, blank credential fields preserve the stored value.
+
+Administrator provider management is also available to administrator bearer
+tokens under
+`/api/{api_version}/server/{admin_path}/security/auth/{oidc,ldap,saml}/providers`.
+Read-scoped tokens can list and inspect redacted provider settings. Creating,
+updating, deleting, testing, or changing certificate material requires a
+write-capable token. For regular-user sign-in, these providers are offered
+only when multi-user mode and the relevant provider family are enabled.
+When a provider disables automatic registration, administrators can explicitly
+link a pre-existing active local account through the provider identity API.
+The operation identifies an account by type and local username and stores the
+provider's stable external subject; it never creates or renames the local
+account. Existing identity links cannot be reassigned.
+
 ## Server administrator accounts
 
 The server-rendered page at `/server/{server.admin_path}/admins` shows only the
@@ -206,6 +229,32 @@ server-rendered confirmation dialog; security events remain in the audit log.
 Personal delivery preferences are managed at
 `/server/{admin_path}/{admin_username}/notifications/preferences`. The API
 counterpart is documented in the [API reference](api.md).
+Other administrators receive an in-app notice when an administrator signs in;
+the signing-in account does not receive its own notice. Successful automatic
+server certificate renewal also creates an in-app notification.
+Using an administrator or user recovery key creates a security notice. When
+three or fewer keys remain, each use also reports the remaining count and links
+to the regeneration page; regenerating a set resets the warning sequence.
+Regular-user sign-ins from an IP address or device not seen in an active session
+create a required security alert. When email is configured, the alert uses the
+`login_alert` template and the verified notification address or verified
+account address.
+
+When JavaScript is available, the page also opens
+`GET /server/{admin_path}/{admin_username}/notifications/ws`. The handshake
+uses the administrator session and requires a same-origin `Origin` header; it
+does not use a CSRF token. Each stream is scoped to that administrator. The
+Bearer-authenticated API counterpart is
+`GET /api/v1/server/{admin_path}/{admin_username}/notifications/ws`.
+
+The server sends an initial unread count, new notification frames, updated
+unread counts, and a ping every 25 seconds. The browser replies with `pong`,
+`read`, or `read_all` messages. Unknown or malformed messages close the stream
+with code `1008`. The server allows five simultaneous connections per
+administrator, limits frames to 64 KiB, and closes an unresponsive connection
+after 60 seconds. The page reconnects with exponential backoff and polls the
+history endpoint while disconnected. Its regular forms remain available when
+JavaScript is disabled.
 
 ## Custom-domain administration
 

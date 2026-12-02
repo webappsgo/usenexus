@@ -12,6 +12,15 @@ roles are immutable. Deleting a custom role requires a
 The server-rendered `/server/{admin_path}/roles` page supports creating and
 deleting custom roles without JavaScript.
 
+When at least one LDAP provider is enabled, `GET /api/v1/server/auth/ldap`
+returns enabled provider IDs and display names. `POST
+/api/v1/server/auth/ldap/{provider}` accepts a JSON `username` and `password`
+and returns a bearer token for a linked account. Accounts requiring a second
+factor receive a short-lived partial token; new auto-registered accounts must
+confirm their username in the browser before they can authenticate through the
+API. Invalid provider names and credentials share the `401 INVALID_CREDENTIALS`
+response.
+
 Every HTTP response includes an `X-Request-ID`. A valid UUID v4 supplied in
 `X-Request-ID`, `X-Correlation-ID`, or `X-Trace-ID` is propagated; otherwise
 the server generates one. Rate-limited requests return HTTP 429, a
@@ -118,6 +127,12 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/token` | Matching administrator session + CSRF, or write-capable bearer token | Rotates the newest API token (or creates one when none exists) and returns its secret once. |
 | `GET`, `POST` | `/api/v1/server/{admin_path}/groups/{group}/moderators` | Server administrator session; POST requires CSRF verification | Lists assigned group moderators or grants/revokes a moderator role with `{"username":"name","action":"grant|revoke"}`. Grants require an active, verified user. |
 | `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile/security` | Administrator session or bearer token | Reads TOTP status, registered passkey names and timestamps, and remaining recovery-key count. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/auth` | Administrator bearer token; PATCH requires a write-capable token | Reads or updates session, password, MFA, and external identity-provider family settings. |
+| `GET`, `POST` | `/api/v1/server/{admin_path}/security/auth/{oidc,ldap,saml}/providers` | Administrator bearer token; POST requires a write-capable token | Lists redacted providers or creates a provider. Provider secrets are encrypted at rest and omitted from responses. |
+| `GET`, `PATCH`, `DELETE` | `/api/v1/server/{admin_path}/security/auth/{oidc,ldap,saml}/providers/{name}` | Administrator bearer token; mutations require a write-capable token | Reads, updates, or removes a provider. Blank credential fields on update preserve existing credentials. |
+| `POST` | `/api/v1/server/{admin_path}/security/auth/{oidc,ldap,saml}/providers/{name}/test` | Write-capable administrator bearer token | Tests provider connectivity and identity mapping without returning credentials. |
+| `POST` | `/api/v1/server/{admin_path}/security/auth/{oidc,ldap,saml}/providers/{name}/identities` | Write-capable administrator bearer token | Explicitly links an existing active local user or administrator to a stable external subject. Accepts `account_type`, local `username`, and `external_id`; duplicate links are rejected. |
+| `GET`, `POST` | `/api/v1/server/{admin_path}/security/auth/saml/providers/{name}/metadata` and `/certificate` | Administrator bearer token; POST requires a write-capable token | Reads SAML service-provider metadata or uploads/re-generates its certificate and private key. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/totp/setup` | Administrator session + CSRF, or write-capable admin bearer token | Confirms the current password and returns the setup secret and QR payload. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/totp/verify` | Administrator session + CSRF, or write-capable admin bearer token | Verifies the authenticator code and returns recovery keys once, pending acknowledgement. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/security/recovery-keys/ack` | Administrator session + CSRF, or write-capable admin bearer token | Acknowledges saved recovery keys and completes TOTP or passkey activation, or key regeneration. |
@@ -153,6 +168,7 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/{notification_id}/read` | Administrator bearer token with write scope | Marks one owned notification as read. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/read-all` | Administrator bearer token with write scope | Marks all of the caller's notifications as read. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/{admin_username}/notifications/preferences` | Administrator bearer token; PATCH requires write scope | Reads or updates personal notification delivery preferences. |
+| `GET` | `/api/v1/server/{admin_path}/{admin_username}/notifications/ws` | Administrator bearer token | Opens the live notification WebSocket for the authenticated administrator. |
 | `GET` | `/api/v1/articles/search` | Public; returns public-group articles only | Searches by group, sender, subject, and date range. |
 | `POST` | `/api/v1/articles/{message_id}/cancel` | Administrator session + CSRF, or write-capable admin bearer token | Cancels an active article. |
 | `POST` | `/api/v1/groups/{group}/senders/{action}` | Administrator or assigned group moderator; mutations require CSRF or write access | Holds or unholds a sender for one group. |
@@ -226,6 +242,7 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/users/notifications/{notification_id}/read` | Regular-user bearer token with write scope | Marks one of the caller's notifications as read. |
 | `POST` | `/api/v1/users/notifications/read-all` | Regular-user bearer token with write scope | Marks all of the caller's notifications as read. |
 | `GET`, `PATCH` | `/api/v1/users/notifications/preferences` | Regular-user bearer token | Reads or updates event-level WebUI and Email preferences; required security events remain enabled. |
+| `GET` | `/api/v1/users/notifications/ws` | Regular-user bearer token | Opens the live notification WebSocket for the authenticated user. |
 | `GET` | `/api/v1/users?q={query}` | Public | Searches public profiles with search visibility enabled; queries require at least two characters. |
 | `GET` | `/api/v1/users/{username}` | Public | Returns a public profile; private profiles return 404, and email appears only when the user opts in. |
 | `GET`, `POST`, `PATCH`, `DELETE` | `/api/v1/users/avatar` | User session or bearer token | Reads the caller's avatar, uploads a raster image (2 MB maximum), rejects external URLs, or resets to Gravatar. |
@@ -254,7 +271,8 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/users/domains/{domain}/ssl/renew` | Regular-user session or bearer token | Forces renewal using the saved challenge configuration. |
 | `PATCH` | `/api/v1/orgs/{slug}` | Organization owner or admin | Updates organization profile settings using the canonical organization resource route. |
 | `GET` | `/api/v1/orgs/{slug}/members/{member_id}` | Organization member or caller allowed to view public member listings | Reads a member summary subject to organization and profile visibility; hidden or inaccessible members return `404`. |
-| `GET`, `PUT` | `/api/v1/orgs/{slug}/email` | Organization owner or admin | Reads the verified/pending organization email and notification preferences, or sends a verification link for a new email (`202`). |
+| `GET`, `PUT` | `/api/v1/orgs/{slug}/email` | Organization owner or admin | Reads the verified/pending organization email, or sends a verification link for a new email (`202`). |
+| `GET`, `PUT` | `/api/v1/orgs/{slug}/email/preferences` | Organization owner or admin | Reads or replaces the seven organization email preferences. PUT requires all seven boolean fields, rejects unknown fields with `400`, and does not accept the locked-on security category. |
 | `POST` | `/api/v1/orgs/{slug}/transfer` | Organization owner with current-password confirmation | Transfers ownership to an active member using `user_id`. |
 | `GET`, `POST` | `/api/v1/orgs/{slug}/domains` | Organization member with profile management access | Lists or adds organization domains. |
 | `GET`, `DELETE` | `/api/v1/orgs/{slug}/domains/{domain}` | Organization member with profile management access | Reads or removes an organization domain. |
@@ -417,6 +435,13 @@ The notification API is owner scoped and supports unread filtering with
 read and update event preferences; for example,
 `{"notifications":{"webui":{"profile_updated":false}}}` disables the
 optional profile-update notice while leaving required security events enabled.
+When JavaScript is available, `/users/notifications` also connects to
+`GET /users/notifications/ws` with the signed-in user session and a same-origin
+`Origin` header. The API stream is
+`GET /api/v1/users/notifications/ws` with a user bearer token. Both streams
+carry only the signed-in account's notices and use the notification message
+protocol described in the administrator guide; the HTML forms remain the
+no-JavaScript fallback.
 Public profiles are server-rendered at `/users/{username}` and use the same
 visibility and email opt-in rules as the public profile API.
 The server-rendered settings page at

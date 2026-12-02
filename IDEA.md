@@ -247,6 +247,8 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | POST | `/server/{admin_path}/nodes/leave` | Server admin bearer token | Remove this node from the cluster | Removes only the current node |
 | GET | `/server/{admin_path}/nodes/{node}` | Server admin bearer token | Read cluster node details | Returns node metadata and system, database, and Tor status |
 | GET, PATCH | `/server/{admin_path}/nodes/settings` | Server admin bearer token | Read or update this node's identity settings | ID is immutable after joining; display name and validated public HTTPS URL are configurable |
+| GET | `/server/auth/ldap` | Public | List enabled LDAP login providers | Returns provider IDs and display names only |
+| POST | `/server/auth/ldap/{provider}` | Public | Authenticate against an enabled LDAP provider | Accepts username and password; returns a bearer token, a short-lived MFA challenge, or a browser username-confirmation requirement |
 | GET | `/server/{admin_path}/users/invites` | Server admin bearer token | List user invite summaries | Returns username, status, expiration, and use limits; never returns token hashes or previously issued codes |
 | POST | `/server/{admin_path}/users/invites` | Server admin bearer token | Create a single-use user invite | JSON username and optional RFC3339 expiration; returns invite ID and raw code once |
 | GET | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Read a user invite summary | Returns status and expiration without the code or token hash |
@@ -271,6 +273,9 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | GET | `/server/{admin_path}/reports` | Server admin session | Search sanitized browser reports | Optional type, date, and source filters; returns up to 500 sanitized entries |
 | GET | `/server/{admin_path}/reports/{type}` | Server admin session | Filter sanitized reports by type | Optional date and source filters; returns up to 500 matching entries |
 | POST | `/server/{admin_path}/moderation/users/{id}/sessions/revoke` | Server admin bearer token | Revoke a user's active sessions | No body; returns the number of revoked sessions |
+| POST | `/server/{admin_path}/security/auth/oidc/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an OIDC identity | Accepts account type, local username, and stable external subject; rejects duplicate links |
+| POST | `/server/{admin_path}/security/auth/ldap/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an LDAP identity | Accepts account type, local username, and stable external subject; rejects duplicate links |
+| POST | `/server/{admin_path}/security/auth/saml/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to a SAML identity | Accepts account type, local username, and stable external subject; rejects duplicate links |
 | POST | `/imports/{format}` | Server admin | Import INN, Mailman 2/3, or mbox data | Format-specific source options and dry-run flags; returns counts and errors |
 | GET | `/webhooks` | Server admin | List webhooks | Pagination; returns endpoint metadata with secrets redacted |
 | POST | `/webhooks` | Server admin | Add a webhook | URL, events, and signing secret; returns endpoint metadata |
@@ -316,6 +321,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/orgs/{param}/domains/add` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/domains/{param}/delete` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/email` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
+| POST | `/orgs/{param}/email/preferences` | Organization member; role checked by the action | Organization notification preferences form; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/email/verify/{param}` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/members/invite` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/members/leave` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
