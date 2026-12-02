@@ -194,9 +194,12 @@ Organization management, user invitations, and account suspension are
 available in the current server UI and API. Backup settings, encrypted password
 storage, scheduled backup controls, manual backup creation, listing, download,
 and deletion are available at `/server/{server.admin_path}/backup` and through
-the matching administrator backup API. Restores require the server to be
-stopped and are not available through the live UI/API yet. Service-management
-controls are not available yet.
+the matching administrator backup API. Archive verification and staging
+extraction are available, but a complete restore workflow is not implemented
+yet. Service-management controls are not available yet.
+Backup archives include referenced syslog TLS files and externally configured
+server certificates and keys; restore extraction places those files under the
+configuration SSL directory with private permissions.
 
 GeoIP country settings and operator-authored presets are managed at
 `/server/{server.admin_path}/network/geoip` and through the matching
@@ -279,7 +282,8 @@ The corresponding API is under
 Review custom domains, status, SSL errors, and audit history at
 `/server/{admin_path}/domains`. An administrator can suspend a domain for abuse,
 terms, billing, security, or an administrative request; unsuspend it; force
-delete it while retaining the audit record; and force certificate renewal.
+delete it after typing the exact domain name while retaining the audit record;
+and force certificate renewal.
 These actions are also available through the administrator domain API and
 require the active administrator session plus CSRF protection for mutations.
 See the [custom-domain guide](custom-domains.md) for user and organization setup.

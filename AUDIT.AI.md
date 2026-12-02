@@ -73,20 +73,27 @@ compliance and code-flow audits remain pending.
   `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction
   now validates registered admin root children. Continue reconciling remaining
   AI.md and IDEA.md route behavior and OpenAPI contracts.
-- [ ] The required overall test coverage threshold is at least 60%. The last
-  complete Makefile gate on 2026-12-02 passed static, security, and package
-  tests but reported 53.8% total coverage. All package tests passed; the gate
-  remains failed solely because overall coverage is below the 60% threshold.
+- [ ] The required overall test coverage threshold is at least 60%. The latest
+  complete Makefile gate on 2026-12-02 passed static analysis, vulnerability
+  scanning, cross-compilation, and every package test, but reported 54.2% total
+  coverage. The gate remains failed solely because overall coverage is below
+  the 60% threshold.
 - [ ] PART 11 remote-log configuration, validation, secret loading, and config
-  documentation are present. Bounded async application slog and audit-writer
-  delivery, security-entry classification, redaction, Loki batching/status,
-  RFC 5424 syslog, dropped-event metrics, referenced TLS-file backup/restore,
-  and HTTP access records are implemented. Canonical local log files remain open.
-- [ ] Cross-platform build and strict MkDocs passed earlier on 2026-12-02;
-  rerun both after the current source and documentation changes. The latest
-  full Makefile test run passed static/security checks and all package tests,
-  but coverage is 53.8%, below the required 60%. Container, CI workflow, and
-  browser checks remain to be verified.
+  documentation and the canonical ASCII local file writer are present.
+  Application/access/error/security/debug routing, JSON/text and access/security
+  formats, rotation/retention, local configured-secret redaction, bounded async
+  remote delivery, remote redaction, Loki status/batching, RFC 5424 syslog,
+  dropped-event metrics, and referenced TLS backup/staging extraction are
+  implemented. Broader event-class and remote retry verification remains.
+- [ ] Cross-platform Makefile build passed on 2026-12-02 for Linux, macOS,
+  Windows, and FreeBSD after the runtime directory-mode change. Strict MkDocs
+  build passed on 2026-12-02 after the repository alias and backup-verification
+  documentation changes. The Docker image rebuilt and its health probe
+  completed after the runtime directory-mode change. The latest full Makefile
+  test run passed static analysis, vulnerability scanning, cross-compilation,
+  and every package test, but coverage is 54.2%, below the required 60%. The
+  complete browser E2E suite passed on 2026-12-02; CI workflow verification
+  remains outstanding.
 - [ ] Complete the exhaustive PART-by-PART AI.md review and implement every
   remaining mandatory or activated product requirement. TODO.AI.md is the
   current implementation backlog.
@@ -122,9 +129,14 @@ compliance and code-flow audits remain pending.
 - Remote log configuration and credentials are validated and loaded from
   `secrets.yml`. Application slog and audit-writer records use bounded
   asynchronous Loki or RFC 5424 syslog queues, with credential redaction, live
-  Loki status, and a Prometheus dropped-event counter; transport and audit
-  regression tests pass. Access logging, local log files, and referenced TLS
-  backup/restore remain open.
+  Loki status, and a Prometheus dropped-event counter. Access logging, ASCII
+  local files with rotation/retention and configured-secret redaction, and
+  referenced TLS backup/staging extraction are implemented and regression
+  covered; full remote delivery-state verification remains open.
+- Audit files now default to `0600` with `0700` user-mode log directories;
+  Linux system mode supports an existing configured group, `2750` setgid log
+  directories, `0640` audit files, and secure fallback. Platform parity remains
+  open in TODO.AI.md.
 - Per-account lockout is implemented with configurable thresholds, persistent
   failure state, admin lock listing/unlock, and tests in `src/config`,
   `src/server`, and `src/server/store`.

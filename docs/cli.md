@@ -184,3 +184,31 @@ Group creation, updates, deletion, and peer management require an administrator
 bearer token. The configured operator token has administrator access and can be
 passed with `--token`. Group updates accept settings such as `visibility` and
 `default_delivery_mode`.
+
+## Server maintenance commands
+
+The server binary provides maintenance operations separately from
+`gospool-cli`. Create a full backup with:
+
+```sh
+gospool --maintenance backup
+```
+
+Verify a named backup without changing live data:
+
+```sh
+gospool --maintenance backup test gospool_backup_2026-12-02.tar.gz
+```
+
+Without a filename, `backup test` verifies the newest full backup plus the
+retained daily and hourly incrementals, including each incremental's full
+base. It checks archive manifests and file hashes, applies restore limits,
+extracts only into a private temporary directory, and runs SQLite integrity
+checks when database snapshots are present. Encrypted archives prompt for a
+password on an interactive terminal; non-interactive runs use
+`GOSPOOL_BACKUP_PASSWORD`. Passwords are never accepted as command-line
+arguments for verification.
+
+The restore command and live restore workflow are not yet implemented. See the
+[administration guide](admin.md) for the currently available backup controls
+and limitations.

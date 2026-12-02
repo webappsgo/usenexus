@@ -392,6 +392,30 @@ The server checks them before applying any restored file:
 Byte sizes accept a bare byte count or a `KB`, `MB`, `GB`, or `TB` suffix.
 Zero, negative, or malformed values fall back to their defaults with a warning.
 
+## Log Files
+
+`server.logs.level` sets the application level; empty follows the run mode
+(production uses `info`, development and debug use `debug`). Log filenames are
+fixed by kind (`access.log`, `server.log`, `error.log`, the configured audit
+filename (default `audit.log`), `security.log`, and `debug.log`). Shared rotation and retention defaults are
+`weekly,50MB` and `none`; a kind can override either value. Access formats are
+`apache`, `nginx`, `json`, or `custom`; custom format variables are validated
+against the AI.md catalog. Server and error logs use `text` or `json`, audit is
+JSON only, security supports `fail2ban`, `syslog`, `cef`, `json`, or `text`, and
+debug supports `text` or `json` and is disabled by default.
+
+The server writes configured local files as ASCII with mode `0600`. The audit
+file is JSON Lines and tamper-evident. In system mode, an existing group set in
+`server.logs.audit.group` gives the log directory mode `2750` and the audit file
+mode `0640`; the server never creates that group. Without a valid group, the
+directory is `0755` and the audit file is `0600`. User mode ignores a nonempty
+group setting with a warning and uses `0700`/`0600`. Access
+records go to `access.log`; failures also go to `error.log`; application events
+go to `server.log`; security events go to `security.log`; and debug records go
+to `debug.log` only when that file is enabled. Successful health checks are
+suppressed from access and console request logs. The configured audit file
+remains the authoritative audit record.
+
 ## Remote Log Delivery
 
 Remote Loki and syslog delivery are disabled by default. The runtime currently
@@ -399,7 +423,7 @@ forwards application `slog` records, HTTP access records, and audit-writer
 entries through bounded asynchronous queues; security audit entries receive the
 `security` category. Successful health checks are suppressed from request
 logging, and credential-bearing URL path segments and referer query strings are
-redacted. The canonical local log-file pipeline remains unfinished.
+redacted before remote delivery.
 Loki URLs must end in
 `/loki/api/v1/push`; credentials belong in `secrets.yml` under
 `server.logs.remote.loki.auth`, never in the URL or `server.yml`. Loki labels
