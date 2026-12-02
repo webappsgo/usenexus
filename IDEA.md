@@ -269,7 +269,7 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | POST | `/orgs/{slug}/transfer` | Organization owner with password confirmation | Transfer organization ownership | JSON `user_id` and current password; returns the completed transfer state |
 | POST | `/server/{admin_path}/orgs` | Server admin | Create an organization | Organization settings; returns the created organization |
 | POST | `/server/{admin_path}/orgs/invites` | Server admin session with CSRF | Create an organization invite code | No body; returns a one-time creation code |
-| GET, PUT | `/server/{admin_path}/network/geoip` | Server admin session | Read or save GeoIP country settings | GET returns settings and presets; PUT accepts updated settings and returns the saved configuration |
+| GET, PATCH | `/server/{admin_path}/network/geoip` | Server admin bearer token | Read or save GeoIP country settings | GET returns settings and presets; PATCH accepts updated settings and returns the saved configuration |
 | GET | `/server/{admin_path}/reports` | Server admin session | Search sanitized browser reports | Optional type, date, and source filters; returns up to 500 sanitized entries |
 | GET | `/server/{admin_path}/reports/{type}` | Server admin session | Filter sanitized reports by type | Optional date and source filters; returns up to 500 matching entries |
 | POST | `/server/{admin_path}/moderation/users/{id}/sessions/revoke` | Server admin bearer token | Revoke a user's active sessions | No body; returns the number of revoked sessions |
@@ -316,14 +316,13 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | GET | `/server/{admin_path}/logs/download` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/nodes/remove` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/orgs/invites` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/pages` | Server administrator session | Edit About, Privacy, Contact, and Terms content; links to the Help editor |
 | GET | `/server/{admin_path}/peer-controls` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/peers` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| GET | `/server/{admin_path}/security/auth/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| GET | `/server/{admin_path}/security/auth/{param}/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| GET | `/server/{admin_path}/security/auth/{param}/{param}/metadata` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/security/keypair/public` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/security/policy` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/security/settings` | Server administrator session | Security settings for account lockout, IP blocking, trusted IPs, and blocklist policy |
 | GET | `/orgs/{param}/domains/{param}/delete` | Organization member; role checked by the action | Typed domain deletion confirmation page; see AI.md PART 36 |
 | GET | `/users/domains/{param}/delete` | Regular-user session | Typed domain deletion confirmation page; see AI.md PART 36 |
 | GET | `/server/{admin_path}/{param}/profile/security/totp/setup` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -373,12 +372,8 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/peer-controls` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/peers` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/auth` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| POST | `/server/{admin_path}/security/auth/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| POST | `/server/{admin_path}/security/auth/{param}/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| POST | `/server/{admin_path}/security/auth/{param}/{param}/metadata` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/settings` | Server administrator session; CSRF required | Save account lockout, IP blocking, trusted IP, and blocklist settings; redirect back with a status message |
 | POST | `/server/{admin_path}/security/firewall` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| POST | `/server/{admin_path}/security/keypair` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| POST | `/server/{admin_path}/security/locked-accounts` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/policy` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/ratelimit` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |

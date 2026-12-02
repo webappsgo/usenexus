@@ -97,14 +97,13 @@ management. The admin token page is available at
 created. Browser security and network reports use the separate append-only
 intake and review page documented above.
 
-Enabled OIDC and SAML providers start browser sign-in under
-`/server/auth/oidc/{provider}` and `/server/auth/saml/{provider}`; LDAP providers
-use `/server/auth/ldap/{provider}`. New external accounts must confirm a local
-username at `/server/auth/external/username`. Provider subjects are stored as
-stable external identity links, separate from mutable local usernames. LDAP
-passwords are checked against the configured directory over the configured
-TLS mode. Configure the provider's claim or attribute mappings and administrator
-groups before enabling sign-in.
+Provider settings and linked-identity management are available for OIDC, LDAP,
+and SAML. LDAP linked-account login checks credentials against the configured
+directory using its configured TLS mode. Native OIDC and SAML authorization
+exchanges, complete identity mapping, and signed SAML logout are not yet
+implemented, so enabling those providers does not provide a complete browser
+sign-in flow. Configure provider mappings and administrator groups before
+enabling any external-auth integration.
 
 ## Debug endpoints
 
@@ -136,6 +135,10 @@ review and unlock accounts at `/server/{admin_path}/security/locked-accounts`.
 
 The administrator security pages expose authentication providers, token
 management, rate limits, IP blocks, security disclosures, and PGP key state.
+The `/server/{admin_path}/security/settings` page saves account lockout
+thresholds, IP block durations and escalation, trusted IP ranges, and global
+blocklist policy. It is server-rendered and requires an administrator session
+and CSRF token for changes.
 Review the current configuration and deployment controls before exposing a
 server publicly. Trusted proxy handling is active for client IP and public URL
 resolution; only explicitly trusted proxies may supply forwarded client

@@ -41,9 +41,8 @@
   links, duplicate Message-IDs do not enqueue a second copy, and failed sends
   retry with exponential backoff capped at 24 hours. The worker handles up to
   50 deliveries per 15-second pass. `nomail` keeps the subscription active for
-  NNTP reading while suppressing email. `announcement` subscriptions are
-  stored; article delivery filtering to moderator and administrator posts is
-  still in progress.
+  NNTP reading while suppressing email. `announcement` subscriptions receive
+  only posts authored by a group moderator or server administrator.
 - The HTTP API supports JSON and a read-only GraphQL endpoint. The OpenAPI JSON
   document is at `/api/v1/server/swagger`; interactive Swagger UI is at
   `/server/docs/swagger`; GraphQL is at `/server/docs/graphql` and
@@ -51,9 +50,11 @@
 - Public discovery includes `/robots.txt`, `/sitemap.xml`, and the registered
   `/.well-known/security.txt`, `/.well-known/pgp-key.asc`,
   `/.well-known/change-password`, and `/.well-known/llms.txt` resources.
-- Configured OIDC, LDAP, and SAML browser sign-in flows are available. Provider
-  management and browser routes exist; provider API flows, some identity
-  mapping cases, and SAML logout requirements remain incomplete.
+- Provider configuration and linked-identity management are available for
+  OIDC, LDAP, and SAML. LDAP linked-account login is implemented. Native OIDC
+  and SAML authorization exchanges, complete identity mapping, and signed SAML
+  logout remain incomplete; enabling those providers does not yet provide a
+  complete browser sign-in flow.
 - Administrators can manage webhook endpoints through the versioned API. The
   delivery worker validates destinations, signs requests, and retries queued
   events. Custom-domain TLS can use ACME; certificate issuance and renewal

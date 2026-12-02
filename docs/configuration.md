@@ -100,49 +100,10 @@ server:
     cert: ""
     key: ""
     min_version: TLS1.2
-  privacy:
-    data:
-      sold: false
-      stored_on_server: true
-      sharing:
-        - condition: email
-          when: SMTP configured for sending emails
-          data: Email address and message content
-    retention:
-      period: Account data is retained while the account is active. Account deletion requests are completed within 30 days.
-      export_available: true
-      deletion_available: true
-    cookies:
-      essential:
-        enabled: true
-        description: Required for sessions, CSRF, and authentication.
-      preferences:
-        enabled: true
-        description: Visitor-selected display and language preferences.
-      analytics:
-        enabled: false
-        description: Analytics cookies.
-      advertising:
-        enabled: false
-        description: Advertising cookies.
-    third_party:
-      services: []
   branding:
     content:
       privacy: ""
       terms: ""
-  notifications:
-    retention_days: 30
-    email:
-      smtp:
-        host: ""
-        port: 587
-        username: ""
-        password: ""
-        tls: auto
-      from:
-        name: ""
-        email: ""
   webhooks:
     allow_private_targets: false
   scheduler:
@@ -230,6 +191,67 @@ database:
   driver: sqlite
 ```
 
+Privacy and consent settings are stored in `yaml.d/privacy.yml`, not
+`server.yml`. The application merges this file with privacy defaults, validates
+the complete `server.privacy` schema on load and save, and preserves the other
+privacy settings in the same file, including compliance controls.
+
+```yaml
+server:
+  privacy:
+    data:
+      sold: false
+    cookies:
+      essential:
+        enabled: true
+      preferences:
+        enabled: true
+      analytics:
+        enabled: true
+        description_suffix_not_sold: Analytics data is anonymized and never sold.
+        description_suffix_sold: Analytics data may be shared with third parties.
+```
+
+The server-wide notification policy is stored in
+`yaml.d/notifications.yml`. This file holds the WebUI toast settings, event
+defaults, retention period, database-failure and disk-space thresholds, and
+SSL alert preferences. SMTP credentials remain in `secrets.yml`; the
+administrator policy page and API never return or overwrite them.
+
+```yaml
+server:
+  notifications:
+    webui:
+      position: top-right
+      duration: 3
+      warning_duration: 5
+    retention_days: 30
+    database_error:
+      enabled: true
+      failures: 3
+      repeat: 24h
+    disk_low:
+      enabled: true
+      threshold_percent: 85
+      repeat: 24h
+```
+
+Optional analytics provider settings are stored in `yaml.d/privacy.yml` under
+`server.tracking`.
+Supported types are `google`, `matomo`, `piwik`, `owa`, `fathom`, `plausible`,
+`umami`, `simple`, and `cloudflare`. Tracking is disabled when `type` is empty
+or `none`. The browser renders provider scripts only after analytics consent,
+and never for Tor or I2P requests. Administrators can manage these settings at
+`/server/{admin_path}/tracking`.
+
+```yaml
+server:
+  tracking:
+    type: plausible
+    id: example.com
+    url: ""
+```
+
 The daily `update_check` saves the last successful channel result for the
 server's `--status` command. Status reports `available` or `current` only when
 the result is at most 48 hours old and matches the running version; older or
@@ -297,8 +319,8 @@ The implemented configuration fields are:
 | `server.privacy.retention.export_available` / `.deletion_available` | `true` | States whether account export and deletion are available. |
 | `server.privacy.cookies.*` | category settings | Cookie category availability and descriptions shown on `/server/privacy`. |
 | `server.privacy.third_party.services` | empty | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
-| `server.branding.content.privacy` | empty | Additional privacy text appended to the built-in policy. |
-| `server.branding.content.terms` | empty | Custom terms text replacing the default `/server/terms` content. |
+| `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in `yaml.d/branding.yml`; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
+| `server.branding.content.header`, `.footer` | empty | Optional HTML entries in `yaml.d/branding.yml` with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
 | `nntp.address` | `0.0.0.0` | Plain NNTP bind address. |
 | `nntp.port` | `119` | `NNTP_PORT` can override it. Set to `0` to disable plain NNTP. |
 | `nntp.tls_port` | `563` | `NNTPS_PORT` can override it; requires `server.ssl.enabled: true` and a valid certificate. |
@@ -319,6 +341,12 @@ The implemented configuration fields are:
 | `smtp_in.max_recipients` | `50` | Maximum accepted list recipients per SMTP transaction. |
 | `smtp_in.max_connections` | `256` | Maximum concurrent inbound SMTP connections. |
 | `server.notifications.email.smtp.host` | empty | Outbound relay hostname. Empty triggers first-run detection across loopback, Docker gateway, default gateway, FQDN, global IPv4, `mail.{fqdn}`, and `smtp.{fqdn}` candidates. |
+| `server.notifications.webui.position` | `top-right` | Toast position: `top-right`, `top-left`, `bottom-right`, or `bottom-left`. |
+| `server.notifications.webui.duration` / `.warning_duration` | `3` / `5` seconds | Success/info and warning toast dismissal; `0` keeps the toast until dismissed. Error toasts remain manual. |
+| `server.notifications.database_error.enabled` / `.failures` / `.repeat` | `true` / `3` / `24h` | Consecutive failed database probes and repeat interval for alerting. |
+| `server.notifications.disk_low.enabled` / `.threshold_percent` / `.repeat` | `true` / `85` / `24h` | Used-space alert policy for the volumes holding data, logs, and backups. |
+| `server.notifications.ssl_expiring` / `.ssl_expiring_days` | `true` / `7` | Certificate expiry email policy and reminder threshold (`1`, `3`, or `7` days). |
+| `server.notifications.backup_success` / `.backup_failure` / `.security_alerts` / `.update_available` | `false` / `true` / `true` / `false` | Server-wide event email defaults; personal administrator preferences may further restrict delivery. |
 | `server.notifications.retention_days` | `30` | Keeps WebUI notification records for 1–3650 days; the daily security cleanup removes expired records. |
 | `server.notifications.email.smtp.port` | `587` | Outbound relay port. Detection checks 25, 465, then 587. Port 465 selects implicit TLS in `auto` mode. Invalid numeric/range values fall back to 587 with a warning. |
 | `server.notifications.email.smtp.username` / `.password` | empty | Optional relay credentials; the SMTP password is stored in `secrets.yml`, and authentication is sent only after TLS is established. |
@@ -330,7 +358,7 @@ The implemented configuration fields are:
 | `server.scheduler.tasks.{task}.enabled` | per-task setting | Enables or disables a configurable task. Critical maintenance tasks cannot be disabled. |
 | `server.scheduler.tasks.{task}.retry_on_fail` / `.retry_delay` | false / task-specific | Enables bounded retries for supported tasks; retry delay is a positive duration. |
 | `server.features.custom_domains.*` | see defaults above | Controls owner limits, supported hostname types, verification TTL, SSL requirement, certificate renewal window, and reserved/blocked domains. See [custom domains](custom-domains.md). |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | unset | Override the corresponding `server.notifications.email` values, including changes made on the administrator email settings page. Environment-provided values are not written back to `server.yml`. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | unset | Override the corresponding `server.notifications.email` values, including changes made on the administrator email settings page. Environment-provided values are not written back to configuration files. |
 | `users.enabled` | `true` | Enables subscriber accounts and `/users/*` self-service routes. |
 | `users.registration.mode` | `open` | `open` allows self-registration; `private` hides public registration while retaining admin-issued invites. |
 | `users.registration.require_email_verification` | `true` | Requires one-time email verification when outbound SMTP is configured and passes its startup handshake. Without working SMTP, email is disabled and registration skips verification. |

@@ -68,20 +68,22 @@ zero allows unlimited uses. The link is displayed once. Invitees set a unique
 username, email, and password on the server-rendered acceptance page; accepting
 an invite creates an active administrator without issuing an API token.
 
-Administrators can change their own password at
-`/server/{server.admin_path}/{username}/profile`. The CSRF-protected HTML form
-requires the current password and matching new passwords of at least 12
-characters. A successful change revokes that administrator's sessions and API
-tokens, then returns them to sign-in. The corresponding API operation is
-`POST /api/v1/server/{server.admin_path}/{username}/profile/password` and
-requires a write-capable administrator token or an administrator session with
-CSRF verification.
+Administrators manage their own username, account email, and notification
+email at `/server/{server.admin_path}/{username}/profile`. Address changes
+require the current password; account email changes also require TOTP when
+enabled. When email verification is active, the prior address remains in use
+until the new address is verified. Password changes use the separate
+`/profile/password` form and preserve the current browser session while
+revoking other administrator sessions. The `/profile/token` form creates or
+regenerates the dedicated `profile` API token, preserving its scope and expiry
+and showing the new secret once. The matching profile APIs use administrator
+Bearer tokens; password changes return 204 and do not revoke API tokens.
 
 The server-rendered `/server/{server.admin_path}/security/locked-accounts`
-page lists active user and administrator lockouts, supports manual unlocks,
-and lets administrators adjust the soft, hard, and permanent failure
-thresholds. Both forms use session authentication and CSRF protection and work
-without JavaScript.
+page lists active user and administrator lockouts and provides a CSRF-protected
+form to unlock each account. It works without JavaScript. Account-lockout
+thresholds are available through the security settings API; an HTML settings
+form is not currently exposed on this page.
 
 ## Current administration page
 
@@ -115,6 +117,12 @@ The `/server/{server.admin_path}/network` page summarizes configured HTTP,
 NNTP, NNTPS, and inbound SMTP listener addresses, the current network-related
 health checks, and links to the Tor, I2P, GeoIP, blocklist, and allowlist
 controls. It is a read-only, server-rendered page.
+
+The `/server/{server.admin_path}/security/settings` page configures account
+lockout thresholds and durations, automatic IP blocking and escalation,
+trusted IP ranges, and the global blocklist policy. It uses an administrator
+session, CSRF-protected HTML form, and a redirect after a successful save.
+Additional blocklist sources remain managed on the Network → Blocklists page.
 
 The `/server/{server.admin_path}/maintenance` page shows the current health
 state, configured server mode, component checks, and operator recovery guidance.
@@ -190,6 +198,25 @@ sessions or administrator bearer tokens. HTTP rate limits are configurable at
 `/server/{server.admin_path}/security/ratelimit` and through the
 `/api/v1/server/{server.admin_path}/security/ratelimit` API using an `adm_`
 Bearer token. Changes apply immediately and are persisted to `server.yml`.
+Security disclosure reports use the separate `/server/{server.admin_path}/security/reports`
+triage page. Its detail form updates status, severity, researcher comment,
+disclosure date, and CVE ID. The bearer-only API supports paginated metadata
+listing, audited decrypted detail reads, and matching triage updates; list
+responses never contain report bodies.
+
+The PGP keypair page is `/server/{server.admin_path}/security/keypair`.
+Administrators can download the public key and submit CSRF-protected private
+key export, import, rotate, and delete forms. Sensitive actions require the
+current admin password, a typed confirmation, and a reason; the audit log
+records the action without key material. Rotation currently fails closed
+because stored report bodies cannot yet be re-encrypted transactionally.
+
+Optional analytics are configured at
+`/server/{server.admin_path}/tracking`. Provider scripts are rendered only
+after analytics consent, and are omitted for Tor and I2P requests. The
+server-rendered page supports saving settings and testing a provider
+connection; the generated same-origin script is available at
+`/server/tracking.js` only when consent is present.
 Organization management, user invitations, and account suspension are
 available in the current server UI and API. Backup settings, encrypted password
 storage, scheduled backup controls, manual backup creation, listing, download,
@@ -223,6 +250,13 @@ NNTP `AUTHINFO` over STARTTLS or NNTPS accepts verified, active regular-user
 credentials.
 
 ## Notifications
+
+Server-wide alert policy is managed at `/server/{admin_path}/notifications`.
+The server-rendered page controls toast position and timing, notification
+retention, email event defaults, database and disk alerts, and SSL expiry
+alerts. Saving it requires an admin session and CSRF token. The matching
+Bearer API is `GET` and `PATCH /api/v1/server/{admin_path}/notifications`;
+SMTP credentials are neither returned nor changed by this policy API.
 
 Each administrator has a personal notification center at
 `/server/{admin_path}/{admin_username}/notifications`. It lists the newest

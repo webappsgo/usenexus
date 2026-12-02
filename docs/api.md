@@ -128,10 +128,10 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/orgs/invites` | Administrator session + CSRF | Creates a one-time organization creation code. |
 | `GET`, `POST` | `/api/v1/server/{admin_path}/users/invites` | Server administrator bearer token | Lists invite summaries or creates a single-use invite for a fixed username. The raw code is returned only by creation. |
 | `GET`, `DELETE` | `/api/v1/server/{admin_path}/users/invites/{id}` | Server administrator bearer token | Reads invite status or revokes an active invite; responses never include the code or its hash. |
-| `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile` | Matching administrator session or bearer token | Returns the authenticated administrator's username and account email; other administrators' profiles are not exposed. |
-| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/password` | Matching administrator session + CSRF, or write-capable bearer token | Requires the current password and matching new password fields (12–1024 characters); changes the password and revokes that administrator's sessions and API tokens. |
-| `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile/token` | Matching administrator session or bearer token | Returns metadata for the newest API token with the secret masked, or `null` when none exists. |
-| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/token` | Matching administrator session + CSRF, or write-capable bearer token | Rotates the newest API token (or creates one when none exists) and returns its secret once. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/{admin_username}/profile` | Administrator bearer token belonging to the path username; PATCH requires write scope | Reads or updates the caller's own username, account email, and notification email. Address changes require the current password; account email changes also require TOTP when enabled and may remain pending email verification. |
+| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/password` | Administrator bearer token belonging to the path username with write scope | Accepts `current_password` and `new_password`; returns 204 on success, preserves the current browser session, and revokes every other administrator session. |
+| `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile/token` | Administrator bearer token belonging to the path username | Returns masked metadata for the dedicated `profile` token, or 404 when it does not exist. |
+| `POST` | `/api/v1/server/{admin_path}/{admin_username}/profile/token` | Administrator bearer token belonging to the path username with write scope | Creates the `profile` token (201) or regenerates it in place (200), preserving scope and expiry; the new secret is returned once and other tokens are untouched. |
 | `GET`, `POST` | `/api/v1/server/{admin_path}/groups/{group}/moderators` | Server administrator session; POST requires CSRF verification | Lists assigned group moderators or grants/revokes a moderator role with `{"username":"name","action":"grant|revoke"}`. Grants require an active, verified user. |
 | `GET` | `/api/v1/server/{admin_path}/{admin_username}/profile/security` | Administrator session or bearer token | Reads TOTP status, registered passkey names and timestamps, and remaining recovery-key count. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/auth` | Administrator bearer token; PATCH requires a write-capable token | Reads or updates session, password, MFA, and external identity-provider family settings. |
@@ -171,6 +171,8 @@ The `.txt` suffix applies to versioned API routes.
 | `GET`, `POST` | `/api/v1/server/client-admin/users` | Administrator session or bearer token; POST requires CSRF or write access | Lists users or creates a single-use user invitation. |
 | `PATCH` | `/api/v1/server/client-admin/users/{user_id}` | Administrator session + CSRF, or write-capable admin bearer token | Suspends or unsuspends a user. |
 | `GET` | `/api/v1/server/{admin_path}/users` | Administrator session or bearer token | Lists user records with `limit` (1–100) and `offset` pagination. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/notifications` | Administrator bearer token; PATCH requires write scope | Reads or updates server-wide notification defaults and alert thresholds; SMTP credentials are excluded and preserved. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/network` | Administrator bearer token; PATCH requires write scope | Reads network listeners, TLS, trusted proxies, Tor, and I2P status, or updates `server.address`, `server.port`, and `server.trusted_proxies`; the response reports whether a restart is required. |
 | `GET`, `DELETE` | `/api/v1/server/{admin_path}/{admin_username}/notifications` | Administrator bearer token; DELETE requires write scope | Lists the caller's newest notifications (optionally `?unread=true`) or clears their notification center. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/{notification_id}/read` | Administrator bearer token with write scope | Marks one owned notification as read. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/read-all` | Administrator bearer token with write scope | Marks all of the caller's notifications as read. |
@@ -194,6 +196,8 @@ The `.txt` suffix applies to versioned API routes.
 | `GET`, `POST` | `/api/v1/webhooks` | Administrator session or bearer token; POST requires CSRF or write access | Lists webhook endpoints without secrets or creates one with selected events and a signing secret. |
 | `GET`, `PATCH`, `DELETE` | `/api/v1/webhooks/{webhook}` | Administrator session or bearer token; mutations require CSRF or write access | Reads status and delivery history, updates or enables an endpoint, or removes it. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/ratelimit` | `adm_` Bearer token; PATCH requires a write-capable token | Reads or updates persisted per-client HTTP rate limits. |
+| `GET` | `/api/v1/server/{admin_path}/security/reports` | Administrator bearer token | Lists security report metadata with optional status and limit/offset pagination; report bodies are omitted. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/reports/{tracking_id}` | Administrator bearer token; PATCH requires write scope | Reads an audited, decrypted report detail or updates triage fields, including a validated CVE identifier. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/settings` | Administrator session or bearer token; PATCH requires CSRF or write access | Reads or updates allowlist, blocklist, IP block, and per-account lockout settings. Lockout defaults are 5 failures in 15 minutes for a 15 minute lock, 10 in an hour for a one hour lock, and 15 in 24 hours for a permanent lock. |
 | `GET` | `/api/v1/server/{admin_path}/security/locked-accounts` | Administrator session or bearer token | Lists active per-account locks with kind, opaque account ID, expiry, and permanent-lock status. |
 | `DELETE` | `/api/v1/server/{admin_path}/security/locked-accounts/{kind}/{id}` | Administrator session + CSRF, or write-capable admin bearer token | Unlocks a user or administrator and clears its recorded failures. |
@@ -466,8 +470,8 @@ delivery and can select rolling weekly or threshold-triggered delivery on the
 group administration page. A threshold digest is sent when its article-count
 or human-readable size threshold is reached. `nomail` and `announcement`
 preferences can be saved. `nomail` keeps the subscription active without
-outgoing email; `announcement` currently does not filter delivery to moderator
-and administrator posts.
+outgoing email; `announcement` sends only articles authored by a group moderator
+or server administrator.
 Email-command management, email-based moderation, and some routes from the full
 administrator API inventory in `AI.md` are not
 implemented yet. The admin import API uses format-specific fields: INN accepts
