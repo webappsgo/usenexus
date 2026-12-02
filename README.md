@@ -226,6 +226,15 @@ Build in the required Go container with `make build`. The primary implementation
 backlog is in `TODO.AI.md`; `AI.md` defines the required project baseline and
 `SPEC.md` records project-specific overrides.
 
+Run the browser end-to-end suite with `./tests/e2e.sh`. It requires Docker and
+runs the server and headless Chrome on an isolated Docker network with fixed
+internal IPs. It maps `gospool.test` to the server inside both containers so
+email links use the test hostname. The runner also checks server-rendered pages
+without JavaScript. Set `E2E_TIMEOUT` to change the per-container timeout; the
+default is 3600 seconds. On failure, it retains browser artifacts in its
+printed private temporary directory. The Go E2E test process has its own
+45-minute timeout.
+
 ## Disclaimer
 
 GoSpool is under active development. The implementation is still being aligned

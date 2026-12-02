@@ -43,9 +43,25 @@ its temporary test binaries and runtime state in a project-scoped run directory:
 tests/run_tests.sh
 ```
 
+Run the SSR, no-JavaScript, and full-browser end-to-end checks with:
+
+```sh
+./tests/e2e.sh
+```
+
+This suite requires Docker and runs the test binary and headless Chrome on a
+task-created internal Docker network with fixed internal IPs. It maps
+`gospool.test` to the application IP inside both containers so tests can follow
+email links using the test hostname. Runtime state and browser artifacts are
+stored in a private project-scoped temporary directory. The runner removes
+that directory after a passing run and retains it after failure, printing the
+artifact path to stderr. `E2E_TIMEOUT` sets the per-container timeout in
+seconds (default `3600`). The Go E2E test process has a separate 45-minute
+timeout.
+
 The build and test scripts keep runtime data, logs, and disposable output under
-`${TMPDIR:-/tmp}/webappsgo/gospool-XXXXXX/` and remove task-created temporary
-state when the run exits.
+`${TMPDIR:-/tmp}/webappsgo/gospool-XXXXXX/`; successful runs remove their
+task-created temporary state.
 
 The Docker and Incus suites also verify operator-token protection on the debug
 routes: missing and wrong credentials return `401`, owner tokens return `403`,
