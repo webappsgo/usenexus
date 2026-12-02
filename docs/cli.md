@@ -129,6 +129,13 @@ for a compatible release. Interactive runs prompt before installing; set
 immediately. Downloads require HTTPS outside localhost, are SHA-256 verified,
 and replace the executable atomically before restarting. A server-enforced
 minimum version blocks commands when no compatible release is available.
+Manual installation is allowed only when the running effective user owns the
+regular, non-symlink executable and its install directory; Unix install
+directories must also grant owner write permission. The CLI refuses an unsafe
+target before downloading the release.
+Server `--status` reports a persisted update result only when its successful
+check is at most 48 hours old and matches the running version; otherwise it
+reports `unknown` without contacting the release service.
 
 The CLI falls back to configured cluster URLs on connection failures and
 server errors after retries, but it does not refresh `server.cluster` from

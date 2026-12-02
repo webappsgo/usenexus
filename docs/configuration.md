@@ -230,6 +230,12 @@ database:
   driver: sqlite
 ```
 
+The daily `update_check` saves the last successful channel result for the
+server's `--status` command. Status reports `available` or `current` only when
+the result is at most 48 hours old and matches the running version; older or
+missing results show `unknown`. A failed check leaves the previous successful
+result unchanged.
+
 The built-in scheduler persists task state and run history, catches up missed
 runs within the configured window, isolates task panics, and applies per-task
 timeouts. Its task list is available in the server administrator page. The
@@ -276,7 +282,7 @@ The implemented configuration fields are:
 | `server.metrics.auth.tokens.*` | generated | Per-service bearer credentials stored in `secrets.yml`; never put live tokens in `server.yml`. |
 | `server.metrics.auth.allow_unauthenticated` | `false` | Skips metrics token checks; only use behind a trusted firewall. |
 | `server.metrics.include_system` / `.include_runtime` | `true` | Controls host CPU, memory, data-directory disk, process, and Go runtime metric families. |
-| `server.metrics.loki.max_entries` / `.max_age` | `1000` / `1h` | Bounds the in-memory sanitized log buffer; the current build has no outbound Loki sink and reports `disabled`. The status endpoint never returns log content or sink details. |
+| `server.metrics.loki.max_entries` / `.max_age` | `1000` / `1h` | Bounds the in-memory sanitized log buffer. The separate optional outbound Loki sink is configured under `server.logs.remote.loki`; status endpoints never return log content or sink details. |
 | `server.metrics.duration_buckets` / `.size_buckets` | standard buckets | Histogram buckets for HTTP request duration and size metrics. |
 | `server.mode` | `production` | `MODE` can override it. |
 | `server.fqdn` | empty | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
@@ -385,3 +391,67 @@ The server checks them before applying any restored file:
 
 Byte sizes accept a bare byte count or a `KB`, `MB`, `GB`, or `TB` suffix.
 Zero, negative, or malformed values fall back to their defaults with a warning.
+
+## Remote Log Delivery
+
+Remote Loki and syslog delivery are disabled by default. The runtime currently
+forwards application `slog` records, HTTP access records, and audit-writer
+entries through bounded asynchronous queues; security audit entries receive the
+`security` category. Successful health checks are suppressed from request
+logging, and credential-bearing URL path segments and referer query strings are
+redacted. The canonical local log-file pipeline remains unfinished.
+Loki URLs must end in
+`/loki/api/v1/push`; credentials belong in `secrets.yml` under
+`server.logs.remote.loki.auth`, never in the URL or `server.yml`. Loki labels
+are limited to the static `service`, `environment`, and `level` keys.
+
+```yaml
+server:
+  logs:
+    remote:
+      loki:
+        enabled: true
+        push_url: https://logs.example.net/loki/api/v1/push
+        tenant_id: example
+        auth:
+          type: bearer
+        labels: {service: gospool, environment: production}
+        batch_size: 1000
+        flush_interval: 1s
+        queue_capacity: 10000
+      syslog:
+        enabled: true
+        address: logs.example.net
+        transport: tls
+        app_name: gospool
+        facility: user
+        tls:
+          verify_peer: true
+          ca_file: collector-ca.pem
+```
+
+Keep the bearer credential in `{config_dir}/secrets.yml`:
+
+```yaml
+server:
+  logs:
+    remote:
+      loki:
+        auth:
+          bearer_token: replace-with-the-issued-token
+```
+
+Syslog accepts `udp`, `tcp`, or `tls`; TLS files are relative to
+`{config_dir}/ssl/`, and an mTLS client private key must have mode `0600`.
+Backups include configured syslog CA, client certificate, and client key files
+even without `--include-ssl`; restore writes each file with mode `0600`.
+Remote delivery does not block application logging; queue overflow drops the
+newest event. Transient delivery failures retry with bounded backoff. Plain
+UDP/TCP have no confidentiality or peer authentication; TLS verifies peers by
+default. Debug records are forwarded only when the operator explicitly enables
+`--debug`.
+
+The authenticated `GET /server/metrics/loki` endpoint returns only whether the
+sink is enabled, its state, queue depth, last success time, and a stable failure
+code. It does not return log lines, target URLs, tenant IDs, credentials, or raw
+errors.

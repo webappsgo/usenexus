@@ -1,6 +1,7 @@
 # Project Audit
 
 Started: 2026-12-01
+Updated: 2026-12-02
 
 This is a current findings ledger, not a completion claim. AI.md is authoritative;
 the open implementation work is tracked in TODO.AI.md. Findings below were
@@ -62,18 +63,30 @@ compliance and code-flow audits remain pending.
 
 ## Pass 5: Spec Compliance and Verification
 
-- [ ] Route/API/OpenAPI inventory parity remains an open project task. Do not
-  reuse the old claim that a recent route-drift failure is the current gate
-  result: the latest run's complete diagnostic was not retained. Re-run the
-  project gate after route alignment and inspect the full result.
+- [ ] PART 22 restore is not implemented end to end. Archive verification,
+  incremental merge, configured limits, and staging extraction exist, but the
+  maintenance CLI has no restore operation and there is no authorization,
+  confirmation, password recovery, transactional live-file/database apply,
+  online maintenance/restart flow, WebUI, or restore API. See TODO.AI.md.
+- [ ] Route/API/OpenAPI inventory parity remains an open project task. The
+  2026-12-02 gate passed `TestAPIRouteDriftAgainstAIAndIDEA` and
+  `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction
+  now validates registered admin root children. Continue reconciling remaining
+  AI.md and IDEA.md route behavior and OpenAPI contracts.
 - [ ] The required overall test coverage threshold is at least 60%. The last
-  complete coverage result available to this audit was 46.6%; a later full
-  Makefile test run reached package tests, including the new password-reset
-  history test, but the complete summary was truncated. Coverage is therefore
-  unverified and must not be reported as passing.
-- [ ] Build, lint, container, CI workflow, documentation, and browser checks
-  have not all been verified in the primary session. The required command is
-  the project Makefile gate in the maintained Go container; see project rules.
+  complete Makefile gate on 2026-12-02 passed static, security, and package
+  tests but reported 53.8% total coverage. All package tests passed; the gate
+  remains failed solely because overall coverage is below the 60% threshold.
+- [ ] PART 11 remote-log configuration, validation, secret loading, and config
+  documentation are present. Bounded async application slog and audit-writer
+  delivery, security-entry classification, redaction, Loki batching/status,
+  RFC 5424 syslog, dropped-event metrics, referenced TLS-file backup/restore,
+  and HTTP access records are implemented. Canonical local log files remain open.
+- [ ] Cross-platform build and strict MkDocs passed earlier on 2026-12-02;
+  rerun both after the current source and documentation changes. The latest
+  full Makefile test run passed static/security checks and all package tests,
+  but coverage is 53.8%, below the required 60%. Container, CI workflow, and
+  browser checks remain to be verified.
 - [ ] Complete the exhaustive PART-by-PART AI.md review and implement every
   remaining mandatory or activated product requirement. TODO.AI.md is the
   current implementation backlog.
@@ -88,6 +101,30 @@ compliance and code-flow audits remain pending.
 
 - Windows administrator detection was corrected and regression-covered; see
   Pass 2. Primary-session Windows cross-compilation passed in the Makefile gate.
+- The Makefile build produced server and CLI binaries for Linux, macOS, Windows,
+  and FreeBSD on 2026-12-02. Strict MkDocs build passed after CLI documentation
+  changes.
+- Manual updater installation now rejects symlink/non-regular targets and
+  requires executable and install-directory ownership by the effective user;
+  Unix additionally requires owner-write permission. Regression coverage confirms
+  rejection occurs before downloads and leaves the symlink target unchanged.
+- CLI update audit records are now printed to stderr and report file, encoding,
+  and completion-marker failures there; the regression test passed in the latest
+  Makefile test run.
+- Successful scheduled and manual update checks now upsert `update_check_state`;
+  the server status command reports the persisted result only when it is fresh
+  and matches the running version. Store upsert/read regression tests pass.
+- `update_available`, `update_staged`, and `update_failed` now create admin
+  notices and use their embedded email templates for opted-in admins. Regression
+  coverage verifies release versions, channel, and failed-event severity.
+- Administrator token expiry and last-used timestamps now use the selected
+  locale's date-time formatter; the Arabic rendering regression test passes.
+- Remote log configuration and credentials are validated and loaded from
+  `secrets.yml`. Application slog and audit-writer records use bounded
+  asynchronous Loki or RFC 5424 syslog queues, with credential redaction, live
+  Loki status, and a Prometheus dropped-event counter; transport and audit
+  regression tests pass. Access logging, local log files, and referenced TLS
+  backup/restore remain open.
 - Per-account lockout is implemented with configurable thresholds, persistent
   failure state, admin lock listing/unlock, and tests in `src/config`,
   `src/server`, and `src/server/store`.
@@ -95,3 +132,9 @@ compliance and code-flow audits remain pending.
   and administrator/user ordinary password changes are implemented. A store
   regression test verifies reset history and single-use behavior; the full gate
   has not passed its overall coverage requirement.
+- Admin router construction now validates registered versioned API and web
+  root sections against the fixed/project section set; tests reject undeclared
+  children and accept declared sections and admin profiles.
+- Updater redirect validation now wraps caller-provided HTTP clients so custom
+  redirect handlers cannot bypass the trusted-host or redirect-count checks;
+  regression tests cover both guards.

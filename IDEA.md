@@ -210,7 +210,7 @@ YAML config file (see PART 5). Configurable areas:
 
 ### API routes
 
-All paths below are canonical routes under `/api/{api_version}`, except the explicitly marked unversioned autodiscovery route. Template-owned route behavior is defined by AI.md. This inventory also records routes explicitly implemented by this project where AI.md describes the feature but omits the operation from its API table; those template inventory gaps are tracked in the external TODO.SERVER.md.
+All paths below are canonical routes under `/api/{api_version}`, except the explicitly marked unversioned autodiscovery route. Template-owned route behavior is defined by AI.md. Routes required by AI.md remain authoritative; project-specific routes are listed here only when the product requires them. Contradictions or omissions in AI.md are recorded in the external TODO.SERVER.md, while project implementation gaps belong in TODO.AI.md.
 
 | Method | Path | Auth | Purpose | Request / response summary |
 |--------|------|------|---------|-----------------------------|
@@ -286,6 +286,15 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | GET | `/audit-logs/export` | Server admin | Export audit events | Date/filter query; returns CSV or JSON download |
 | GET | `/server/status` | Server admin | Read operational status | Returns listener, queue, storage, peer, and bounce summaries |
 | POST | `/server/config/reload` | Server admin | Request config reload | No body; returns reload result and pending-restart settings |
+| GET, POST | `/server/{admin_path}/compliance/breaches` | Server admin | List or report breaches | POST accepts the complete breach model and returns the recorded breach |
+| GET, PATCH | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server admin | Read or update a breach | PATCH accepts only the next lifecycle status and containment notes |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/investigate` | Server admin | Start breach investigation | Records the lifecycle transition and audit event |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/contain` | Server admin | Mark breach contained | Records the lifecycle transition and audit event |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/notify` | Server admin | Send breach notifications | Queues notifications without disclosing user identities |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/resolve` | Server admin | Resolve a breach | Records the lifecycle transition and audit event |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/affected` | Server admin | Read affected-user counts | Returns aggregate counts only |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/timeline` | Server admin | Read breach timeline | Returns lifecycle events and actor metadata |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/report` | Server admin | Read breach report | Returns a bounded report without user identities |
 | GET | `/api/autodiscover` (unversioned) | Public | Discover API version, public origins, exposed overlay addresses, and published CLI/agent versions | Standard `{ok,data}` envelope; never includes credentials, admin path, or internal node addresses |
 | GET | `/cli/binaries/{filename}` | Public | Download a published CLI binary | Release binary is served only when its SHA-256 matches the operator-provided release manifest |
 
@@ -299,6 +308,10 @@ These explicit-method rows inventory server-rendered pages and form actions that
 |--------|------|--------|----------|
 | GET | `/server/{admin_path}/` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/admins/invite` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/compliance` | Server administrator session | Compliance dashboard with no-JavaScript standard toggles and report form |
+| GET | `/server/{admin_path}/compliance/breaches` | Server administrator session | Breach list and report form |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server administrator session | Breach detail, timeline, status, and containment form |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/investigate` | Server administrator session | Breach investigation page |
 | GET | `/server/{admin_path}/groups` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/logs/download` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/nodes/remove` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -311,6 +324,8 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | GET | `/server/{admin_path}/security/keypair/public` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/security/policy` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/orgs/{param}/domains/{param}/delete` | Organization member; role checked by the action | Typed domain deletion confirmation page; see AI.md PART 36 |
+| GET | `/users/domains/{param}/delete` | Regular-user session | Typed domain deletion confirmation page; see AI.md PART 36 |
 | GET | `/server/{admin_path}/{param}/profile/security/totp/setup` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/{param}/profile/security/totp/setup/qr` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | HEAD | `/server/{admin_path}/security/keypair/public` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -319,7 +334,6 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/orgs/create` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/delete` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/domains/add` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
-| POST | `/orgs/{param}/domains/{param}/delete` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/email` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/email/preferences` | Organization member; role checked by the action | Organization notification preferences form; see AI.md PART 35 for fields and behavior |
 | POST | `/orgs/{param}/email/verify/{param}` | Organization member; role checked by the action | Organization page form action; see AI.md PART 35 for fields and behavior |
@@ -333,6 +347,14 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/auth/password/change-required` | Restricted administrator session with `must_change_password` | CSRF-protected password update and session rotation; see AI.md PART 11 |
 | POST | `/server/auth/subscriptions/confirm/{param}` | Session or one-time confirmation token, as required by the flow | Server-rendered form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/branding` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/compliance/report` | Server administrator session; CSRF required | Queue a compliance report and redirect to the dashboard |
+| POST | `/server/{admin_path}/compliance/standards` | Server administrator session; CSRF required | Save a standard toggle and redirect to the dashboard |
+| POST | `/server/{admin_path}/compliance/breaches` | Server administrator session; CSRF required | Report a breach and redirect to its detail page |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server administrator session; CSRF required | Update status and containment notes |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/investigate` | Server administrator session; CSRF required | Start the breach investigation |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/contain` | Server administrator session; CSRF required | Mark the breach contained |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/notify` | Server administrator session; CSRF required | Send breach notifications |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/resolve` | Server administrator session; CSRF required | Resolve the breach |
 | POST | `/server/{admin_path}/domains/{param}/delete` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/email` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/email/templates` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -368,6 +390,8 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/web` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/web/robots` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/web/security` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/orgs/{param}/domains/{param}/delete` | Organization member; role checked by the action | Typed, CSRF-protected domain deletion form; see AI.md PART 36 |
+| POST | `/users/domains/{param}/delete` | Regular-user session; CSRF required | Typed, CSRF-protected domain deletion form; see AI.md PART 36 |
 | POST | `/server/{admin_path}/web/well-known` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/{param}/preferences` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/{param}/profile` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -375,7 +399,6 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/{param}/profile/security/passkey/{param}/revoke` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/{param}/profile/security/totp/enable` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/users/domains/add` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
-| POST | `/users/domains/{param}/delete` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/users/profile` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/users/security/2fa` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/users/security/2fa/enable` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |

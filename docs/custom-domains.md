@@ -6,6 +6,11 @@ traffic at the GoSpool server. Domains remain unavailable until ownership is
 verified. Suspended domains return a status page; deleting a domain keeps its
 audit history.
 
+Deletion starts from the domain detail page. The server-rendered confirmation
+page asks the owner to type the exact domain name; its CSRF-protected POST
+removes the domain and redirects to the domain list. Organization domains are
+available only to organization owners and admins.
+
 ## Add and verify a domain
 
 Open **Custom domains** in the user or organization settings, or use the API.

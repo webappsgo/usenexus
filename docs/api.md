@@ -4,6 +4,12 @@ The current API base is `/api/v1`. The version segment comes from
 `server.api_version`. Routes below are public unless the access column says
 otherwise. Public read routes do not require a token.
 
+Email verification links use the server-rendered
+`/server/auth/verify/{token}` route. GET validates the one-time token and shows
+a confirmation form without consuming it; the CSRF-protected POST consumes the
+token and verifies the address or applies the pending account-email change.
+Link scanners therefore cannot verify an address by following the link alone.
+
 The administrator role API at `/api/v1/server/{admin_path}/roles` lists roles,
 creates custom roles from the canonical `read`, `write`, `delete`, and
 `moderate` permissions, and reads, updates, or deletes a role by ID. Built-in
@@ -85,6 +91,7 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/server/auth/login` | Public | Login form descriptor for API clients; `POST` on the same path authenticates administrators and regular users. |
 | `GET` | `/api/v1/server/auth/register` | Public while registration is open | Registration form descriptor; unavailable when user registration is disabled or private. |
 | `GET`, `POST` | `/server/auth/activate/{token}` | Public, one-time activation token | GET validates the token and renders a password form; CSRF-protected POST sets the password and consumes the token atomically. |
+| `GET`, `POST` | `/server/auth/verify/{token}` | Public, one-time email-verification token | GET validates without consuming and renders a confirmation form; CSRF-protected POST consumes the token and verifies the address or applies the pending account-email change. |
 | `POST` | `/api/v1/server/{admin_path}/users` | Server administrator | Creates a `pending_activation` account and returns a one-use activation URL only when email delivery is unavailable. |
 | `GET` | `/api/v1/server/healthz` | Public | Public-safe project, build, runtime, feature, component-check, and aggregate request-statistics health response. Returns 503 only when a critical database or disk check is unhealthy. |
 | `GET` | `/api/healthz` | Public | Unversioned alias of the versioned health API. |
@@ -190,10 +197,10 @@ The `.txt` suffix applies to versioned API routes.
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/settings` | Administrator session or bearer token; PATCH requires CSRF or write access | Reads or updates allowlist, blocklist, IP block, and per-account lockout settings. Lockout defaults are 5 failures in 15 minutes for a 15 minute lock, 10 in an hour for a one hour lock, and 15 in 24 hours for a permanent lock. |
 | `GET` | `/api/v1/server/{admin_path}/security/locked-accounts` | Administrator session or bearer token | Lists active per-account locks with kind, opaque account ID, expiry, and permanent-lock status. |
 | `DELETE` | `/api/v1/server/{admin_path}/security/locked-accounts/{kind}/{id}` | Administrator session + CSRF, or write-capable admin bearer token | Unlocks a user or administrator and clears its recorded failures. |
-| `GET`, `POST` | `/api/v1/server/{admin_path}/breaches` | Server administrator; POST requires CSRF or write access | Lists or reports a security breach. New records include severity-based notification deadlines and an initial timeline event. |
-| `GET`, `PATCH` | `/api/v1/server/{admin_path}/breaches/{breach_id}` | Server administrator; PATCH requires CSRF or write access | Reads a breach or updates its details and lifecycle status. Status changes must follow the detected → investigating → contained → notifying → remediated → resolved sequence. |
-| `POST` | `/api/v1/server/{admin_path}/breaches/{breach_id}/{investigate,contain,notify,resolve}` | Server administrator; requires CSRF or write access | Performs the named lifecycle action. Notification requires configured security contact email and successful delivery. |
-| `GET` | `/api/v1/server/{admin_path}/breaches/{breach_id}/{affected,timeline,report}` | Server administrator | Reads the affected-user count, event timeline, or report record. User identities are not currently disclosed. |
+| `GET`, `POST` | `/api/v1/server/{admin_path}/compliance/breaches` | Server administrator; POST requires CSRF or write access | Lists or reports a breach. Creation requires occurrence/discovery timestamps, severity, type, summary, description, affected-data categories, a nonnegative affected count, and a detection method. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/compliance/breaches/{breach_id}` | Server administrator; PATCH requires CSRF or write access | Reads a breach or changes only its forward-moving lifecycle status and containment notes. |
+| `POST` | `/api/v1/server/{admin_path}/compliance/breaches/{breach_id}/{investigate,contain,notify,resolve}` | Server administrator; requires CSRF or write access | Performs the named lifecycle action and records its timeline event. |
+| `GET` | `/api/v1/server/{admin_path}/compliance/breaches/{breach_id}/{affected,timeline,report}` | Server administrator | Reads aggregate affected-user counts, the event timeline, or a report. User identities are never returned. |
 | `GET`, `PUT` | `/api/v1/server/{admin_path}/network/geoip` | Administrator session; PUT requires CSRF | Reads or saves GeoIP country settings and operator-authored presets. |
 | `GET` | `/api/v1/server/{admin_path}/scheduler` | Administrator session | Lists persisted scheduler tasks. |
 | `GET` | `/api/v1/server/{admin_path}/scheduler/{id}` | Administrator session | Reads one task and its latest 100 recorded runs. |
@@ -228,7 +235,7 @@ The `.txt` suffix applies to versioned API routes.
 | `DELETE` | `/api/v1/server/{admin_path}/admins/{username}` | Administrator session with CSRF or write-capable bearer token | Deletes a known non-primary administrator and its credentials, sessions, and account-owned records. |
 | `POST` | `/api/v1/server/{admin_path}/admins/{username}/disable` | Administrator session with CSRF or write-capable bearer token | Requires JSON `{ "reason": "…" }` (10–500 characters); disables the account, revokes tokens and sessions, and returns `username`, `status`, `changed`, and `active_sessions_revoked`. The final active administrator cannot be disabled. If the separate session store is unavailable, `503 CLEANUP_PENDING` reports the disabled state and the operation can be retried safely. |
 | `POST` | `/api/v1/server/{admin_path}/admins/{username}/enable` | Administrator session with CSRF or write-capable bearer token | Requires JSON `{ "reason": "…" }` (10–500 characters); restores login eligibility without restoring revoked credentials and returns change metadata. |
-| `POST` | `/api/v1/server/{admin_path}/admins/invite` | Administrator session with CSRF or write-capable bearer token | Creates an administrator invite and returns its URL once; only the token hash is stored. |
+| `POST` | `/api/v1/server/{admin_path}/admins/invite` | Administrator session with CSRF or write-capable bearer token | Creates an administrator invite and returns its URL once; `expires_at` is optional, `max_uses` is optional (defaults to `1`, and `0` means unlimited), and only the token hash is stored. |
 | `GET` | `/api/v1/server/auth/invite/server/{token}` | Public | Validates an administrator invite without consuming it or revealing an account identity. |
 | `POST` | `/api/v1/server/auth/invite/server/{token}` | Public | Accepts an invite with username, email, and password; consumes one use atomically and returns only a masked email. |
 | `GET` | `/api/v1/users/tokens` | Regular-user bearer token | Lists the caller’s tokens with secrets redacted. |

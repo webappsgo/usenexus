@@ -63,7 +63,8 @@ signed-in administrator's own username and email plus the aggregate account
 count. It does not disclose other administrator identities. The invite link
 opens `/server/{server.admin_path}/admins/invite`, where an administrator can
 create an invite with a one-hour, six-hour, one-day, two-day, or seven-day
-expiry and one to 100 uses. The link is displayed once. Invitees set a unique
+expiry and one to 100 uses; leaving the use limit blank defaults to one, while
+zero allows unlimited uses. The link is displayed once. Invitees set a unique
 username, email, and password on the server-rendered acceptance page; accepting
 an invite creates an active administrator without issuing an API token.
 
@@ -255,6 +256,23 @@ administrator, limits frames to 64 KiB, and closes an unresponsive connection
 after 60 seconds. The page reconnects with exponential backoff and polls the
 history endpoint while disconnected. Its regular forms remain available when
 JavaScript is disabled.
+
+## Compliance and breach management
+
+The server-rendered dashboard lives at `/server/{admin_path}/compliance`.
+Standard toggles, report generation, breach creation, lifecycle actions, and
+containment updates use CSRF-protected forms and work without JavaScript.
+Breach records are listed at `/server/{admin_path}/compliance/breaches`; each
+detail page includes an aggregate affected count and timeline, and the
+investigation page is
+`/server/{admin_path}/compliance/breaches/{breach_id}/investigate`.
+Administrator views never show affected user identities.
+
+The corresponding API is under
+`/api/v1/server/{admin_path}/compliance/breaches`. Its only lifecycle is
+`detected` → `investigating` → `contained` → `notifying` → `remediated` →
+`resolved`; status updates may move forward but never backward. See the
+[API reference](api.md) for request fields and responses.
 
 ## Custom-domain administration
 
