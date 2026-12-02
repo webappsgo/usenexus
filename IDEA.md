@@ -357,6 +357,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/domains/{param}/delete` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/email` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/email/templates` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/email/templates/{name}/test` | Server administrator session; CSRF required | Send the selected template to one address with sample data |
 | POST | `/server/{admin_path}/groups` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/logs` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/moderation/users/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
