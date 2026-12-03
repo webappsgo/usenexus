@@ -122,6 +122,13 @@ trusted IP ranges, and the global blocklist policy. It uses an administrator
 session, CSRF-protected HTML form, and a redirect after a successful save.
 Additional blocklist sources remain managed on the Network → Blocklists page.
 
+The `/server/{server.admin_path}/announcements` page manages scheduled
+site-wide notices. Administrators can enable or disable notices, set their
+type, title, plain-text message, UTC display window, and whether visitors can
+dismiss them. Forms require the administrator session and CSRF token; changes
+are persisted in `yaml.d/web.yml` and take effect immediately. The public
+pages render active notices without JavaScript.
+
 ## Public pages
 
 The server-rendered `/server/{server.admin_path}/pages` editor manages the

@@ -17,6 +17,7 @@ exchange selected groups with other news servers.
   and durable real-time article delivery by email.
 - Administrator setup and login, TOTP MFA, user and organization management,
   custom domains, and TLS certificate management.
+- Server-rendered cookie consent and configurable site-wide announcement banners.
 - A versioned REST API, read-only GraphQL, OpenAPI/Swagger, authenticated
   monitoring endpoints, and a companion CLI.
 - Inbound list email, outbound SMTP settings, scheduler controls, GeoIP and

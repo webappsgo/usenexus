@@ -252,6 +252,21 @@ server:
     url: ""
 ```
 
+Site-wide notices are stored in `yaml.d/web.yml` under `web.announcements`.
+Announcements are enabled by default, with no messages until an administrator
+adds one. Each message has a unique lowercase `id`, a `type` (`info`,
+`warning`, `error`, or `success`), a title, a plain-text message, optional
+RFC 3339 UTC `start` and `end` timestamps, and a `dismissible` flag. Blank
+start and end values mean immediately and no expiry, respectively. Notices are
+shown only while enabled and inside their time window. Administrators manage
+them at `/server/{admin_path}/announcements`; visitor dismissal is stored in
+the `dismissed_announcements` cookie.
+
+Cookie consent is stored in the essential `cookie_consent` cookie. Accept,
+decline, and preference management use server-rendered forms and work without
+JavaScript. Optional preference and analytics cookies remain disabled until
+the visitor consents.
+
 The daily `update_check` saves the last successful channel result for the
 server's `--status` command. Status reports `available` or `current` only when
 the result is at most 48 hours old and matches the running version; older or

@@ -49,6 +49,7 @@ maintainer_email: git-admin@casjaysdev.pro
 - Project-specific admin section `/server/{admin_path}/peers`: manage NNTP peer endpoints, encrypted credentials, wildmat filters, and connection tests; requires the server-admin session and CSRF validation
 - Project-specific admin section `/server/{admin_path}/peer-controls`: review held peer control messages and explicitly approve, reject, or ignore them; requires the server-admin session and CSRF validation
 - Project-specific admin section `/server/{admin_path}/nodes`: inspect cluster nodes and manage node identity and join tokens through server-rendered pages; requires the server-admin session and CSRF validation
+- Project-specific admin section `/server/{admin_path}/announcements`: manage scheduled site-wide notices, their visibility window, type, and dismissal behavior through server-rendered forms; requires the server-admin session and CSRF validation
 - Email-command interface for subscription management (`SUBSCRIBE`, `UNSUBSCRIBE`, `DIGEST`, `HELP`) with confirmation token flow
 - Moderation: post approval queue (web + email-based approve/reject), moderator promotion/demotion, rejection with reason; per-origin trust bypass — known subscribers posting via authenticated NNTP or from a whitelisted address skip the hold queue even on moderated groups; other non-members follow the per-group posting policy (default `hold`), with explicit sender overrides; emergency moderation flag forces all posts to queue regardless of trust
 - Cross-posting: article appears in all target groups, duplicate delivery suppressed per-subscriber
@@ -242,7 +243,7 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | DELETE | `/peers/{peer}` | Server admin | Remove a peer | Returns deletion result |
 | POST | `/peers/{peer}/test` | Server admin | Test NNTP connectivity and authentication | No body; returns bounded handshake result |
 | GET | `/server/{admin_path}/nodes` | Server admin bearer token | List cluster nodes | Returns node identity, public URL, status, version, and heartbeat time; private IPs are omitted |
-| POST | `/server/{admin_path}/nodes/token` | Server admin bearer token | Generate a one-time cluster join token | Optional label; returns plaintext token once and expiry |
+| POST | `/server/{admin_path}/nodes/tokens` | Server admin bearer token | Generate a one-time cluster join token | Required joining hostname and optional label; returns plaintext token once and expiry |
 | POST | `/server/{admin_path}/nodes/join` | One-time join token | Register a joining node | Requires matching application version; consumes the token atomically with node registration |
 | POST | `/server/{admin_path}/nodes/leave` | Server admin bearer token | Remove this node from the cluster | Removes only the current node |
 | GET | `/server/{admin_path}/nodes/{node}` | Server admin bearer token | Read cluster node details | Returns node metadata and system, database, and Tor status |
@@ -308,6 +309,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 |--------|------|--------|----------|
 | GET | `/server/{admin_path}/` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/admins/invite` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/announcements` | Server administrator session | Manage site-wide announcements and render the add/edit form |
 | GET | `/server/{admin_path}/compliance` | Server administrator session | Compliance dashboard with no-JavaScript standard toggles and report form |
 | GET | `/server/{admin_path}/compliance/breaches` | Server administrator session | Breach list and report form |
 | GET | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server administrator session | Breach detail, timeline, status, and containment form |
@@ -347,6 +349,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/auth/password/change-required` | Restricted administrator session with `must_change_password` | CSRF-protected password update and session rotation; see AI.md PART 11 |
 | POST | `/server/auth/subscriptions/confirm/{param}` | Session or one-time confirmation token, as required by the flow | Server-rendered form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/branding` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/announcements` | Server administrator session; CSRF required | Create or update site-wide announcement settings |
 | POST | `/server/{admin_path}/compliance/report` | Server administrator session; CSRF required | Queue a compliance report and redirect to the dashboard |
 | POST | `/server/{admin_path}/compliance/standards` | Server administrator session; CSRF required | Save a standard toggle and redirect to the dashboard |
 | POST | `/server/{admin_path}/compliance/breaches` | Server administrator session; CSRF required | Report a breach and redirect to its detail page |

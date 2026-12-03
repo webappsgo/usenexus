@@ -35,6 +35,7 @@ connected peers, peer articles in/out, and queued peer deliveries.
 - Public Atom/RSS feeds for the archive and each public group, with private
   group filtering and conditional HTTP caching.
 - Privacy and terms pages with deployment-configured disclosures and terms text.
+- Server-rendered cookie consent and scheduled site-wide announcements, managed from the administrator panel.
 - NNTP reader commands for public groups and articles, with STARTTLS on the
   plain NNTP port and an optional NNTPS listener. `AUTHINFO USER/PASS` is
   accepted on encrypted NNTP sessions for verified, unsuspended regular-user
