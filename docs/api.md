@@ -260,6 +260,13 @@ The `.txt` suffix applies to versioned API routes.
 | `GET`, `PATCH` | `/api/v1/users/settings` | Regular-user bearer token | Reads account, privacy, event-level notification preferences, and appearance settings; partially updates supplied settings. |
 | `GET`, `PATCH` | `/api/v1/users/consents` | Regular-user bearer token | Reads the caller's latest consent values and append-only history, or records optional-category changes using the current server policy version. |
 | `POST` | `/api/v1/users/consents/import` | Regular-user bearer token | Imports the caller's percent-encoded cookie consent snapshot as a user assertion; it does not prove when or how the choice was made. |
+| `POST` | `/api/v1/users/reauthenticate/passkey/challenge` | Regular-user session or bearer token | Issues five-minute WebAuthn request options bound to the authenticated account and session/token fingerprint. |
+| `POST` | `/api/v1/users/reauthenticate` | Regular-user session or bearer token | Verifies the password and any enrolled second factor, then stores a single-use sensitive-action proof for 15 minutes. Passkey proof must include the challenge ID and WebAuthn assertion response. |
+| `POST` | `/api/v1/users/data/export` | Regular-user session or bearer token with fresh reauthentication proof | Queues an owner-scoped export; returns `202` with `request_id` and `status_url`. An existing active request is returned rather than duplicated. |
+| `GET` | `/api/v1/users/data/requests/{request_id}` | Requesting user's session or bearer token | Reads only the caller's export/deletion state; ready exports include a download URL and expiry, while failures expose only a stable error code. |
+| `GET` | `/api/v1/users/data/export/{id}` | Requesting user's session or bearer token | Downloads the encrypted-at-rest JSON export while ready and before its seven-day expiry. |
+| `POST` | `/api/v1/users/data/delete` | Regular-user session or bearer token with fresh reauthentication proof | Requires `{ "confirm": true }`; returns `202` and a one-time status capability. Organization owners receive `409 ORG_OWNERSHIP_TRANSFER_REQUIRED`; deletion has a 24-hour cancellation period. |
+| `POST` | `/api/v1/users/data/delete/{request_id}/cancel` | Requesting user's session or bearer token with fresh reauthentication proof | Cancels a queued deletion during the 24-hour cooling-off period. |
 | `GET`, `DELETE` | `/api/v1/users/notifications` | Regular-user bearer token | Reads the caller's notification history or clears it; security events remain in the audit log. |
 | `POST` | `/api/v1/users/notifications/{notification_id}/read` | Regular-user bearer token with write scope | Marks one of the caller's notifications as read. |
 | `POST` | `/api/v1/users/notifications/read-all` | Regular-user bearer token with write scope | Marks all of the caller's notifications as read. |
@@ -451,6 +458,12 @@ accepts `PATCH {"consents":{"preferences":true,"analytics":false}}` and
 `POST /api/v1/users/consents/import` with a percent-encoded `cookie_consent`
 value; both bind entries to the authenticated caller and use the current server
 policy version.
+The server-rendered `/users/data/export` page supports export requests, status,
+download, and deletion cancellation without JavaScript. Sensitive actions require
+a password and, when enrolled, a second factor. Deletion requests include a
+24-hour cooling-off period; after terminal deletion, the one-time status
+capability is submitted in the CSRF-protected form at
+`/users/data/requests/{request_id}/status`, never in a URL.
 The `/users/notifications` page lists the account's notices and supports
 CSRF-protected mark-read, mark-all-read, and clear actions without JavaScript.
 The notification API is owner scoped and supports unread filtering with

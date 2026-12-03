@@ -33,9 +33,9 @@ compliance and code-flow audits remain pending.
 ## Pass 3: Logic and Correctness
 
 - [ ] PART 34's current schema still defines `users.id` as TEXT while AI.md
-  requires INTEGER keys. Migration and dependent-record preservation remain
-  open; the AI.md key-preservation conflict is recorded in the external
-  TODO.SERVER.md.
+  requires INTEGER keys for fresh databases while preserving existing TEXT
+  identifiers on upgrades. Schema migration and dependent-record handling
+  remain an implementation gap tracked in TODO.AI.md, not an AI.md conflict.
 - [ ] PART 34 regular-user custom-role configuration/authorization and full
   cluster bootstrap, shared cache, heartbeat, telemetry, and self-removal remain
   incomplete. Node records, join-token storage, admin APIs, and server-rendered
@@ -66,10 +66,11 @@ compliance and code-flow audits remain pending.
 - [ ] PART 22 restore is not implemented end to end. An offline CLI restore
   command now performs authorization, typed confirmation, archive/password
   verification, configuration and SQLite validation, operator-token preservation,
-  and staged file application with rollback on write failures. Complete
-  file-tree replacement, external TLS path rewriting, app_secrets import and
-  remote-database semantics, restore audit events, WebUI/API restore, maintenance
-  mode, scheduler/writer shutdown, and in-place restart remain open in TODO.AI.md.
+  external TLS path rewriting, local `app_secrets` import with rollback, and
+  staged file application with rollback on write failures. Complete file-tree
+  replacement, remote-database semantics, restore audit events, WebUI/API
+  restore, maintenance mode, scheduler/writer shutdown, and in-place restart
+  remain open in TODO.AI.md.
 - [ ] Route/API/OpenAPI inventory parity remains an open project task. The
   2026-12-02 gate passed `TestAPIRouteDriftAgainstAIAndIDEA` and
   `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction
@@ -77,7 +78,7 @@ compliance and code-flow audits remain pending.
   AI.md and IDEA.md route behavior and OpenAPI contracts.
 - [ ] The required overall test coverage threshold is at least 60%. The latest
   complete Makefile gate on 2026-12-03 passed static analysis, vulnerability
-  scanning, cross-compilation, and every package test, but reported 58.0% total
+  scanning, cross-compilation, and every package test, but reported 59.1% total
   coverage. The gate remains failed solely because overall coverage is below
   the 60% threshold.
 - [ ] PART 11 remote-log configuration, validation, secret loading, and config
@@ -87,13 +88,12 @@ compliance and code-flow audits remain pending.
   remote delivery, remote redaction, Loki status/batching, RFC 5424 syslog,
   dropped-event metrics, and referenced TLS backup/staging extraction are
   implemented. Broader event-class and remote retry verification remains.
-- [ ] Cross-platform Makefile build passed on 2026-12-02 for Linux, macOS,
-  Windows, and FreeBSD after the runtime directory-mode change. Strict MkDocs
-  build passed on 2026-12-02 after the repository alias and backup-verification
-  documentation changes. The Docker image rebuilt and its health probe
-  completed after the runtime directory-mode change. The latest full Makefile
-  test run passed static analysis, vulnerability scanning, cross-compilation,
-  and every package test, but coverage is 58.0%, below the required 60%. The
+- [ ] Cross-platform Makefile build, Docker image build and health probe, and
+  strict MkDocs build passed on 2026-12-03 after the Contact and privacy-worker
+  changes. The latest
+  full Makefile test run passed static analysis, vulnerability scanning,
+  cross-compilation, and every package test, but coverage is 59.1%, below the
+  required 60%. The
   complete browser E2E suite passed on 2026-12-02; CI workflow verification
   remains outstanding.
 - [ ] Complete the exhaustive PART-by-PART AI.md review and implement every
