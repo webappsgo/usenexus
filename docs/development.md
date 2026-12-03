@@ -75,6 +75,7 @@ by the test scripts.
 - `src/config`: YAML configuration, defaults, and protected first-run secrets.
 - `src/paths`: platform and container paths.
 - `src/server`: HTTP routes, templates, auth, API, and GraphQL.
+- `src/mode`: operational mode and debug precedence.
 - `src/server/store`: database schema and persistence.
 - `src/server/service`: article ingestion and cryptographic helpers.
 - `src/client`: companion HTTP API client.

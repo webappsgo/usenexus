@@ -321,7 +321,7 @@ The implemented configuration fields are:
 | `server.metrics.include_system` / `.include_runtime` | `true` | Controls host CPU, memory, data-directory disk, process, and Go runtime metric families. |
 | `server.metrics.loki.max_entries` / `.max_age` | `1000` / `1h` | Bounds the in-memory sanitized log buffer. The separate optional outbound Loki sink is configured under `server.logs.remote.loki`; status endpoints never return log content or sink details. |
 | `server.metrics.duration_buckets` / `.size_buckets` | standard buckets | Histogram buckets for HTTP request duration and size metrics. |
-| `server.mode` | `production` | `MODE` can override it. |
+| `server.mode` | `production` | Effective mode priority is `--mode`, `MODE`, `server.mode`, then `production`. `dev`/`devel` normalize to `development`; `prod` normalizes to `production`. |
 | `server.fqdn` | empty | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
 | `server.public_origin` | empty | Trusted absolute HTTPS origin for account activation links; `PUBLIC_ORIGIN` provides an environment override. When empty, user activation links use the first valid hostname in `DOMAIN`. |
 | `server.ssl.enabled` | `false` | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available. HTTP TLS uses the separate `server.https_port` listener. |

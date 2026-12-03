@@ -107,7 +107,11 @@ enabling any external-auth integration.
 
 ## Debug endpoints
 
-The `/debug/*` routes exist only when `--debug` or `DEBUG=true` enables them.
+The `/debug/*` routes exist only when debugging is enabled. An explicit
+`--debug` value has priority over `DEBUG`; a non-empty `DEBUG` value is true
+only for `1`, `true`, `yes`, or `on`. When `DEBUG` is unset or empty,
+`--mode debug` or `MODE=debug` enables debugging by default. For example,
+`MODE=debug DEBUG=false` selects debug mode while leaving debug routes off.
 Every route requires `Authorization: Bearer {server.token}`; enabling debug
 does not disable authentication. The operator token is not accepted in a query
 string. Routes include runtime variables, sanitized configuration, registered
