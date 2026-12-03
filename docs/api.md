@@ -88,6 +88,7 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1` | Public groups anonymously; includes private groups for signed-in users or administrators | API name, version, OpenAPI document path, and the structured data rendered on the homepage. |
 | `GET` | `/api/v1/server/about` | Public | `{title, content, format}`; `content` is localized source text from the branding entry (never rendered HTML), or the built-in About Markdown. |
 | `GET` | `/api/v1/server/help` | Public | Structured help sections for the web archive, API, NNTP, accounts, and administration. |
+| `GET` | `/api/v1/server/help/mcp` | Public | MCP connection help: `{enabled, url, aliases, auth, project}` for configuring an MCP client. |
 | `GET` | `/api/v1/server/auth/login` | Public | Login form descriptor for API clients; `POST` on the same path authenticates administrators and regular users. |
 | `GET` | `/api/v1/server/auth/register` | Public while registration is open | Registration form descriptor; unavailable when user registration is disabled or private. |
 | `GET`, `POST` | `/server/auth/activate/{token}` | Public, one-time activation token | GET validates the token and renders a password form; CSRF-protected POST sets the password and consumes the token atomically. |
@@ -199,6 +200,13 @@ The `.txt` suffix applies to versioned API routes.
 | `GET` | `/api/v1/server/{admin_path}/security/reports` | Administrator bearer token | Lists security report metadata with optional status and limit/offset pagination; report bodies are omitted. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/reports/{tracking_id}` | Administrator bearer token; PATCH requires write scope | Reads an audited, decrypted report detail or updates triage fields, including a validated CVE identifier. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/settings` | Administrator session or bearer token; PATCH requires CSRF or write access | Reads or updates allowlist, blocklist, IP block, and per-account lockout settings. Lockout defaults are 5 failures in 15 minutes for a 15 minute lock, 10 in an hour for a one hour lock, and 15 in 24 hours for a permanent lock. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/announcements` | Administrator bearer token; PATCH requires write scope | Reads or replaces `web.announcements`; invalid message IDs, types, timestamps, or time windows return `422`. Changes are persisted and applied immediately. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/footer` | Administrator bearer token; PATCH requires write scope | Reads or saves `server.branding.content.footer`; PATCH accepts `{ "html": "…" }`, returns stored HTML and sanitized preview, and an empty string resets to the built-in footer. Invalid content returns `422`. |
+| `GET`, `POST` | `/api/v1/server/{admin_path}/security/blocked-ips` | Administrator session or bearer token; POST requires CSRF or write access | Lists blocks or blocks an `ip` address/CIDR. POST accepts optional `reason` (default `manual`) and `duration` (`1m` through `365d`, using `m`, `h`, or `d`); omitting duration creates a permanent block. Active duplicates return `409`. |
+| `GET`, `DELETE`, `PATCH` | `/api/v1/server/{admin_path}/security/blocked-ips/{ip}` | Administrator session or bearer token; mutations require CSRF or write access | Reads or releases a block; PATCH extends it by `1m`–`365d` or makes it permanent. CIDR slashes in the path are written as underscores. |
+| `POST` | `/api/v1/server/{admin_path}/security/blocked-ips/bulk` | Administrator session or bearer token; POST requires CSRF or write access | Unblocks 1–500 addresses/CIDRs and reports unknown entries. |
+| `GET` | `/api/v1/server/{admin_path}/security/blocked-ips/export` | Administrator session or bearer token | Downloads CSV by default or JSON with `?format=json`. |
+| `DELETE` | `/api/v1/server/{admin_path}/security/blocked-ips/expired` | Administrator session or bearer token; DELETE requires CSRF or write access | Permanently purges expired, unreleased blocks; released history is retained for normal cleanup. |
 | `GET` | `/api/v1/server/{admin_path}/security/locked-accounts` | Administrator session or bearer token | Lists active per-account locks with kind, opaque account ID, expiry, and permanent-lock status. |
 | `DELETE` | `/api/v1/server/{admin_path}/security/locked-accounts/{kind}/{id}` | Administrator session + CSRF, or write-capable admin bearer token | Unlocks a user or administrator and clears its recorded failures. |
 | `GET`, `POST` | `/api/v1/server/{admin_path}/compliance/breaches` | Server administrator; POST requires CSRF or write access | Lists or reports a breach. Creation requires occurrence/discovery timestamps, severity, type, summary, description, affected-data categories, a nonnegative affected count, and a detection method. |
@@ -266,14 +274,15 @@ The `.txt` suffix applies to versioned API routes.
 | `DELETE` | `/api/v1/orgs/{slug}/members/me` | Organization member | Leaves the organization; the last owner must transfer ownership first. |
 | `POST` | `/api/v1/orgs/invite/accept/{token}` | Verified signed-in user | Accepts an invitation when the account email matches; returns a generic 404 for invalid or consumed tokens. |
 | `GET`, `POST` | `/orgs/invite/accept/{token}` | Signed-in user; POST requires CSRF and verified email match | GET renders a confirmation without consuming the invite; POST atomically consumes it and creates membership. |
-| `GET` | `/api/v1/server/{admin_path}/email` | Administrator session | Returns outbound SMTP settings with the password redacted. |
-| `PATCH` | `/api/v1/server/{admin_path}/email` | Administrator session + CSRF | Saves SMTP and sender settings, then tests the relay handshake. Environment overrides retain precedence. |
-| `POST` | `/api/v1/server/{admin_path}/email/test` | Administrator session + CSRF | Sends the built-in test email to the supplied recipient. |
-| `GET` | `/api/v1/server/{admin_path}/email/templates` | Administrator session | Lists embedded email templates and whether each has a custom override. |
-| `GET` | `/api/v1/server/{admin_path}/email/templates/{name}` | Administrator session | Reads a template and its custom/default status. |
-| `PUT` | `/api/v1/server/{admin_path}/email/templates/{name}` | Administrator session + CSRF | Saves a validated custom template. |
-| `POST` | `/api/v1/server/{admin_path}/email/templates/{name}/reset` | Administrator session + CSRF | Removes the custom override and restores the embedded default. |
-| `POST` | `/api/v1/server/{admin_path}/email/templates/{name}/preview` | Administrator session + CSRF | Renders a template with preview values; accepts optional JSON `{ "content": "..." }`. |
+| `GET` | `/api/v1/server/{admin_path}/email` | Administrator bearer token | Returns outbound SMTP settings with the password redacted. |
+| `PATCH` | `/api/v1/server/{admin_path}/email` | Administrator bearer token with write scope | Saves SMTP and sender settings, then tests the relay handshake. Environment overrides retain precedence. |
+| `POST` | `/api/v1/server/{admin_path}/email/test` | Administrator bearer token with write scope | Sends the built-in test email to `recipient`, or defaults to the administrator's notification email then primary email; returns `202` with a masked recipient, `422` when no valid recipient exists, `502` on delivery failure, and `503` when SMTP is unavailable. |
+| `GET` | `/api/v1/server/{admin_path}/email/templates` | Administrator bearer token | Lists embedded email templates and whether each has a custom override. |
+| `GET` | `/api/v1/server/{admin_path}/email/templates/{name}` | Administrator bearer token | Reads a named template as `subject`, `body`, and custom/default status. |
+| `PUT` | `/api/v1/server/{admin_path}/email/templates/{name}` | Administrator bearer token with write scope | Saves validated `subject` and `body` fields for one named template. |
+| `POST` | `/api/v1/server/{admin_path}/email/templates/{name}/reset` | Administrator bearer token with write scope | Removes the custom override and restores the embedded default. |
+| `POST` | `/api/v1/server/{admin_path}/email/templates/{name}/preview` | Administrator bearer token with write scope | Renders submitted `subject` and `body` without saving them. |
+| `POST` | `/api/v1/server/{admin_path}/email/templates/{name}/test` | Administrator bearer token with write scope | Sends the submitted `to` address using optional unsaved `subject` and `body`; the subject is prefixed `[TEST]`. |
 | `GET`, `POST` | `/api/v1/users/domains` | Regular-user session or bearer token | Lists or adds the caller's custom domains. |
 | `GET`, `DELETE` | `/api/v1/users/domains/{domain}` | Regular-user session or bearer token | Reads or removes an owned custom domain. |
 | `POST` | `/api/v1/users/domains/{domain}/verify` | Regular-user session or bearer token | Checks the `_verify.{domain}` TXT ownership record. |

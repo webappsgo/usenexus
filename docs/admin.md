@@ -122,6 +122,17 @@ trusted IP ranges, and the global blocklist policy. It uses an administrator
 session, CSRF-protected HTML form, and a redirect after a successful save.
 Additional blocklist sources remain managed on the Network → Blocklists page.
 
+The `/server/{server.admin_path}/security/blocked-ips` page lists active and
+historical blocks, supports adding an address or CIDR, and provides CSRF-
+protected forms to unblock one or more entries, extend a block, make it
+permanent, and purge expired blocks. Block details include related audit-log
+links. The bearer-token API supports the same lifecycle and CSV or JSON export.
+
+The `/server/{server.admin_path}/footer` page edits the custom footer HTML stored
+in `yaml.d/branding.yml`. The editor is a standard CSRF-protected form with a
+sanitized preview; submitting an empty value removes the override. The
+administrator bearer-token API also exposes GET and PATCH for this setting.
+
 The `/server/{server.admin_path}/announcements` page manages scheduled
 site-wide notices. Administrators can enable or disable notices, set their
 type, title, plain-text message, UTC display window, and whether visitors can
@@ -197,9 +208,16 @@ single-use and shown once to the administrator for secure delivery. Invitees
 set their own password and provide the email address saved to their account;
 when email verification is enabled, they must verify it before signing in.
 The `POST /api/v1/groups` operation requires the administrator
-session cookie and CSRF token. The authenticated API also supports listing,
-previewing, updating, and resetting embedded account email templates at
-`/api/v1/server/{server.admin_path}/email/templates`. Outbound SMTP settings
+session cookie and CSRF token. The administrator bearer-token API also supports listing, previewing, updating,
+and resetting embedded account email templates at
+`/api/v1/server/{server.admin_path}/email/templates`. The browser editor at
+`/server/{server.admin_path}/email/templates/{name}` edits separate subject and
+body fields, highlights template variables, offers variable insertion and
+autocomplete, and renders a live sample preview as the editor changes. Unknown
+variables are identified before saving; preview and Save remain ordinary
+server-rendered POST actions without JavaScript. Reset requires typing the
+template name. The
+API accepts bearer tokens only. Outbound SMTP settings
 and test-email controls are available on the browser page at
 `/server/{server.admin_path}/email` and through the corresponding email API
 routes. SMTP changes are saved before the relay handshake; a failed handshake
@@ -236,12 +254,17 @@ Organization management, user invitations, and account suspension are
 available in the current server UI and API. Backup settings, encrypted password
 storage, scheduled backup controls, manual backup creation, listing, download,
 and deletion are available at `/server/{server.admin_path}/backup` and through
-the matching administrator backup API. Archive verification and staging
-extraction are available, but a complete restore workflow is not implemented
-yet. Service-management controls are not available yet.
-Backup archives include referenced syslog TLS files and externally configured
-server certificates and keys; restore extraction places those files under the
-configuration SSL directory with private permissions.
+the matching administrator backup API. The offline CLI restore command is
+available as `gospool --maintenance restore [backup-file]`; it requires the
+server to be stopped, an interactive terminal, authorization, and the exact
+confirmation `RESTORE`. Encrypted restores require the archive password and a
+separately supplied new scheduled-backup password. Browser and API restore,
+complete data-tree replacement, remote-database restore behavior, and an
+in-place restart are not implemented yet. Service-management controls are not
+available yet. Backup archives include referenced syslog TLS files and
+external server certificates and keys; extraction stages these under the
+configuration SSL directory, but restored certificate paths are not yet
+rewritten to guarantee that the active configuration points to them.
 
 GeoIP country settings and operator-authored presets are managed at
 `/server/{server.admin_path}/network/geoip` and through the matching

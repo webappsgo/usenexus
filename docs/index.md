@@ -54,6 +54,7 @@ details are documented in the guides below.
 - [Integrations](integrations.md)
 - [Development](development.md)
 - [Translating](translating.md)
+- [MCP connection help](https://gospool.dev/server/help/mcp)
 
 ## Links
 

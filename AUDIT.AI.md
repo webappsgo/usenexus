@@ -1,7 +1,7 @@
 # Project Audit
 
 Started: 2026-12-01
-Updated: 2026-12-02
+Updated: 2026-12-03
 
 This is a current findings ledger, not a completion claim. AI.md is authoritative;
 the open implementation work is tracked in TODO.AI.md. Findings below were
@@ -63,19 +63,21 @@ compliance and code-flow audits remain pending.
 
 ## Pass 5: Spec Compliance and Verification
 
-- [ ] PART 22 restore is not implemented end to end. Archive verification,
-  incremental merge, configured limits, and staging extraction exist, but the
-  maintenance CLI has no restore operation and there is no authorization,
-  confirmation, password recovery, transactional live-file/database apply,
-  online maintenance/restart flow, WebUI, or restore API. See TODO.AI.md.
+- [ ] PART 22 restore is not implemented end to end. An offline CLI restore
+  command now performs authorization, typed confirmation, archive/password
+  verification, configuration and SQLite validation, operator-token preservation,
+  and staged file application with rollback on write failures. Complete
+  file-tree replacement, external TLS path rewriting, app_secrets import and
+  remote-database semantics, restore audit events, WebUI/API restore, maintenance
+  mode, scheduler/writer shutdown, and in-place restart remain open in TODO.AI.md.
 - [ ] Route/API/OpenAPI inventory parity remains an open project task. The
   2026-12-02 gate passed `TestAPIRouteDriftAgainstAIAndIDEA` and
   `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction
   now validates registered admin root children. Continue reconciling remaining
   AI.md and IDEA.md route behavior and OpenAPI contracts.
 - [ ] The required overall test coverage threshold is at least 60%. The latest
-  complete Makefile gate on 2026-12-02 passed static analysis, vulnerability
-  scanning, cross-compilation, and every package test, but reported 54.2% total
+  complete Makefile gate on 2026-12-03 passed static analysis, vulnerability
+  scanning, cross-compilation, and every package test, but reported 58.0% total
   coverage. The gate remains failed solely because overall coverage is below
   the 60% threshold.
 - [ ] PART 11 remote-log configuration, validation, secret loading, and config
@@ -91,7 +93,7 @@ compliance and code-flow audits remain pending.
   documentation changes. The Docker image rebuilt and its health probe
   completed after the runtime directory-mode change. The latest full Makefile
   test run passed static analysis, vulnerability scanning, cross-compilation,
-  and every package test, but coverage is 54.2%, below the required 60%. The
+  and every package test, but coverage is 58.0%, below the required 60%. The
   complete browser E2E suite passed on 2026-12-02; CI workflow verification
   remains outstanding.
 - [ ] Complete the exhaustive PART-by-PART AI.md review and implement every

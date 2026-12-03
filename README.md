@@ -61,6 +61,10 @@ connected peers, peer articles in/out, and queued peer deliveries.
   TLS-only SMTP AUTH. It tries ports 25, 2525, then an OS-assigned port unless
   `SMTP_IN_PORT` explicitly locks the port.
 - SQLite by default, with PostgreSQL support.
+- Scheduled and manual backups, archive verification, and an offline
+  administrator-authorized CLI restore command. Browser/API restore, complete
+  data-tree replacement, and remote-database restore behavior remain
+  incomplete; see the [CLI](docs/cli.md) and [admin](docs/admin.md) guides.
 - User and organization custom domains with TXT ownership checks, public-page
   routing, Let's Encrypt HTTP-01/TLS-ALPN-01 certificates, and encrypted
   Cloudflare DNS-01 credentials for wildcard or firewalled domains.

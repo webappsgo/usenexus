@@ -209,6 +209,25 @@ password on an interactive terminal; non-interactive runs use
 `GOSPOOL_BACKUP_PASSWORD`. Passwords are never accepted as command-line
 arguments for verification.
 
-The restore command and live restore workflow are not yet implemented. See the
-[administration guide](admin.md) for the currently available backup controls
-and limitations.
+Restore an archive after stopping the server:
+
+```sh
+gospool --maintenance restore gospool_backup_2026-12-02.tar.gz
+```
+
+Omit the filename to select the newest full backup. Restore requires an
+interactive terminal and the exact confirmation `RESTORE`; root may proceed
+after confirmation, an empty SQLite database allows first-run restore, and
+other operators must enter valid administrator credentials. The command
+verifies and stages the archive before applying files. For encrypted archives,
+`GOSPOOL_BACKUP_PASSWORD` supplies the archive password; otherwise the command
+prompts without echoing it. An encrypted restore also prompts for and confirms
+a new scheduled-backup password, or reads `GOSPOOL_BACKUP_PASSWORD_NEW`.
+Passwords are not command-line arguments. The current host's operator token is
+preserved when present; otherwise a newly generated token is shown once after
+a successful restore.
+
+Online restore from the administrator UI or API, full data-tree replacement,
+remote-database restore semantics, and in-place server restart are not yet
+implemented. See the [administration guide](admin.md) for backup controls and
+the [configuration reference](configuration.md) for restore limits.
