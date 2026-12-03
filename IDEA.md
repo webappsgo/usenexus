@@ -323,6 +323,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | GET | `/server/{admin_path}/security/policy` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/security/settings` | Server administrator session | Security settings for account lockout, IP blocking, trusted IPs, and blocklist policy |
+| GET | `/server/{admin_path}/setup` | No session; requires a one-time setup token on the form POST | Initial setup token entry or current server-rendered wizard state |
 | GET | `/orgs/{param}/domains/{param}/delete` | Organization member; role checked by the action | Typed domain deletion confirmation page; see AI.md PART 36 |
 | GET | `/users/domains/{param}/delete` | Regular-user session | Typed domain deletion confirmation page; see AI.md PART 36 |
 | GET | `/server/{admin_path}/{param}/profile/security/totp/setup` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -385,6 +386,16 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/thanks` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/tokens` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/setup` | One-time setup token | Verify the entered token and render the first step; token is the credential and no CSRF field is used |
+| POST | `/server/{admin_path}/setup/account` | Setup token; CSRF required | Create the primary administrator and render the token step |
+| POST | `/server/{admin_path}/setup/token` | Setup token; CSRF required | Create and disclose a one-time API token with an acknowledgement checkbox |
+| POST | `/server/{admin_path}/setup/config` | Setup token; CSRF required | Save server configuration; token acknowledgement is required in the form |
+| POST | `/server/{admin_path}/setup/security` | Setup token; CSRF required | Save backup password and two-factor choice |
+| POST | `/server/{admin_path}/setup/totp/setup` | Setup token; CSRF required | Start setup-scoped authenticator enrollment |
+| POST | `/server/{admin_path}/setup/totp/verify` | Setup token; CSRF required | Verify the authenticator and render one-time recovery keys |
+| POST | `/server/{admin_path}/setup/totp/recovery-keys/ack` | Setup token; CSRF required | Acknowledge saved recovery keys and activate two-factor authentication |
+| POST | `/server/{admin_path}/setup/services` | Setup token; CSRF required | Save optional service configuration |
+| POST | `/server/{admin_path}/setup/complete` | Setup token; CSRF required | Complete setup and render the completion page at the same URL |
 | POST | `/server/{admin_path}/settings` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/ssl` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/updates` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
