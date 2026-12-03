@@ -78,7 +78,7 @@ compliance and code-flow audits remain pending.
   AI.md and IDEA.md route behavior and OpenAPI contracts.
 - [ ] The required overall test coverage threshold is at least 60%. The latest
   complete Makefile gate on 2026-12-03 passed static analysis, vulnerability
-  scanning, cross-compilation, and every package test, but reported 59.1% total
+  scanning, cross-compilation, and every package test, but reported 59.2% total
   coverage. The gate remains failed solely because overall coverage is below
   the 60% threshold.
 - [ ] PART 11 remote-log configuration, validation, secret loading, and config
@@ -92,7 +92,7 @@ compliance and code-flow audits remain pending.
   strict MkDocs build passed on 2026-12-03 after the Contact and privacy-worker
   changes. The latest
   full Makefile test run passed static analysis, vulnerability scanning,
-  cross-compilation, and every package test, but coverage is 59.1%, below the
+  cross-compilation, and every package test, but coverage is 59.2%, below the
   required 60%. The
   complete browser E2E suite passed on 2026-12-02; CI workflow verification
   remains outstanding.
