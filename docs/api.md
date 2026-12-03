@@ -176,7 +176,7 @@ The `.txt` suffix applies to versioned API routes.
 | `PATCH` | `/api/v1/server/client-admin/users/{user_id}` | Administrator session + CSRF, or write-capable admin bearer token | Suspends or unsuspends a user. |
 | `GET` | `/api/v1/server/{admin_path}/users` | Administrator session or bearer token | Lists user records with `limit` (1–100) and `offset` pagination. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/notifications` | Administrator bearer token; PATCH requires write scope | Reads or updates server-wide notification defaults and alert thresholds; SMTP credentials are excluded and preserved. |
-| `GET`, `PATCH` | `/api/v1/server/{admin_path}/network` | Administrator bearer token; PATCH requires write scope | Reads network listeners, TLS, trusted proxies, Tor, and I2P status, or updates `server.address`, `server.port`, and `server.trusted_proxies`; the response reports whether a restart is required. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/network` | Administrator bearer token; PATCH requires write scope | Reads network listeners, TLS, trusted proxies, Tor, and I2P status, or updates `server.address`, `server.port`, and up to 256 `server.trusted_proxies.additional` entries; the response reports whether a restart is required. |
 | `GET`, `DELETE` | `/api/v1/server/{admin_path}/{admin_username}/notifications` | Administrator bearer token; DELETE requires write scope | Lists the caller's newest notifications (optionally `?unread=true`) or clears their notification center. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/{notification_id}/read` | Administrator bearer token with write scope | Marks one owned notification as read. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/read-all` | Administrator bearer token with write scope | Marks all of the caller's notifications as read. |
@@ -315,7 +315,8 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/suspend` | Administrator session + CSRF | Suspends a domain with a required reason. |
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/unsuspend` | Administrator session + CSRF | Re-enables a suspended domain. |
 | `POST` | `/api/v1/server/{admin_path}/domains/{domain}/ssl/renew` | Administrator session + CSRF | Forces certificate renewal. |
-| `POST` | `/api/v1/server/{admin_path}/ssl/renew` | Administrator bearer token with write scope | Renews the app-managed server certificate; system-managed and user-managed certificates return `409` with their source. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/ssl` | Administrator bearer token; PATCH requires write scope | Reads writable settings and derived certificate status, or partially updates the documented SSL fields. DNS credentials are managed by the separate write-only resource. |
+| `POST` | `/api/v1/server/{admin_path}/ssl/renew` | Administrator bearer token with write scope | Renews the app-managed server certificate; success returns `expires_at`, failure returns `502 RENEWAL_FAILED`, and system-managed or user-managed certificates return `409` with their source. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/network/tor` | Administrator bearer token; PATCH requires write scope | Reads Tor status and settings or updates settings. |
 | `POST` | `/api/v1/server/{admin_path}/network/tor/validate` | Administrator bearer token | Validates Tor settings without saving. |
 | `POST` | `/api/v1/server/{admin_path}/network/tor/restart` | Administrator session or write-capable bearer token | Restarts the Tor provider. |

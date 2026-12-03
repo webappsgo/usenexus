@@ -100,6 +100,13 @@ server:
     cert: ""
     key: ""
     min_version: TLS1.2
+    letsencrypt:
+      enabled: false
+      email: ""
+      challenge: http-01
+      staging: false
+      domains: []
+      dns_provider: ""
   branding:
     content:
       privacy: ""
@@ -289,7 +296,7 @@ The implemented configuration fields are:
 | `server.address` | `[::]` | HTTP bind address; `ADDRESS` overrides it. |
 | `server.port` | `80` | HTTP port; `PORT` overrides it. |
 | `server.https_port` | `443` | Direct HTTPS listener for automatic TLS certificates; `HTTPS_PORT` overrides it. Set to `0` when a trusted front-end terminates HTTPS. |
-| `server.trusted_proxies.additional` | `[]` | Additional proxy IPs, CIDRs, or DNS names allowed to supply forwarding headers. Private and loopback peers are trusted by default. DNS names are refreshed every five minutes. |
+| `server.trusted_proxies.additional` | `[]` | Up to 256 additional proxy IPs, CIDRs, or DNS names allowed to supply forwarding headers. Private and loopback peers are trusted by default. DNS names are refreshed every five minutes. |
 | `server.trusted_proxies.client_ip_header` | `auto` | Selects `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, or `X-Client-IP`; pin to the header your front proxy overwrites or appends. |
 | `server.security.allowlist` | `[]` | Trusted IP addresses or CIDRs that bypass IP enforcement and rate limits, but never authentication, authorization, or CSRF checks. |
 | `server.healthz.root.enabled` | `false` | Mounts `/healthz` as an exact content-negotiated alias of `/server/healthz`. |
@@ -324,9 +331,12 @@ The implemented configuration fields are:
 | `server.mode` | `production` | Effective mode priority is `--mode`, `MODE`, `server.mode`, then `production`. `dev`/`devel` normalize to `development`; `prod` normalizes to `production`. |
 | `server.fqdn` | empty | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
 | `server.public_origin` | empty | Trusted absolute HTTPS origin for account activation links; `PUBLIC_ORIGIN` provides an environment override. When empty, user activation links use the first valid hostname in `DOMAIN`. |
-| `server.ssl.enabled` | `false` | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available. HTTP TLS uses the separate `server.https_port` listener. |
+| `server.ssl.enabled` | `false` | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available; direct HTTPS uses the separate `server.https_port` listener. |
 | `server.ssl.cert` / `server.ssl.key` | empty | Optional certificate and key paths; relative paths resolve under the config directory's `ssl/` folder. Configure both or neither. |
 | `server.ssl.min_version` | `TLS1.2` | Minimum TLS version for NNTPS (`TLS1.2` or `TLS1.3`). |
+| `server.ssl.letsencrypt.enabled` / `.email` / `.challenge` / `.staging` | `false` / empty / `http-01` / `false` | Enables automatic certificate management, its contact address, challenge type, and staging directory. |
+| `server.ssl.letsencrypt.domains` | `[]` | Up to 100 unique certificate host names. Empty uses the resolved server FQDN followed by valid `DOMAIN` values. A configured list is applied at the next issuance or renewal. |
+| `server.ssl.letsencrypt.dns_provider` | empty | Lego DNS provider used only with `dns-01`; DNS credentials are stored in `secrets.yml` and edited through the separate credential endpoint. |
 | `server.privacy.data.sold` | `false` | Selects the privacy page's data-use language. |
 | `server.privacy.data.stored_on_server` | `true` | States whether data is stored on this server. |
 | `server.privacy.data.sharing` | email relay entry | Deployment-configured sharing disclosures shown on `/server/privacy`. |
@@ -402,8 +412,10 @@ server searches for a certificate and key in this order:
 4. `{config_dir}/ssl/local/{server.fqdn}/`
 
 NNTPS verifies the certificate validity dates and, when configured, its
-hostname. Certificates are reloaded for new TLS handshakes. The HTTP listener
-does not currently provide HTTPS.
+hostname. Certificates are reloaded for new TLS handshakes. In dual-port mode,
+the HTTP listener permanently redirects requests to the HTTPS port with status
+308, except for ACME HTTP-01 challenges, loopback health requests, and Tor or
+I2P requests. A single-port deployment serves plain HTTP.
 
 The environment overrides currently read by the server are `ADDRESS`, `PORT`,
 `MODE`, `DEBUG`, `NNTP_ADDRESS`, `NNTP_PORT`, `NNTPS_PORT`, `NNTP_MODE`,

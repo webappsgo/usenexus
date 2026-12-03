@@ -105,7 +105,11 @@ The SSL settings API can force renewal of the app-managed certificate with
 `/etc/letsencrypt` certificates and explicitly configured local certificates
 return `409` with the detected source; the app does not replace them.
 An unsuccessful scheduled or administrator-requested renewal creates an
-administrator notification; manual renewal also returns a generic `503` error.
+administrator notification; manual renewal returns `502 RENEWAL_FAILED` with
+a sanitized error class. The SSL settings API accepts partial updates for its
+documented writable fields and reports the active certificate source, expiry,
+and last renewal attempt without returning certificate or DNS credential
+material.
 
 The administrator-only server information page at
 `/server/{server.admin_path}/info` shows the running version, build metadata,
