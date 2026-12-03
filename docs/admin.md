@@ -261,10 +261,13 @@ confirmation `RESTORE`. Encrypted restores require the archive password and a
 separately supplied new scheduled-backup password. Browser and API restore,
 complete data-tree replacement, remote-database restore behavior, and an
 in-place restart are not implemented yet. Service-management controls are not
-available yet. Backup archives include referenced syslog TLS files and
-external server certificates and keys; extraction stages these under the
-configuration SSL directory, but restored certificate paths are not yet
-rewritten to guarantee that the active configuration points to them.
+available yet. The backup page and settings API expose daily enablement and
+schedule, hourly incremental enablement, retention, and import size/count/ratio
+limits. API patches accept partial `backup` and `import` objects; encryption
+status is derived, and the scheduled password is never returned. Backup archives
+include referenced syslog TLS files and external server certificates and keys;
+restore places those files under the configuration SSL directory and rewrites
+external certificate and key paths in the restored configuration.
 
 GeoIP country settings and operator-authored presets are managed at
 `/server/{server.admin_path}/network/geoip` and through the matching

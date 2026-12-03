@@ -41,6 +41,9 @@ and PATCH. The `about`, `privacy`, `terms`, and `help` resources support DELETE
 to remove their override. POST to `/{page}/preview` returns sanitized Markdown
 HTML without saving. Requests require an administrator session with CSRF
 verification or a write-capable administrator bearer token for changes.
+The `contact` resource returns and partially updates `enabled`,
+`recipient_email`, `captcha`, and `success_message`; the recipient address is
+stored as `server.contact.general.email`, and an invalid address returns 422.
 
 Health JSON reports project/build/runtime metadata, enabled features, cached
 component checks, and aggregate request statistics. `healthy`, `degraded`, and
@@ -221,7 +224,7 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/{admin_path}/scheduler/{id}/enable` | Administrator session + CSRF | Enables a registered task. |
 | `POST` | `/api/v1/server/{admin_path}/scheduler/{id}/disable` | Administrator session + CSRF | Disables a task only when its policy permits it. |
 | `GET` | `/api/v1/server/{admin_path}/scheduler/{id}/history` | Administrator session | Returns the latest 100 recorded runs for a task. |
-| `GET`, `PATCH` | `/api/v1/server/{admin_path}/backup/settings` | Server administrator; PATCH requires CSRF or a write-capable bearer token | Reads or updates backup retention limits and the hourly incremental backup toggle. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/backup/settings` | Server administrator; PATCH requires CSRF or a write-capable bearer token | Reads or partially updates daily backup enablement/schedule, hourly incrementals, retention, derived encryption status, and import limits. Requests nest fields under `backup` and/or `import`; encryption passwords are never returned. |
 | `POST` | `/api/v1/server/{admin_path}/backup/test` | Server administrator; requires CSRF or a write-capable bearer token | Verifies an existing full or incremental backup, including archive limits and SQLite integrity, without restoring it. Body: `{"backup_file":"…","password":"…"}` when encrypted. |
 | `GET`, `POST` | `/api/v1/server/{admin_path}/backup` | Server administrator; POST requires CSRF or a write-capable bearer token | Lists backup metadata or creates and verifies a backup. |
 | `GET`, `DELETE` | `/api/v1/server/{admin_path}/backup/{id}` | Server administrator; DELETE requires CSRF or a write-capable bearer token | Reads backup metadata or deletes an archive when no retained incremental depends on it. |

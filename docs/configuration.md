@@ -435,6 +435,24 @@ The server checks them before applying any restored file:
 Byte sizes accept a bare byte count or a `KB`, `MB`, `GB`, or `TB` suffix.
 Zero, negative, or malformed values fall back to their defaults with a warning.
 
+## Legacy Import Limits
+
+Legacy NNTP and Mailman imports read operator-provided files from
+`{data_dir}/imports`. These limits are configured under `server.import` in
+`yaml.d/maintenance.yml`; file count, each regular file's size, and total
+source bytes are checked before parsing:
+
+| Key | Default | Meaning |
+| --- | --- | --- |
+| `server.import.max_archive_size` | `1GB` | Reserved for archive-based import formats. |
+| `server.import.max_expanded_size` | `4GB` | Maximum combined size of source files. |
+| `server.import.max_files` | `10000` | Maximum number of regular source files. |
+| `server.import.max_file_size` | `512MB` | Maximum size of one source file. |
+| `server.import.max_ratio` | `100` | Reserved for archive-based import formats. |
+
+The current legacy import formats do not accept uploaded archives, so the
+archive size and compression ratio settings do not apply to these imports.
+
 ## Log Files
 
 `server.logs.level` sets the application level; empty follows the run mode
