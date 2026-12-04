@@ -144,12 +144,17 @@ re-login flow required after a revoked token. These remain PART 33 gaps.
 
 ## Configuration and output
 
-Flags are placed before the command. `--server` overrides `server.primary` in
-the CLI configuration; `GOSPOOL_SERVER_PRIMARY` is another override. Use
-`--token`, `--token-file`, `GOSPOOL_TOKEN`, or the protected configured token
-file for authentication. Token and configuration files must be regular files
-with no group or world permissions. `--user` supplies an `@user` or `+org`
-context for routes that support it.
+Flags are placed before the command. A command-line flag takes precedence over
+its environment override, which takes precedence over the CLI configuration.
+The only CLI configuration environment mappings are `GOSPOOL_SERVER_PRIMARY`
+(`server.primary`), `GOSPOOL_SERVER_TIMEOUT` (`server.timeout`),
+`GOSPOOL_TOKEN` (`auth.token`, never saved to `cli.yml`),
+`GOSPOOL_OUTPUT_FORMAT` (`output.format`), `GOSPOOL_OUTPUT_COLOR`
+(`output.color`), and `GOSPOOL_DEBUG` (`debug`). `GOSPOOL_SERVER_TIMEOUT` must
+be a positive Go duration. Use `--token`, `--token-file`, `GOSPOOL_TOKEN`, or
+the protected configured token file for authentication. Token and
+configuration files must be regular files with no group or world permissions.
+`--user` supplies an `@user` or `+org` context for routes that support it.
 
 `--output` accepts `json`, `plain`, `table`, `csv`, or `yaml`; `--json` is an
 alias for JSON. `--color` accepts `auto`, `yes`, or `no`. `--version` and `-v`

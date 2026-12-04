@@ -254,6 +254,9 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | POST | `/server/{admin_path}/users/invites` | Server admin bearer token | Create a single-use user invite | JSON username and optional RFC3339 expiration; returns invite ID and raw code once |
 | GET | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Read a user invite summary | Returns status and expiration without the code or token hash |
 | DELETE | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Revoke an active user invite | Marks the invite revoked and preserves its status history |
+| GET, PATCH | `/users/settings` | Regular-user bearer token | Read or partially update the account settings fields defined by AI.md | Returns the caller's account settings; PATCH accepts only documented fields |
+| GET, PATCH | `/users/settings/privacy` | Regular-user bearer token | Read or partially update privacy preferences | Returns or updates the caller's flat privacy settings object |
+| GET, PATCH | `/users/settings/appearance` | Regular-user bearer token | Read or partially update appearance preferences | Returns or updates the caller's flat appearance settings object, including date and time formats |
 | POST | `/server/auth/password/change-required` | Restricted administrator session with CSRF token | Set a new password under the current policy, consume password history, rotate the session, and return `{ "changed": true }` |
 | GET, POST | `/server/{admin_path}/roles` | Server admin | List roles or create a custom role | Custom roles use canonical permissions; built-in roles are immutable |
 | GET, PATCH, DELETE | `/server/{admin_path}/roles/{id}` | Server admin | Read, update, or delete a role | Built-ins cannot change; deletion requires a replacement role and reassigns users transactionally |
