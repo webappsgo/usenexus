@@ -35,6 +35,12 @@ maintainer_email: git-admin@casjaysdev.pro
 
 ## Business logic
 
+### Homepage
+
+- Title: GoSpool
+- Tagline: Bridge Usenet and mailing-list workflows.
+- Section `groups` (Public groups): description “Browse public groups at /groups.” Link each publicly visible group to `/groups/{name}`, using its name as the label and its description as supporting text. The list is populated from the current public group catalog; private groups are never shown.
+
 ### Product scope & non-goals
 
 **In scope:**
