@@ -205,8 +205,9 @@ users:
 auth:
   password_reset_ttl: 1h
   partial_session_ttl: 5m
-database:
-  driver: sqlite
+server:
+  database:
+    driver: sqlite
 ```
 
 Privacy and consent settings are stored in `yaml.d/privacy.yml`, not
@@ -407,8 +408,8 @@ The implemented configuration fields are:
 | `users.roles.permissions` | `{}` | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
 | `auth.password_reset_ttl` | `1h` | Lifetime of one-time password reset links. |
 | `auth.partial_session_ttl` | `5m` | Lifetime of the hashed, single-use continuation token while login awaits second-factor verification. |
-| `database.driver` | `sqlite` | SQLite or PostgreSQL (`pgx`). |
-| `database.dsn` | empty | `DATABASE_URL` overrides when this field is empty. |
+| `server.database.driver` | `sqlite` | Database driver. The URL scheme selects the driver when `server.database.url` is configured. |
+| `server.database.url` | empty | Database connection URL. `DATABASE_URL` can seed this value on first run. |
 | `web.base_url` | empty | Public origin used when constructing absolute account verification and password-reset links. |
 | `GOSPOOL_CUSTOM_DOMAINS_MAX_PER_USER` / `_MAX_PER_ORG` | unset | Overrides per-user and per-organization custom-domain limits. The longer `MAX_DOMAINS_PER_USER` / `MAX_DOMAINS_PER_ORG` spellings are accepted too. |
 

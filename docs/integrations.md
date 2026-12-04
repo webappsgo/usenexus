@@ -3,7 +3,9 @@
 ## Available
 
 - SQLite is the default database.
-- PostgreSQL is supported by the storage package through the `pgx` driver.
+- PostgreSQL, MySQL/MariaDB, Microsoft SQL Server, and libSQL are supported by
+  the storage package. Remote database connections use the configured driver
+  and URL; libSQL is single-instance only.
 - Plain NNTP listens on port 119 by default and supports STARTTLS when TLS is
   enabled with a valid certificate. NNTPS on port 563 is also available under
   those TLS conditions.
