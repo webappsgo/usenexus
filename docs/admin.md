@@ -234,7 +234,8 @@ and source hash or origin. The equivalent JSON API accepts administrator
 sessions or administrator bearer tokens. HTTP rate limits are configurable at
 `/server/{server.admin_path}/security/ratelimit` and through the
 `/api/v1/server/{server.admin_path}/security/ratelimit` API using an `adm_`
-Bearer token. Changes apply immediately and are persisted to `server.yml`.
+Bearer token. Changes apply immediately and are saved with the server
+configuration.
 Security disclosure reports use the separate `/server/{server.admin_path}/security/reports`
 triage page. Its detail form updates status, severity, researcher comment,
 disclosure date, and CVE ID. The bearer-only API supports paginated metadata
@@ -245,8 +246,10 @@ The PGP keypair page is `/server/{server.admin_path}/security/keypair`.
 Administrators can download the public key and submit CSRF-protected private
 key export, import, rotate, and delete forms. Sensitive actions require the
 current admin password, a typed confirmation, and a reason; the audit log
-records the action without key material. Rotation currently fails closed
-because stored report bodies cannot yet be re-encrypted transactionally.
+records the action without key material. Rotation stages and signs the new
+key, re-encrypts retained reports in one database transaction, and recovers
+staged files after a restart. The prior encrypted private key remains available
+for 30 days for reports already in transit.
 
 Optional analytics are configured at
 `/server/{server.admin_path}/tracking`. Provider scripts are rendered only
@@ -277,8 +280,8 @@ GeoIP country settings and operator-authored presets are managed at
 `/server/{server.admin_path}/network/geoip` and through the matching
 `/api/v1/server/{server.admin_path}/network/geoip` API. Applying a preset only
 copies its country codes into the form; the operator reviews and saves the
-country policy separately. GeoIP settings and presets are persisted in
-`server.yml`.
+country policy separately. GeoIP settings and presets are saved with the
+server configuration.
 
 Regular-user self-registration is available when `users.registration.mode` is
 `open`; `private` disables the public registration page. When an outbound SMTP

@@ -7,6 +7,12 @@ extensions, and subdirectories are ignored. Symlinked drop-ins are read through
 their targets and are never modified by the server. Operators may split
 settings into drop-ins; for example, a maintenance drop-in can contain:
 
+```yaml
+server:
+  scheduler:
+    timezone: America/New_York
+```
+
 An absent `server.yml` uses built-in defaults and still loads available drop-ins.
 Settings changed through the server are written to the file that currently
 supplies each value. When only a built-in default applies, the server writes to
@@ -29,7 +35,8 @@ is read-only, the old directory remains in place and is read as the drop-in
 directory; the server does not move or split settings between configuration
 files.
 
-CLI release downloads are configured in the same area file. The default
+CLI release downloads use the top-level `cli` section in `server.yml` or an
+existing drop-in. The default
 directory is `{data_dir}/cli`; releases are operator-provisioned with a
 `version.txt`, a `sha256.txt` manifest, and platform binaries. Downloads are
 public by default; enable `require_auth` to require a valid bearer token.
@@ -60,7 +67,7 @@ server:
     max_path_length: 4096
 ```
 
-On first start the server writes these defaults to `server.yml`:
+These are example values; built-in defaults apply when a value is omitted:
 
 ```yaml
 server:
