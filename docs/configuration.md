@@ -1,5 +1,114 @@
 # Configuration
 
+## Files
+
+By default, the configuration directory is `%APPDATA%\webappsgo\gospool` on
+Windows, `~/Library/Application Support/webappsgo/gospool` on macOS,
+`~/.config/webappsgo/gospool` for a non-root Unix user, and
+`/etc/webappsgo/gospool` for a system installation. The container image uses
+`/config/gospool`. `--config` or `CONFIG_DIR` selects another directory.
+
+| File | Purpose |
+| --- | --- |
+| `server.yml` | Base settings; created on first run. |
+| `server.d/*.yml` and `server.d/*.yaml` | Optional drop-ins, merged in byte-wise filename order. Hidden files, backups, unsupported extensions, and subdirectories are ignored. Symlinked drop-ins are read through their targets and are not modified. |
+| `secrets.yml` | The single credentials file. |
+
+## Precedence
+
+Settings are merged by key from lowest to highest priority:
+
+1. Built-in defaults.
+2. `server.yml`.
+3. Drop-ins in `server.d/`, in byte-wise filename order.
+4. Generated `server.d/cluster.yml` in Cluster Mode.
+5. `secrets.yml` for credential keys.
+6. Every-start environment variables.
+7. Command-line flags.
+
+Maps merge recursively. A scalar or list at a higher layer replaces the lower
+value. For example, `server.branding.title` may be `GoSpool` by default,
+`Local title` in `server.yml`, `Drop-in title` in `server.d/20-branding.yml`,
+and `Cluster title` in the generated cluster file. In Cluster Mode the
+database value in `server.d/cluster.yml` wins on every node.
+
+## Missing, empty and invalid values
+
+A missing or `null` value leaves the lower layer in effect. An empty string,
+list, or map also falls through unless that key's reference entry defines an
+empty value as meaningful. Examples include `web.cors: ""` (disable CORS),
+an empty keyserver list (publish nowhere), and an empty SMTP host (use relay
+detection). See the reference entries for each key's empty-value behavior.
+
+An invalid value is ignored with one warning naming its file, line, and key;
+the next lower layer applies. A YAML file that cannot be parsed is skipped at
+startup, or its last valid copy remains active during reload. Invalid values
+do not stop startup except for a malformed `server.token` or unusable
+`server.yml`/`secrets.yml` permissions.
+
+## Where changes are saved
+
+The admin panel, CLI, setup flow, and API write a setting to the file that
+currently supplies it. When only a built-in default supplies the value, the
+setting is written to `server.yml`; credentials go to `secrets.yml`; shared
+Cluster Mode settings go to the cluster database. Writes preserve other
+settings and comments in the supplying file. A read-only source causes the
+change to fail with that file named. Environment- and flag-supplied values are
+read-only and show their source.
+
+## Environment variables
+
+Every-start variables are read on each process start and are never saved:
+
+| Variable | Effect |
+| --- | --- |
+| `PORT` | HTTP listener port, including the dual-port form. |
+| `LISTEN` | HTTP listener address. |
+| `NNTP_PORT`, `NNTPS_PORT`, `SMTP_IN_PORT` | Project-specific every-start overrides for the NNTP, NNTPS, and inbound SMTP listener ports, as defined in `SPEC.md`. |
+| `DOMAIN` | Hostname override; a comma-separated list sets the primary and additional names. |
+| `MODE`, `DEBUG` | Run mode and debug flag. |
+| `PID_FILE` | PID file path. |
+| `TZ` | Time zone used for formatting. |
+| `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `DATABASE_DIR`, `BACKUP_DIR`, `CACHE_DIR` | App directory locations. |
+| `NO_COLOR`, `TERM` | Terminal color and capability behavior. |
+
+Init-only variables seed configuration on the first run. Later changes to
+these environment variables do not override saved values:
+
+| Variable | Initial setting |
+| --- | --- |
+| `APPLICATION_NAME`, `APPLICATION_TAGLINE` | `server.branding.title`, `server.branding.tagline`. |
+| `DATABASE_URL` or `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN` | `server.database`; credentials go to `secrets.yml`. `DATABASE_URL` takes precedence over separate `DB_*` values. |
+| `CACHE_URL` or `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | `server.cache`; credentials go to `secrets.yml`. |
+| `CLUSTER_API_KEY`, `CLUSTER_API_SERVER` | Automated cluster initialization/join until the node joins. These are not recommended for manual use. |
+| `I2P_ENABLED` | `server.i2p.enabled`; `--i2p` remains an every-start flag. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Outbound SMTP settings; `SMTP_PASSWORD` goes to `secrets.yml`. An empty `SMTP_HOST` keeps relay detection enabled. |
+
+`${NAME}` and `${NAME:-default}` references inside configuration values are
+resolved on every load. No other environment variables are read as settings.
+
+## Cluster Mode
+
+`server.port`, `server.address`, `server.fqdn`, `server.mode`,
+`server.api_version`, `server.baseurl`, `server.pidfile`, `server.daemonize`,
+`server.debug.*`, `server.database`, `server.cache`, `server.ssl`, and
+`server.trusted_proxies` are node-local. Other settings are shared. Shared
+settings come from the cluster database and are written to the generated
+`server.d/cluster.yml`; local edits to those keys in `server.yml` or a
+hand-written drop-in have no effect. Secrets are synchronized separately in
+encrypted form.
+
+## Upgrading
+
+If `server.yaml` exists and `server.yml` does not, startup renames it to
+`server.yml`. If both exist, `server.yml` is used. The legacy `yaml.d/`
+directory is renamed to `server.d/` when the new directory is absent; when
+both exist, `server.d/` is used. Legacy configuration keys are renamed in
+place with a byte-for-byte `.bak` copy beside the changed file. See the
+upgrade notes in the relevant key reference entries before removing backups.
+
+## Reference
+
 The server starts with `server.yml`, then recursively merges regular `.yml` and
 `.yaml` files in `server.d/` in filename order. A later scalar or list replaces
 the earlier value; maps merge by key. Hidden files, backups, unsupported
@@ -90,6 +199,20 @@ server:
   admin_path: administration
   api_version: v1
   mode: production
+  users:
+    enabled: true
+    registration:
+      mode: open
+      require_email_verification: true
+      allowed_domains: []
+      blocked_domains: []
+      invite_expiration_days: 7
+    roles:
+      available: [admin, moderator, user]
+      default: user
+      permissions: {}
+  database:
+    driver: sqlite
   session:
     admin: {cookie_name: admin_session, max_age: 30d, idle_timeout: 24h}
     user: {cookie_name: user_session, max_age: 7d, idle_timeout: 24h}
@@ -209,24 +332,9 @@ smtp_in:
   max_message_size: 10485760
   max_recipients: 50
   max_connections: 256
-users:
-  enabled: true
-  registration:
-    mode: open
-    require_email_verification: true
-    allowed_domains: []
-    blocked_domains: []
-    invite_expiration_days: 7
-  roles:
-    available: [admin, moderator, user]
-    default: user
-    permissions: {}
 auth:
   password_reset_ttl: 1h
   partial_session_ttl: 5m
-server:
-  database:
-    driver: sqlite
 ```
 
 Privacy and consent settings use the merged configuration. The application
@@ -324,9 +432,9 @@ The implemented configuration fields are:
 
 | Field | Default | Notes |
 |---|---|---|
-| `server.address` | `[::]` | HTTP bind address; `ADDRESS` overrides it. |
-| `server.port` | `80` | HTTP port; `PORT` overrides it. |
-| `server.https_port` | `443` | Direct HTTPS listener for automatic TLS certificates; `HTTPS_PORT` overrides it. Set to `0` when a trusted front-end terminates HTTPS. |
+| `server.address` | `[::]` | HTTP bind address; the every-start `LISTEN` variable or `--address` flag overrides it. |
+| `server.port` | `80` | HTTP port; `PORT` or `--port` overrides it. |
+| `server.https_port` | `443` | Direct HTTPS listener for automatic TLS certificates. Set to `0` when a trusted front-end terminates HTTPS. |
 | `server.trusted_proxies.additional` | `[]` | Up to 256 additional proxy IPs, CIDRs, or DNS names allowed to supply forwarding headers. Private and loopback peers are trusted by default. DNS names are refreshed every five minutes. |
 | `server.trusted_proxies.client_ip_header` | `auto` | Selects `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, or `X-Client-IP`; pin to the header your front proxy overwrites or appends. |
 | `server.security.allowlist` | `[]` | Trusted IP addresses or CIDRs that bypass IP enforcement and rate limits, but never authentication, authorization, or CSRF checks. |
@@ -361,7 +469,7 @@ The implemented configuration fields are:
 | `server.metrics.duration_buckets` / `.size_buckets` | standard buckets | Histogram buckets for HTTP request duration and size metrics. |
 | `server.mode` | `production` | Effective mode priority is `--mode`, `MODE`, `server.mode`, then `production`. `dev`/`devel` normalize to `development`; `prod` normalizes to `production`. |
 | `server.fqdn` | empty | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
-| `server.public_origin` | empty | Trusted absolute HTTPS origin for account activation links; `PUBLIC_ORIGIN` provides an environment override. When empty, user activation links use the first valid hostname in `DOMAIN`. |
+| `server.public_origin` | empty | Trusted absolute HTTPS origin for account activation links. When empty, user activation links use the first valid hostname in `DOMAIN`. |
 | `server.ssl.enabled` | `false` | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available; direct HTTPS uses the separate `server.https_port` listener. |
 | `server.ssl.cert` / `server.ssl.key` | empty | Optional certificate and key paths; relative paths resolve under the config directory's `ssl/` folder. Configure both or neither. |
 | `server.ssl.min_version` | `TLS1.2` | Minimum TLS version for NNTPS (`TLS1.2` or `TLS1.3`). |
@@ -379,18 +487,18 @@ The implemented configuration fields are:
 | `server.branding.content.header`, `.footer` | empty | Optional HTML entries in the merged configuration with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
 | `web.ui.theme` / `web.ui.accent` | `dark` / empty | Merged configuration settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; GoSpool derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
 | `nntp.address` | `0.0.0.0` | Plain NNTP bind address. |
-| `nntp.port` | `119` | `NNTP_PORT` can override it. Set to `0` to disable plain NNTP. |
-| `nntp.tls_port` | `563` | `NNTPS_PORT` can override it; requires `server.ssl.enabled: true` and a valid certificate. |
-| `nntp.mode` | `both` | `NNTP_MODE` can override it. `feeder` keeps the NNTP listener available for authenticated peer feeds and rejects direct reader commands. |
-| `nntp.peer_max_age` | `720h` | `NNTP_PEER_MAX_AGE` overrides it. Peer articles older than this duration are rejected. |
-| `nntp.peer_articles_per_minute` | `60` | `NNTP_PEER_ARTICLES_PER_MINUTE` overrides it. Per authenticated peer connection; exceeding the limit starts a one-minute temporary hold. |
-| `nntp.peer_bytes_per_minute` | `10485760` | `NNTP_PEER_BYTES_PER_MINUTE` overrides it. Maximum accepted article bytes per authenticated peer connection per minute; exceeding it starts a one-minute temporary hold. |
+| `nntp.port` | `119` | Set to `0` to disable plain NNTP. |
+| `nntp.tls_port` | `563` | Requires `server.ssl.enabled: true` and a valid certificate. |
+| `nntp.mode` | `both` | `feeder` keeps the NNTP listener available for authenticated peer feeds and rejects direct reader commands. |
+| `nntp.peer_max_age` | `720h` | Peer articles older than this duration are rejected. |
+| `nntp.peer_articles_per_minute` | `60` | Per authenticated peer connection; exceeding the limit starts a one-minute temporary hold. |
+| `nntp.peer_bytes_per_minute` | `10485760` | Maximum accepted article bytes per authenticated peer connection per minute; exceeding it starts a one-minute temporary hold. |
 | `nntp.max_connections` | `256` | Enforced server-wide connection cap. |
 | `nntp.max_connections_per_ip` | `10` | Per-source connection limit. |
 | `nntp.auth_required_for_post` | `true` | Unauthenticated POST is refused. AUTHINFO USER/PASS works on encrypted NNTP sessions (STARTTLS or NNTPS) and checks verified, unsuspended regular-user records. Create accounts through the web registration and invitation flows. |
 | `nntp.auth_required_for_read` | `false` | When enabled, NNTP content commands require authentication. Authenticate after STARTTLS or over NNTPS; plaintext NNTP cannot authenticate. |
-| `smtp_in.address` | `0.0.0.0` | Inbound SMTP bind address; `SMTP_IN_ADDRESS` overrides it. |
-| `smtp_in.port` | `25` | `SMTP_IN_PORT` or `--smtp-port` overrides it. Unless explicitly overridden, bind failure falls back to port 2525 and then an OS-assigned port. Set to `0` to disable. |
+| `smtp_in.address` | `0.0.0.0` | Inbound SMTP bind address. |
+| `smtp_in.port` | `25` | Bind failure falls back to port 2525 and then an OS-assigned port. Set to `0` to disable. |
 | `smtp_in.require_starttls` | `false` | Refuses mail transactions until STARTTLS has completed; requires `server.ssl.enabled: true`. |
 | `smtp_in.auth_enabled` | `false` | Enables SMTP AUTH PLAIN for verified regular users, only after TLS. Requires `server.ssl.enabled: true`. |
 | `smtp_in.require_auth` | `false` | Requires successful SMTP AUTH before accepting MAIL FROM; requires `auth_enabled`. |
@@ -415,22 +523,21 @@ The implemented configuration fields are:
 | `server.scheduler.tasks.{task}.enabled` | per-task setting | Enables or disables a configurable task. Critical maintenance tasks cannot be disabled. |
 | `server.scheduler.tasks.{task}.retry_on_fail` / `.retry_delay` | false / task-specific | Enables bounded retries for supported tasks; retry delay is a positive duration. |
 | `server.features.custom_domains.*` | see defaults above | Controls owner limits, supported hostname types, verification TTL, SSL requirement, certificate renewal window, and reserved/blocked domains. See [custom domains](custom-domains.md). |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | unset | Override the corresponding `server.notifications.email` values, including changes made on the administrator email settings page. Environment-provided values are not written back to configuration files. |
-| `users.enabled` | `true` | Enables subscriber accounts and `/users/*` self-service routes. |
-| `users.registration.mode` | `open` | `open` allows self-registration; `private` hides public registration while retaining admin-issued invites. |
-| `users.registration.require_email_verification` | `true` | Requires one-time email verification when outbound SMTP is configured and passes its startup handshake. Without working SMTP, email is disabled and registration skips verification. |
-| `users.registration.allowed_domains` | `[]` | Optional exact or parent domains allowed during public registration and admin invitations. |
-| `users.registration.blocked_domains` | `[]` | Domains rejected during public registration and admin invitations. |
-| `users.registration.invite_expiration_days` | `7` | Lifetime of admin-issued user invitations. |
-| `users.roles.available` | `[admin, moderator, user]` | Built-in regular-user roles plus any configured custom role slugs. All three built-ins are required. |
-| `users.roles.default` | `user` | Role assigned to new regular-user accounts; it must appear in `available`. |
-| `users.roles.permissions` | `{}` | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | unset | Init-only first-run values for `server.notifications.email`; later environment changes do not override saved settings. `SMTP_PASSWORD` is stored in `secrets.yml`. |
+| `server.users.enabled` | `true` | Enables subscriber accounts and `/users/*` self-service routes. |
+| `server.users.registration.mode` | `open` | `open` allows self-registration; `private` hides public registration while retaining admin-issued invites. |
+| `server.users.registration.require_email_verification` | `true` | Requires one-time email verification when outbound SMTP is configured and passes its startup handshake. Without working SMTP, email is disabled and registration skips verification. |
+| `server.users.registration.allowed_domains` | `[]` | Optional exact or parent domains allowed during public registration and admin invitations. |
+| `server.users.registration.blocked_domains` | `[]` | Domains rejected during public registration and admin invitations. |
+| `server.users.registration.invite_expiration_days` | `7` | Lifetime of admin-issued user invitations. |
+| `server.users.roles.available` | `[admin, moderator, user]` | Built-in regular-user roles plus any configured custom role slugs. All three built-ins are required. |
+| `server.users.roles.default` | `user` | Role assigned to new regular-user accounts; it must appear in `available`. |
+| `server.users.roles.permissions` | `{}` | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
 | `auth.password_reset_ttl` | `1h` | Lifetime of one-time password reset links. |
 | `auth.partial_session_ttl` | `5m` | Lifetime of the hashed, single-use continuation token while login awaits second-factor verification. |
 | `server.database.driver` | `sqlite` | Database driver. The URL scheme selects the driver when `server.database.url` is configured. |
 | `server.database.url` | empty | Database connection URL. `DATABASE_URL` can seed this value on first run. |
 | `web.base_url` | empty | Public origin used when constructing absolute account verification and password-reset links. |
-| `GOSPOOL_CUSTOM_DOMAINS_MAX_PER_USER` / `_MAX_PER_ORG` | unset | Overrides per-user and per-organization custom-domain limits. The longer `MAX_DOMAINS_PER_USER` / `MAX_DOMAINS_PER_ORG` spellings are accepted too. |
 
 For NNTPS, `server.ssl.enabled` must be `true` and `nntp.tls_port` must be
 greater than zero. STARTTLS on the plain NNTP listener also requires
@@ -438,8 +545,7 @@ greater than zero. STARTTLS on the plain NNTP listener also requires
 and `server.ssl.key` are empty, the
 server searches for a certificate and key in this order:
 
-1. `/etc/letsencrypt/live/domain/`
-2. `/etc/letsencrypt/live/{server.fqdn}/`
+1. `/etc/letsencrypt/live/{server.fqdn}/`
 3. `{config_dir}/ssl/letsencrypt/{server.fqdn}/`
 4. `{config_dir}/ssl/local/{server.fqdn}/`
 
@@ -449,15 +555,8 @@ the HTTP listener permanently redirects requests to the HTTPS port with status
 308, except for ACME HTTP-01 challenges, loopback health requests, and Tor or
 I2P requests. A single-port deployment serves plain HTTP.
 
-The environment overrides currently read by the server are `ADDRESS`, `PORT`,
-`MODE`, `DEBUG`, `NNTP_ADDRESS`, `NNTP_PORT`, `NNTPS_PORT`, `NNTP_MODE`,
-`SMTP_IN_ADDRESS`, `SMTP_IN_PORT`, `SMTP_IN_REQUIRE_STARTTLS`,
-`SMTP_IN_AUTH_ENABLED`, `SMTP_IN_REQUIRE_AUTH`, `SMTP_IN_MAX_MESSAGE_SIZE`,
-`SMTP_IN_MAX_RECIPIENTS`, `SMTP_IN_MAX_CONNECTIONS`, `SMTP_HOST`, `SMTP_PORT`,
-`SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`,
-`SMTP_FROM_EMAIL`, and `DATABASE_URL`. Directory overrides are `CONFIG_DIR`,
-`DATA_DIR`, `DB_DIR`, `SPOOL_DIR`, `CACHE_DIR`, `LOG_DIR`, and `BACKUP_DIR`.
-SQLite data defaults under the platform-specific database directory.
+The complete every-start and init-only variable lists are above. SQLite data
+defaults under `{data_dir}/db`; `DATABASE_DIR` selects another location.
 
 Rate limits are always on. Windows use seconds and counters are persisted in
 the active database. Exceeded requests receive HTTP 429, a `Retry-After`
