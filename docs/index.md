@@ -18,6 +18,7 @@ exchange selected groups with other news servers.
 - Administrator setup and login, TOTP MFA, user and organization management,
   custom domains, and TLS certificate management.
 - Server-rendered cookie consent and configurable site-wide announcement banners.
+- An installable progressive web app with offline copies of eligible public pages.
 - A versioned REST API, read-only GraphQL, OpenAPI/Swagger, authenticated
   monitoring endpoints, and a companion CLI.
 - Inbound list email, outbound SMTP settings, scheduler controls, GeoIP and
@@ -35,13 +36,21 @@ See the [development guide](development.md) and [CLI guide](cli.md) for the
 implemented surface and its limits. The README also summarizes the current
 release state.
 
-The server renders pages without requiring JavaScript. Browser scripts enhance
-forms and navigation where available. Protocol, administration, and deployment
-details are documented in the guides below.
+The server renders pages without requiring JavaScript. Form actions show
+server-rendered status or error feedback after redirects; browser scripts
+enhance forms and navigation where available. Browser-facing error pages use
+the same themed shell, while API errors retain their negotiated response
+format. Protocol, administration, and deployment details are documented in
+the guides below.
+
+GoSpool can be installed from supported browsers. Previously visited public
+pages may also be available offline; private pages and API data are never
+stored for offline use. See the [PWA guide](pwa.md) for the supported behavior.
 
 ## Guides
 
 - [Installation](installation.md)
+- [Install and offline use](pwa.md)
 - [Configuration](configuration.md)
 - [Custom domains](custom-domains.md)
 - [Public feeds](feeds.md)

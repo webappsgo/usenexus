@@ -357,6 +357,7 @@ The implemented configuration fields are:
 | `server.privacy.third_party.services` | empty | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
 | `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in `yaml.d/branding.yml`; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
 | `server.branding.content.header`, `.footer` | empty | Optional HTML entries in `yaml.d/branding.yml` with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
+| `web.ui.theme` / `web.ui.accent` | `dark` / empty | Branding drop-in settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; GoSpool derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
 | `nntp.address` | `0.0.0.0` | Plain NNTP bind address. |
 | `nntp.port` | `119` | `NNTP_PORT` can override it. Set to `0` to disable plain NNTP. |
 | `nntp.tls_port` | `563` | `NNTPS_PORT` can override it; requires `server.ssl.enabled: true` and a valid certificate. |
