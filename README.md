@@ -244,7 +244,9 @@ email links use the test hostname. The runner also checks server-rendered pages
 without JavaScript. Set `E2E_TIMEOUT` to change the per-container timeout; the
 default is 3600 seconds. On failure, it retains browser artifacts in its
 printed private temporary directory. The Go E2E test process has its own
-45-minute timeout.
+45-minute timeout. Set `E2E_TEST_FILTER` to a Go test-name regular expression
+to run a subset of the E2E tests; it defaults to `.` and runs the complete
+suite.
 
 ## Disclaimer
 

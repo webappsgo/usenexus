@@ -57,7 +57,8 @@ stored in a private project-scoped temporary directory. The runner removes
 that directory after a passing run and retains it after failure, printing the
 artifact path to stderr. `E2E_TIMEOUT` sets the per-container timeout in
 seconds (default `3600`). The Go E2E test process has a separate 45-minute
-timeout.
+timeout. Set `E2E_TEST_FILTER` to a Go test-name regular expression to select
+which E2E tests run; the default `.` matches the complete suite.
 
 The build and test scripts keep runtime data, logs, and disposable output under
 `${TMPDIR:-/tmp}/webappsgo/gospool-XXXXXX/`; successful runs remove their
