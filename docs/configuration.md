@@ -6,6 +6,17 @@ the earlier value; maps merge by key. Hidden files, backups, unsupported
 extensions, and symlinks that resolve outside `yaml.d/` are ignored. For
 example, maintenance settings belong in `yaml.d/maintenance.yml`:
 
+An absent `server.yml` uses built-in defaults and still loads available drop-ins.
+Explicit `null` values reset their setting to its default and log the file,
+line, and setting path. A duplicate key resets only that setting, keeps valid
+siblings, and logs the file, line, and setting path. If a YAML file cannot be
+parsed, GoSpool keeps that file's last valid copy for the current process, or
+uses built-in defaults when no valid copy exists, then re-merges the current
+drop-ins and secrets. Unknown keys are
+ignored with one warning that identifies the file, line, and dotted key path.
+Configuration parse errors do not prevent startup. An unreadable configuration
+directory remains a startup error.
+
 CLI release downloads are configured in the same area file. The default
 directory is `{data_dir}/cli`; releases are operator-provisioned with a
 `version.txt`, a `sha256.txt` manifest, and platform binaries. Downloads are
