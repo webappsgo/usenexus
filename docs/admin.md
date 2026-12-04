@@ -133,7 +133,7 @@ permanent, and purge expired blocks. Block details include related audit-log
 links. The bearer-token API supports the same lifecycle and CSV or JSON export.
 
 The `/server/{server.admin_path}/footer` page edits the custom footer HTML stored
-in `yaml.d/branding.yml`. The editor is a standard CSRF-protected form with a
+in `server.d/branding.yml`. The editor is a standard CSRF-protected form with a
 sanitized preview; submitting an empty value removes the override. The
 administrator bearer-token API also exposes GET and PATCH for this setting.
 
@@ -141,7 +141,7 @@ The `/server/{server.admin_path}/announcements` page manages scheduled
 site-wide notices. Administrators can enable or disable notices, set their
 type, title, plain-text message, UTC display window, and whether visitors can
 dismiss them. Forms require the administrator session and CSRF token; changes
-are persisted in `yaml.d/web.yml` and take effect immediately. The public
+are persisted in `server.d/web.yml` and take effect immediately. The public
 pages render active notices without JavaScript.
 
 ## Public pages

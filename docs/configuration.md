@@ -1,10 +1,10 @@
 # Configuration
 
 The server starts with `server.yml`, then recursively merges regular `.yml` and
-`.yaml` files in `yaml.d/` in filename order. A later scalar or list replaces
+`.yaml` files in `server.d/` in filename order. A later scalar or list replaces
 the earlier value; maps merge by key. Hidden files, backups, unsupported
-extensions, and symlinks that resolve outside `yaml.d/` are ignored. For
-example, maintenance settings belong in `yaml.d/maintenance.yml`:
+extensions, and symlinks that resolve outside `server.d/` are ignored. For
+example, maintenance settings belong in `server.d/maintenance.yml`:
 
 An absent `server.yml` uses built-in defaults and still loads available drop-ins.
 Explicit `null` values reset their setting to its default and log the file,
@@ -16,6 +16,13 @@ drop-ins and secrets. Unknown keys are
 ignored with one warning that identifies the file, line, and dotted key path.
 Configuration parse errors do not prevent startup. An unreadable configuration
 directory remains a startup error.
+
+When upgrading from an older installation, `yaml.d/` is renamed to `server.d/`
+once if `server.d/` does not exist. If both directories exist, `server.d/` is
+used and `yaml.d/` is ignored with one warning. If the configuration directory
+is read-only, the old directory remains in place and is read as the drop-in
+directory; the server does not move or split settings between configuration
+files.
 
 CLI release downloads are configured in the same area file. The default
 directory is `{data_dir}/cli`; releases are operator-provisioned with a
@@ -210,7 +217,7 @@ server:
     driver: sqlite
 ```
 
-Privacy and consent settings are stored in `yaml.d/privacy.yml`, not
+Privacy and consent settings are stored in `server.d/privacy.yml`, not
 `server.yml`. The application merges this file with privacy defaults, validates
 the complete `server.privacy` schema on load and save, and preserves the other
 privacy settings in the same file, including compliance controls.
@@ -232,7 +239,7 @@ server:
 ```
 
 The server-wide notification policy is stored in
-`yaml.d/notifications.yml`. This file holds the WebUI toast settings, event
+`server.d/notifications.yml`. This file holds the WebUI toast settings, event
 defaults, retention period, database-failure and disk-space thresholds, and
 SSL alert preferences. SMTP credentials remain in `secrets.yml`; the
 administrator policy page and API never return or overwrite them.
@@ -255,7 +262,7 @@ server:
       repeat: 24h
 ```
 
-Optional analytics provider settings are stored in `yaml.d/privacy.yml` under
+Optional analytics provider settings are stored in `server.d/privacy.yml` under
 `server.tracking`.
 Supported types are `google`, `matomo`, `piwik`, `owa`, `fathom`, `plausible`,
 `umami`, `simple`, and `cloudflare`. Tracking is disabled when `type` is empty
@@ -271,7 +278,7 @@ server:
     url: ""
 ```
 
-Site-wide notices are stored in `yaml.d/web.yml` under `web.announcements`.
+Site-wide notices are stored in `server.d/web.yml` under `web.announcements`.
 Announcements are enabled by default, with no messages until an administrator
 adds one. Each message has a unique lowercase `id`, a `type` (`info`,
 `warning`, `error`, or `success`), a title, a plain-text message, optional
@@ -356,8 +363,8 @@ The implemented configuration fields are:
 | `server.privacy.retention.export_available` / `.deletion_available` | `true` | States whether account export and deletion are available. |
 | `server.privacy.cookies.*` | category settings | Cookie category availability and descriptions shown on `/server/privacy`. |
 | `server.privacy.third_party.services` | empty | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
-| `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in `yaml.d/branding.yml`; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
-| `server.branding.content.header`, `.footer` | empty | Optional HTML entries in `yaml.d/branding.yml` with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
+| `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in `server.d/branding.yml`; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
+| `server.branding.content.header`, `.footer` | empty | Optional HTML entries in `server.d/branding.yml` with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
 | `web.ui.theme` / `web.ui.accent` | `dark` / empty | Branding drop-in settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; GoSpool derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
 | `nntp.address` | `0.0.0.0` | Plain NNTP bind address. |
 | `nntp.port` | `119` | `NNTP_PORT` can override it. Set to `0` to disable plain NNTP. |
@@ -446,7 +453,7 @@ header, and the canonical JSON error response.
 
 ## Restore Limits
 
-Restore limits belong in `yaml.d/maintenance.yml` under `server.restore` and apply to the complete
+Restore limits belong in `server.d/maintenance.yml` under `server.restore` and apply to the complete
 expanded result when a full archive and incremental archive are combined.
 The server checks them before applying any restored file:
 
@@ -464,7 +471,7 @@ Zero, negative, or malformed values fall back to their defaults with a warning.
 
 Legacy NNTP and Mailman imports read operator-provided files from
 `{data_dir}/imports`. These limits are configured under `server.import` in
-`yaml.d/maintenance.yml`; file count, each regular file's size, and total
+`server.d/maintenance.yml`; file count, each regular file's size, and total
 source bytes are checked before parsing:
 
 | Key | Default | Meaning |

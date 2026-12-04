@@ -199,7 +199,7 @@ gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups delet
 ## Configuration
 
 The server creates `server.yml` on first start and merges ordered `.yml`/`.yaml`
-drop-ins from `yaml.d/`. Unknown keys are warned and ignored; explicit `null`
+drop-ins from `server.d/`. Unknown keys are warned and ignored; explicit `null`
 and duplicate keys reset only their setting. Invalid YAML keeps the last valid
 file copy, or uses built-in defaults when none exists, then re-merges current
 drop-ins and secrets. See the
