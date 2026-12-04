@@ -451,8 +451,10 @@ Private group detail and article-list pages require an active user or administra
 `/server/auth/register` and `/users/*`. Account, privacy, notification, and
 appearance forms at `/users/settings`, `/users/settings/privacy`,
 `/users/settings/notifications`, and `/users/settings/appearance` work without
-JavaScript and require a valid user session plus CSRF token. The settings API
-returns those categories under `data`; notification changes use the event-level
+JavaScript and require a valid user session plus CSRF token. The `/users/settings`
+API returns exactly the seven account fields listed above; timezone is `null`
+for Auto-detect, websites must use HTTPS, and PATCH rejects unknown fields.
+Notification settings remain on their event-level page and use the
 `notifications.webui` and `notifications.email` maps. Required security events
 are synthesized as enabled and cannot be disabled.
 The server-rendered `/users/consents` page displays append-only account consent
