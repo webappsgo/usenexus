@@ -259,7 +259,7 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/users/tokens` | Regular-user bearer token with `read-write` or `global` scope | Creates a token; the secret is returned once. |
 | `GET` | `/api/v1/users/tokens/{id}` | Regular-user bearer token | Returns metadata for one of the caller's tokens without a token hash or secret. |
 | `DELETE` | `/api/v1/users/tokens/{id}` | Regular-user bearer token with `read-write` or `global` scope | Revokes one of the caller’s tokens. |
-| `GET`, `PATCH` | `/api/v1/users/settings` | Regular-user bearer token | Reads account, privacy, event-level notification preferences, and appearance settings; partially updates supplied settings. |
+| `GET`, `PATCH` | `/api/v1/users/settings` | Regular-user bearer token | Reads or partially updates exactly the account settings fields: display name, bio, location, HTTPS website, nullable IANA timezone, date format, and time format. |
 | `GET`, `PATCH` | `/api/v1/users/consents` | Regular-user bearer token | Reads the caller's latest consent values and append-only history, or records optional-category changes using the current server policy version. |
 | `POST` | `/api/v1/users/consents/import` | Regular-user bearer token | Imports the caller's percent-encoded cookie consent snapshot as a user assertion; it does not prove when or how the choice was made. |
 | `POST` | `/api/v1/users/reauthenticate/passkey/challenge` | Regular-user session or bearer token | Issues five-minute WebAuthn request options bound to the authenticated account and session/token fingerprint. |
