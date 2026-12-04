@@ -3,10 +3,15 @@
 The server starts with `server.yml`, then recursively merges regular `.yml` and
 `.yaml` files in `server.d/` in filename order. A later scalar or list replaces
 the earlier value; maps merge by key. Hidden files, backups, unsupported
-extensions, and symlinks that resolve outside `server.d/` are ignored. For
-example, maintenance settings belong in `server.d/maintenance.yml`:
+extensions, and subdirectories are ignored. Symlinked drop-ins are read through
+their targets and are never modified by the server. Operators may split
+settings into drop-ins; for example, a maintenance drop-in can contain:
 
 An absent `server.yml` uses built-in defaults and still loads available drop-ins.
+Settings changed through the server are written to the file that currently
+supplies each value. When only a built-in default applies, the server writes to
+`server.yml`. The server never creates files in `server.d/` except the generated
+`cluster.yml` in Cluster Mode.
 Explicit `null` values reset their setting to its default and log the file,
 line, and setting path. A duplicate key resets only that setting, keeps valid
 siblings, and logs the file, line, and setting path. If a YAML file cannot be
@@ -217,10 +222,10 @@ server:
     driver: sqlite
 ```
 
-Privacy and consent settings are stored in `server.d/privacy.yml`, not
-`server.yml`. The application merges this file with privacy defaults, validates
-the complete `server.privacy` schema on load and save, and preserves the other
-privacy settings in the same file, including compliance controls.
+Privacy and consent settings use the merged configuration. The application
+validates the complete `server.privacy` schema on load and save. Operators may
+keep these settings in `server.yml` or an existing drop-in; changes are saved
+to the file supplying the setting.
 
 ```yaml
 server:
@@ -238,10 +243,10 @@ server:
         description_suffix_sold: Analytics data may be shared with third parties.
 ```
 
-The server-wide notification policy is stored in
-`server.d/notifications.yml`. This file holds the WebUI toast settings, event
-defaults, retention period, database-failure and disk-space thresholds, and
-SSL alert preferences. SMTP credentials remain in `secrets.yml`; the
+The server-wide notification policy holds WebUI toast settings, event defaults,
+retention period, database-failure and disk-space thresholds, and SSL alert
+preferences. These settings use the merged configuration and are saved to the
+file supplying each setting. SMTP credentials remain in `secrets.yml`; the
 administrator policy page and API never return or overwrite them.
 
 ```yaml
@@ -262,8 +267,8 @@ server:
       repeat: 24h
 ```
 
-Optional analytics provider settings are stored in `server.d/privacy.yml` under
-`server.tracking`.
+Optional analytics provider settings use `server.tracking` in the merged
+configuration.
 Supported types are `google`, `matomo`, `piwik`, `owa`, `fathom`, `plausible`,
 `umami`, `simple`, and `cloudflare`. Tracking is disabled when `type` is empty
 or `none`. The browser renders provider scripts only after analytics consent,
@@ -278,7 +283,7 @@ server:
     url: ""
 ```
 
-Site-wide notices are stored in `server.d/web.yml` under `web.announcements`.
+Site-wide notices use `web.announcements` in the merged configuration.
 Announcements are enabled by default, with no messages until an administrator
 adds one. Each message has a unique lowercase `id`, a `type` (`info`,
 `warning`, `error`, or `success`), a title, a plain-text message, optional
@@ -363,9 +368,9 @@ The implemented configuration fields are:
 | `server.privacy.retention.export_available` / `.deletion_available` | `true` | States whether account export and deletion are available. |
 | `server.privacy.cookies.*` | category settings | Cookie category availability and descriptions shown on `/server/privacy`. |
 | `server.privacy.third_party.services` | empty | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
-| `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in `server.d/branding.yml`; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
-| `server.branding.content.header`, `.footer` | empty | Optional HTML entries in `server.d/branding.yml` with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
-| `web.ui.theme` / `web.ui.accent` | `dark` / empty | Branding drop-in settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; GoSpool derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
+| `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in the merged configuration; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
+| `server.branding.content.header`, `.footer` | empty | Optional HTML entries in the merged configuration with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
+| `web.ui.theme` / `web.ui.accent` | `dark` / empty | Merged configuration settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; GoSpool derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
 | `nntp.address` | `0.0.0.0` | Plain NNTP bind address. |
 | `nntp.port` | `119` | `NNTP_PORT` can override it. Set to `0` to disable plain NNTP. |
 | `nntp.tls_port` | `563` | `NNTPS_PORT` can override it; requires `server.ssl.enabled: true` and a valid certificate. |
@@ -453,8 +458,9 @@ header, and the canonical JSON error response.
 
 ## Restore Limits
 
-Restore limits belong in `server.d/maintenance.yml` under `server.restore` and apply to the complete
-expanded result when a full archive and incremental archive are combined.
+Restore limits are configured under `server.restore` in the merged
+configuration and apply to the complete expanded result when a full archive
+and incremental archive are combined.
 The server checks them before applying any restored file:
 
 | Key | Default | Meaning |
@@ -470,8 +476,8 @@ Zero, negative, or malformed values fall back to their defaults with a warning.
 ## Legacy Import Limits
 
 Legacy NNTP and Mailman imports read operator-provided files from
-`{data_dir}/imports`. These limits are configured under `server.import` in
-`server.d/maintenance.yml`; file count, each regular file's size, and total
+`{data_dir}/imports`. These limits are configured under `server.import` in the
+merged configuration; file count, each regular file's size, and total
 source bytes are checked before parsing:
 
 | Key | Default | Meaning |
