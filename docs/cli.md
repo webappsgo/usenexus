@@ -123,7 +123,7 @@ runtime integrations. The audit API supports actor, resource type, date, categor
 severity, IP, range, and text filters, with CSV and JSON export.
 
 The client resolves a server in this order: `--server`,
-`GOSPOOL_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary`, healthy
+`GOSPOOL_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary`,
 `server.cluster` nodes, then the embedded `OfficialSite`. Each URL must return
 this project's document from `/api/autodiscover`; an invalid explicit flag or
 environment URL is an error, while a failed configured or default URL is
