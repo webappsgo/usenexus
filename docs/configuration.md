@@ -46,6 +46,15 @@ startup, or its last valid copy remains active during reload. Invalid values
 do not stop startup except for a malformed `server.token` or unusable
 `server.yml`/`secrets.yml` permissions.
 
+## Console output
+
+`output.color` and `output.emoji` accept booleans. Color and emoji decoration
+are available only on a capable stdout TTY. A non-empty `NO_COLOR` disables
+both; `TERM=dumb` disables both, while an explicit `--color=on` can restore
+ANSI color only. `output.emoji: false` selects the plain startup banner.
+`GOSPOOL_OUTPUT_COLOR` and `GOSPOOL_OUTPUT_EMOJI` override these settings for
+each process start and are not saved.
+
 ## Where changes are saved
 
 The admin panel, CLI, setup flow, and API write a setting to the file that
@@ -71,6 +80,7 @@ Every-start variables are read on each process start and are never saved:
 | `TZ` | Time zone used for formatting. |
 | `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `DATABASE_DIR`, `BACKUP_DIR`, `CACHE_DIR` | App directory locations. |
 | `NO_COLOR`, `TERM` | Terminal color and capability behavior. |
+| `GOSPOOL_OUTPUT_COLOR`, `GOSPOOL_OUTPUT_EMOJI` | Per-process console output policy; these are not saved. |
 
 Init-only variables seed configuration on the first run. Later changes to
 these environment variables do not override saved values:

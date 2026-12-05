@@ -164,16 +164,22 @@ The only CLI configuration environment mappings are `GOSPOOL_SERVER_PRIMARY`
 (`server.primary`), `GOSPOOL_SERVER_TIMEOUT` (`server.timeout`),
 `GOSPOOL_TOKEN` and `TOKEN` (`auth.token`, never saved to `cli.yml`),
 `GOSPOOL_OUTPUT_FORMAT` (`output.format`), `GOSPOOL_OUTPUT_COLOR`
-(`output.color`), and `GOSPOOL_DEBUG` (`debug`). `GOSPOOL_SERVER_TIMEOUT` must
+(`output.color`), `GOSPOOL_OUTPUT_EMOJI` (`output.emoji`), and
+`GOSPOOL_DEBUG` (`debug`). `GOSPOOL_SERVER_TIMEOUT` must
 be a positive Go duration. Use `--token`, `--token-file`, `GOSPOOL_TOKEN`, `TOKEN`, or
 the protected configured token file for authentication. Token and
 configuration files must be regular files with no group or world permissions.
 `--user` supplies an `@user` or `+org` context for routes that support it.
 
 `--output` accepts `json`, `plain`, `table`, `csv`, or `yaml`; `--json` is an
-alias for JSON. `--color` accepts `auto`, `yes`, or `no`. `--version` and `-v`
-print build metadata. `--update` accepts `check` or `yes` and cannot be combined
-with a command. `--help` lists the available flags and commands.
+alias for JSON. `--color` accepts `auto` or any documented truthy or falsey
+boolean value, using either `--color=value` or `--color value`. Color and
+emojis require a capable stdout TTY; a non-empty `NO_COLOR` disables both, and
+`TERM=dumb` disables both unless `--color` explicitly enables ANSI color.
+`output.emoji: false` disables banner icons. Interactive TUI and GUI sessions
+show a responsive startup banner; one-shot commands do not. `--version` and
+`-v` print build metadata. `--update` accepts `check` or `yes` and cannot be
+combined with a command. `--help` lists the available flags and commands.
 `display.mode` accepts `auto`, `gui`, or `tui`; it is a configuration setting,
 not a command-line mode flag.
 

@@ -19,11 +19,13 @@ binary checks.
 "$PROJECT_TMP_DIR/go/bin/gospool" --config /path/to/config --data /path/to/data
 ```
 
-On first start, GoSpool creates `server.yml`, generates an installation
-encryption key, and displays the one-time setup token only on an interactive
-operator terminal. Visit
+On startup, GoSpool prints one responsive banner with its resolved listening
+URLs. When it generates the operator token, the banner is followed by
+`Admin token (shown once)` in stdout; later starts never print that token.
+On first run, the setup URL follows the banner. The separate setup token is
+displayed only on an interactive operator terminal. Visit
 `/server/{server.admin_path}/setup` (default: `/server/administration/setup`)
-at the configured HTTP address to complete the server-rendered setup wizard.
+to complete the server-rendered setup wizard.
 If startup has no interactive terminal, root can run
 `gospool --maintenance setup-token` from an interactive terminal. This
 atomically replaces the pending token digest and invalidates the old token.
