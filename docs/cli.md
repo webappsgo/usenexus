@@ -122,7 +122,21 @@ server supports INN/Mailman/mbox import; live config reload still needs some
 runtime integrations. The audit API supports actor, resource type, date, category,
 severity, IP, range, and text filters, with CSV and JSON export.
 
-On startup, the client checks the configured server's autodiscovery response
+The client resolves a server in this order: `--server`,
+`GOSPOOL_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary`, healthy
+`server.cluster` nodes, then the embedded `OfficialSite`. Each URL must return
+this project's document from `/api/autodiscover`; an invalid explicit flag or
+environment URL is an error, while a failed configured or default URL is
+skipped. A verified flag URL is saved only when `server.primary` is empty or
+invalid. Environment, `DOMAIN`/`PORT`, cluster and `OfficialSite` URLs are not
+saved. If no URL passes, an interactive client opens first-run setup and
+checks the entered URL before saving; non-interactive commands fail with the
+URLs tried and setup instructions. `DOMAIN` may be a hostname or a full URL. A
+hostname becomes HTTPS by default, HTTP when `PORT=80`, or uses the configured
+port; `PORT` is ignored for full URLs. `GOSPOOL_TOKEN` takes precedence over
+the fallback `TOKEN` environment variable.
+
+On startup, the client checks the verified server's autodiscovery response
 for a compatible release. Interactive runs prompt before installing; set
 `update.auto: true` to install silently on non-interactive runs. Use
 `--update check` to inspect availability or `--update yes` to install
@@ -148,10 +162,10 @@ Flags are placed before the command. A command-line flag takes precedence over
 its environment override, which takes precedence over the CLI configuration.
 The only CLI configuration environment mappings are `GOSPOOL_SERVER_PRIMARY`
 (`server.primary`), `GOSPOOL_SERVER_TIMEOUT` (`server.timeout`),
-`GOSPOOL_TOKEN` (`auth.token`, never saved to `cli.yml`),
+`GOSPOOL_TOKEN` and `TOKEN` (`auth.token`, never saved to `cli.yml`),
 `GOSPOOL_OUTPUT_FORMAT` (`output.format`), `GOSPOOL_OUTPUT_COLOR`
 (`output.color`), and `GOSPOOL_DEBUG` (`debug`). `GOSPOOL_SERVER_TIMEOUT` must
-be a positive Go duration. Use `--token`, `--token-file`, `GOSPOOL_TOKEN`, or
+be a positive Go duration. Use `--token`, `--token-file`, `GOSPOOL_TOKEN`, `TOKEN`, or
 the protected configured token file for authentication. Token and
 configuration files must be regular files with no group or world permissions.
 `--user` supplies an `@user` or `+org` context for routes that support it.
