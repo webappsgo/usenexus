@@ -265,10 +265,14 @@ the matching administrator backup API. The offline CLI restore command is
 available as `gospool --maintenance restore [backup-file]`; it requires the
 server to be stopped, an interactive terminal, authorization, and the exact
 confirmation `RESTORE`. Encrypted restores require the archive password and a
-separately supplied new scheduled-backup password. Browser and API restore,
-complete data-tree replacement, remote-database restore behavior, and an
-in-place restart are not implemented yet. Service-management controls are not
-available yet. The backup page and settings API expose daily enablement and
+separately supplied new scheduled-backup password. The authenticated browser
+form and administrator API verify restores before entering maintenance, stop
+scheduled writers, apply the restore, and request a supervised service restart.
+The API body uses `backup_file`, optional `password`, conditional
+`scheduled_backup_password`, and `confirm: "RESTORE"`. Remote database restores
+preserve the configured connection, seed application tables only when empty,
+and independently import archived application secrets only when none exist.
+Service-management controls are not available yet. The backup page and settings API expose daily enablement and
 schedule, hourly incremental enablement, retention, and import size/count/ratio
 limits. API patches accept partial `backup` and `import` objects; encryption
 status is derived, and the scheduled password is never returned. Backup archives
