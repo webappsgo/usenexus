@@ -53,9 +53,16 @@ built-in policy. The server-rendered editor also has a CSRF-protected Reset to
 default action.
 
 Health JSON reports project/build/runtime metadata, enabled features, cached
-component checks, and aggregate request statistics. `healthy`, `degraded`, and
-`unhealthy` are the only overall status values. A degraded dataset leaves the
-endpoint at HTTP 200; a critical database or disk failure returns HTTP 503.
+component checks, aggregate request statistics, and `degraded_reasons` when a
+known condition reduces service health. A malformed nonempty `server.token`
+adds `server_token_invalid` and reports the `server_token` check as degraded;
+operator authentication fails closed until the token is corrected. Normal
+operation reports `healthy`, `degraded`, or `unhealthy`; startup database
+recovery reports `maintenance`. A degraded dataset leaves the endpoint at HTTP
+200; a critical database or disk failure returns HTTP 503.
+While database startup recovery is active, health reports `status: maintenance`
+with HTTP 503 and the database check marked `error`; other API routes return the
+canonical `MAINTENANCE` error and retry headers.
 `/server/healthz` negotiates HTML for browsers, formatted page text for
 command-line clients, and the paired API's JSON when requested. The versioned
 API health route uses flat `key: value` text. `/healthz` is an optional alias
@@ -104,7 +111,7 @@ The `.txt` suffix applies to versioned API routes.
 | `GET`, `POST` | `/server/auth/activate/{token}` | Public, one-time activation token | GET validates the token and renders a password form; CSRF-protected POST sets the password and consumes the token atomically. |
 | `GET`, `POST` | `/server/auth/verify/{token}` | Public, one-time email-verification token | GET validates without consuming and renders a confirmation form; CSRF-protected POST consumes the token and verifies the address or applies the pending account-email change. |
 | `POST` | `/api/v1/server/{admin_path}/users` | Server administrator | Creates a `pending_activation` account and returns a one-use activation URL only when email delivery is unavailable. |
-| `GET` | `/api/v1/server/healthz` | Public | Public-safe project, build, runtime, feature, component-check, and aggregate request-statistics health response. Returns 503 only when a critical database or disk check is unhealthy. |
+| `GET` | `/api/v1/server/healthz` | Public | Public-safe project, build, runtime, feature, component-check, and aggregate request-statistics health response. Returns 503 for a critical database or disk failure and during database startup maintenance. |
 | `GET` | `/api/healthz` | Public | Unversioned alias of the versioned health API. |
 | `GET` | `/api/autodiscover` | Public, unversioned | Returns project/version, current API version, public origins, exposed Tor/I2P addresses, and checksum-verified CLI/agent release metadata and minimum versions. The response contains no admin path, secrets, or internal addresses. |
 | `GET` | `/api/v1/cli/binaries/{filename}` | Public | Downloads a CLI release binary only when it matches the SHA-256 manifest in `DATA_DIR/cli`; otherwise returns 404. |

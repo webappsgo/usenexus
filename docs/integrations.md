@@ -111,6 +111,9 @@ not expose them through the database-only import interface; those templates
 must be configured after import. Per-list retention and announcement-only
 settings have no portable Mailman 2 equivalent and are imported only when the
 source database exposes an explicit supported field.
+Configured autoresponses are sent to non-subscriber posting addresses, use the
+group subject prefix, and are suppressed for bulk/list/junk precedence or
+automated messages to prevent mail loops.
 
 Outbound SMTP delivers account verification, password-reset, and configured
 notification messages. The administration interface can list, preview, update,

@@ -48,9 +48,6 @@ compliance and code-flow audits remain pending.
   and WebSocket delivery. Existing notification centers, preferences, several
   producers, and retention cleanup are implemented; remaining gaps are in
   TODO.AI.md.
-- [ ] PART 33 agent-binary distribution routes remain absent. CLI autodiscovery
-  and checksum-verified CLI binary delivery are registered; release policy and
-  verification work remains in TODO.AI.md.
 
 ## Pass 4: Documentation Completeness
 
@@ -81,14 +78,13 @@ compliance and code-flow audits remain pending.
   before creating listeners, so an unavailable database cannot leave the
   maintenance listener and health endpoint running as AI.md PART 8 requires.
   The remote-mirror start behavior is also absent.
-- [ ] PART 22 restore is not implemented end to end. An offline CLI restore
-  command now performs authorization, typed confirmation, archive/password
-  verification, configuration and SQLite validation, operator-token preservation,
-  external TLS path rewriting, local `app_secrets` import with rollback, and
-  staged file application with rollback on write failures. Complete file-tree
-  replacement, remote-database semantics, restore audit events, WebUI/API
-  restore, maintenance mode, scheduler/writer shutdown, and in-place restart
-  remain open in TODO.AI.md.
+- [ ] PART 22 restore handles offline and serving restore requests, including
+  authorization, typed confirmation, archive verification, staged file
+  application, maintenance mode, and writer shutdown. Remote-database restore
+  seeding and secret handling, plus started/succeeded/failed audit events, are
+  implemented. The serving runtime now invokes the update-restart mechanism
+  after a successful restore; verify that restart path on Unix and Windows
+  before closing the finding.
 - [ ] Route/API/OpenAPI inventory parity remains an open project task. The
   2026-12-02 gate passed `TestAPIRouteDriftAgainstAIAndIDEA` and
   `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction

@@ -46,6 +46,11 @@ startup, or its last valid copy remains active during reload. Invalid values
 do not stop startup except for a malformed `server.token` or unusable
 `server.yml`/`secrets.yml` permissions.
 
+For example, if `server.yml` sets `server.port: 8123` and a drop-in sets
+`server.port: 0`, the invalid drop-in value is ignored and port `8123` remains
+active. A nonempty `PORT` environment variable or `--port` flag takes
+precedence and shadows file values.
+
 ## Console output
 
 `output.color` and `output.emoji` accept booleans. Color and emoji decoration
@@ -137,6 +142,44 @@ Settings changed through the server are written to the file that currently
 supplies each value. When only a built-in default applies, the server writes to
 `server.yml`. The server never creates files in `server.d/` except the generated
 `cluster.yml` in Cluster Mode.
+
+### HTTP server settings
+
+```yaml
+server:
+  baseurl: /
+  compression:
+    enabled: true
+    level: 5
+    types:
+      - text/html
+      - text/css
+      - text/javascript
+      - application/json
+      - application/xml
+  limits:
+    max_body_size: 10MB
+    read_timeout: 30s
+    write_timeout: 30s
+    idle_timeout: 120s
+    # Optional; omit to use the CPU-scaled limit.
+    max_active_requests: 128
+```
+
+`server.baseurl` is `/` or a path prefix such as `/usenexus`. Trusted proxy
+prefix headers take precedence per request. The prefix applies to routes,
+static assets, redirects and links. Both prefixed paths with and without a
+trailing slash work.
+
+`server.compression` enables response compression for the listed MIME types;
+the compression level is 1 through 9. `server.limits.max_body_size` accepts a
+positive byte size with a unit. `max_active_requests` accepts 1 through 65,536;
+when omitted, it is `max(32, min(4096, logical CPUs × 64))`. Requests over the
+active limit receive `503 Service Unavailable` with `Retry-After: 1`; bodies
+over the configured size receive `413 Request Entity Too Large`. Read, write
+and idle timeouts require positive durations with units. Changes to these
+settings apply through the HTTP configuration reload.
+
 Explicit `null` values reset their setting to its default and log the file,
 line, and setting path. A duplicate key resets only that setting, keeps valid
 siblings, and logs the file, line, and setting path. If a YAML file cannot be
@@ -491,6 +534,7 @@ The implemented configuration fields are:
 | `server.restore.max_file_size` / `.max_ratio` | size / integer | `512M` / `100` | No | Per-file extraction limit and maximum expansion ratio. |
 | `server.import.max_archive_size` / `.max_expanded_size` / `.max_files` / `.max_file_size` / `.max_ratio` | varies by setting | `1G` / `4G` / `10000` / `512M` / `100` | No | Limits archive-based import and extracted source files. |
 | `server.maintenance.cleanup.disk_threshold` / `.log_retention_days` | integer | `90` / `7` | No | Disk usage threshold and log retention used by maintenance cleanup. |
+| `server.maintenance.self_healing.retry_interval` / `.max_attempts` | duration / integer | `30s` / `0` | No | Database recovery retry interval and maximum failed attempts; `0` retries indefinitely. |
 | `server.compliance.*` | boolean map | supported frameworks default false | No | Per-framework compliance declarations, including GDPR, CCPA, HIPAA, SOC 2, PCI DSS, ISO 27001, FedRAMP, LGPD, PIPEDA, APPI, and PDPA. |
 | `server.orgs.enabled` / `.creation.mode` / `.profile.default_visibility` / `.members.default_role` / `.members.require_2fa` / `.members.allow_invites` | varies by setting | true / `open` / `public` / `member` / false / true | No | Organization creation, profile visibility, member role, MFA, and invitations. |
 | `server.fqdn` | string | empty | No | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |

@@ -156,9 +156,10 @@ typing the page name. The Help editor remains at
 
 The `/server/{server.admin_path}/maintenance` page shows the current health
 state, configured server mode, component checks, and operator recovery guidance.
-It is read-only and does not provide a maintenance-mode toggle. Detailed
-self-healing incident state and pacing controls are not yet exposed by the
-runtime.
+It is read-only and does not provide a maintenance-mode toggle. If the database
+is unavailable before the application can initialize, this path serves a
+minimal read-only startup status page with the retry count and restart guidance;
+it exposes no database data or configuration controls.
 
 The group manager at `/server/{server.admin_path}/groups` lists all public and
 private groups and provides standard HTML forms to create, rename, update, and
@@ -176,9 +177,20 @@ An empty template disables that message. A zero retention value means
 indefinite retention; a zero message limit uses the server default. The API
 group response includes these settings, and create/update requests accept them
 as group fields.
+Autoresponses go only to posting addresses that are not confirmed subscribers;
+`Precedence: bulk`, `list`, or `junk` and non-`no` `Auto-Submitted` headers
+suppress them to avoid mail loops. The group's subject prefix applies to the
+autoresponse subject.
+Per-group welcome, goodbye, and autoresponse templates support `{display_name}`
+(`display_name`, then username, then email), `{group_name}`, `{list_address}`
+(`list+group@domain`), and `{unsubscribe_url}` (the subscription-management
+page filtered to that group). Existing `{group}`, `{recipient_email}`,
+`{recipient_username}`, `{app_name}`, and `{url}` variables remain supported.
 Digest groups can deliver daily, weekly, or when either a configured article
 count or total message-size threshold is reached. Message sizes accept
 human-readable units such as `1MB`; leaving a threshold at zero disables it.
+Group subject prefixes, footers, and reply-to settings also apply to digest
+messages.
 Peer ingestion is accepted only from enabled inbound peers over TLS. Peer
 wildmat filters and each group's peer-exchange setting control which groups
 receive incoming articles and which matching articles enter the durable
