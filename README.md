@@ -3,7 +3,8 @@
 [![CI](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml/badge.svg)](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/webappsgo/usenexus)](https://github.com/webappsgo/usenexus/releases)
 [![License](https://img.shields.io/github/license/webappsgo/usenexus)](LICENSE.md)
-[![Documentation](https://readthedocs.org/projects/webappsgo-usenexus/badge/?version=latest)](https://webappsgo-usenexus.readthedocs.io/)
+
+Source repository: [github.com/webappsgo/usenexus](https://github.com/webappsgo/usenexus).
 
 usenexus is a self-hosted Usenet and mailing-list bridge. NNTP/NNTPS access,
 inbound email-to-group delivery, a shared web archive, subscriber accounts,
@@ -167,8 +168,10 @@ currently supported actions for groups, articles, tokens, peers, subscriber
 add/invite/CSV import, moderation, users, organizations, audit records, webhook
 endpoints, and delivery history. Webhook events are signed and queued durably
 with bounded retry history. Peer-state changes and TLS renewal/expiry checks
-also produce webhook events. CLI self-update is implemented; TUI revoked-session
-re-login and cluster health refresh/promotion remain incomplete. CLI import
+also produce webhook events. CLI self-update and TUI authentication recovery are
+implemented; recovery clears an invalid cached token, saves an interrupted
+state-changing request as a private draft, and offers re-login. Cluster health
+refresh and promotion remain incomplete. CLI import
 supports INN, Mailman 2/3, and mbox through the server-admin API, with source
 files placed under `DATA_DIR/imports`. INN imports can also load supported
 outbound peer entries from a staged `innfeed.conf`; peer credentials must be
@@ -201,8 +204,8 @@ Unknown keys are warned and ignored; explicit `null`
 and duplicate keys reset only their setting. Invalid YAML keeps the last valid
 file copy, or uses built-in defaults when none exists, then re-merges current
 drop-ins and secrets. See the
-[configuration guide](https://webappsgo-usenexus.readthedocs.io/en/latest/configuration/)
-for listener, user-registration, custom-domain, and environment settings. The
+[configuration guide](docs/configuration.md) for listener, user-registration,
+custom-domain, and environment settings. The
 HTTPS listener defaults to port 443; a trusted front proxy can terminate TLS
 instead. NNTP credentials are accepted after STARTTLS or over NNTPS.
 Inbound SMTP can use the configured TLS certificate for STARTTLS. Outbound SMTP
@@ -221,13 +224,12 @@ Replace `https://YOUR_SERVER` with the server URL when running a request, for
 example `curl -q -LSsf https://YOUR_SERVER/api/v1/server/healthz`.
 
 Only public reads are available without an administrator session. See the
-[API guide](https://webappsgo-usenexus.readthedocs.io/en/latest/api/) for
-request and response details.
+[API guide](docs/api.md) for request and response details.
 
 ## Documentation
 
-See the [operator guide](https://webappsgo-usenexus.readthedocs.io/) for
-installation, administration, security, integrations, and development.
+See the [operator documentation](docs/index.md) for installation,
+administration, security, integrations, and development.
 
 ## Development
 
@@ -235,10 +237,11 @@ Build in the required Go container with `make build`. The primary implementation
 backlog is in `TODO.AI.md`; `AI.md` defines the required project baseline and
 `SPEC.md` records project-specific overrides.
 
-Run the browser end-to-end suite with `./tests/e2e.sh`. It requires Docker and
-runs the server and headless Chrome on an isolated Docker network with fixed
-internal IPs. It maps `usenexus.test` to the server inside both containers so
-email links use the test hostname. The runner also checks server-rendered pages
+Run the browser end-to-end suite through the Makefile test gate with
+`make test E2E=1`, or run the runner directly with `./tests/e2e.sh`. It requires
+Docker and runs the server and headless Chrome on an isolated Docker network
+with fixed internal IPs. It maps `usenexus.test` to the server inside both
+containers so email links use the test hostname. The runner also checks pages
 without JavaScript. Set `E2E_TIMEOUT` to change the per-container timeout; the
 default is 3600 seconds. On failure, it retains browser artifacts in its
 printed private temporary directory. The Go E2E test process has its own

@@ -29,7 +29,6 @@ project_org:      webappsgo
 internal_name:    usenexus
 internal_org:     webappsgo
 app_name:         usenexus
-official_site:
 maintainer_name:  webappsgo
 maintainer_email: git-admin@casjaysdev.pro
 

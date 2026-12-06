@@ -43,11 +43,14 @@ its temporary test binaries and runtime state in a project-scoped run directory:
 tests/run_tests.sh
 ```
 
-Run the SSR, no-JavaScript, and full-browser end-to-end checks with:
+Run the SSR, no-JavaScript, and full-browser end-to-end checks through the
+Makefile test gate with `make test E2E=1`, or invoke the runner directly:
 
 ```sh
-./tests/e2e.sh
+make test E2E=1
 ```
+
+The runner can also be invoked directly with `./tests/e2e.sh`.
 
 This suite requires Docker and runs the test binary and headless Chrome on a
 task-created internal Docker network with fixed internal IPs. It maps

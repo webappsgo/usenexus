@@ -1,7 +1,7 @@
 # Project Audit
 
 Started: 2026-12-01
-Updated: 2026-12-04
+Updated: 2026-12-06
 
 This is a current findings ledger, not a completion claim. AI.md is authoritative;
 the open implementation work is tracked in TODO.AI.md. Findings below were
@@ -24,10 +24,9 @@ compliance and code-flow audits remain pending.
 
 ## Pass 2: Code Quality
 
-- [ ] Full `golangci-lint run` failed on 2026-12-04 with 94 findings: 50
-  unchecked errors, 1 vet issue, 13 ineffective assignments, and 30
-  staticcheck findings. Resolve them and rerun the direct lint gate; see
-  TODO.AI.md.
+- [x] The direct `golangci-lint run` gate passed on 2026-12-06 with zero
+  findings after correcting unchecked SQL row closes and database query
+  selection.
 - [x] Windows elevation detection previously misclassified administrators.
   It now checks membership in the built-in Administrators SID and has a
   regression test. The Makefile gate's Windows cross-compilation passed; actual
@@ -68,10 +67,11 @@ compliance and code-flow audits remain pending.
 ## Pass 5: Spec Compliance and Verification
 
 - [ ] AI.md's canonical database configuration is `server.database.*` (PART 5,
-  lines 7033, 8251, 8616, 8713, and 8764), but `src/config/config.go` still
-  decodes `database.*` at the document root and `docs/configuration.md` teaches
-  that legacy shape. Implement the documented legacy migration and use the
-  canonical nested configuration for new reads and writes.
+  lines 7033, 8251, 8616, 8713, and 8764). New defaults, setup writes, runtime
+  decoding, and `docs/configuration.md` use the canonical nested shape. Legacy
+  root keys still load in memory with a warning but are not transactionally
+  backed up or rewritten to disk; complete that migration as tracked in
+  TODO.AI.md.
 - [ ] AI.md 2026-12-04 adds the remote SQLite mirror, offline write journal,
   degraded health/notifications, cluster API key, and automated join flow.
   These are not implemented in `src/server/store`, `src/runtime`, or the
@@ -94,11 +94,11 @@ compliance and code-flow audits remain pending.
   `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction
   now validates registered admin root children. Continue reconciling remaining
   AI.md and IDEA.md route behavior and OpenAPI contracts.
-- [ ] The required overall test coverage threshold is at least 60%. The
-  2026-12-04 Makefile test gate passed static analysis, vulnerability scanning,
-  Windows runtime compilation, and every Go package test, but reported 59.1%
-  total coverage and failed before Docker integration. Raise coverage to at
-  least 60%, then complete the remaining integration and browser checks.
+- [x] The required overall test coverage threshold is at least 60%. The full
+  2026-12-06 Makefile test gate passed at 61.1% coverage, including static
+  analysis, vulnerability scanning, Windows runtime compilation, every Go
+  package test, and Docker integration. Tor became healthy; optional I2P
+  bootstrap remained unavailable and its health contract passed.
 - [ ] PART 11 remote-log configuration, validation, secret loading, and config
   documentation and the canonical ASCII local file writer are present.
   Application/access/error/security/debug routing, JSON/text and access/security
@@ -106,12 +106,13 @@ compliance and code-flow audits remain pending.
   remote delivery, remote redaction, Loki status/batching, RFC 5424 syslog,
   dropped-event metrics, and referenced TLS backup/staging extraction are
   implemented. Broader event-class and remote retry verification remains.
-- [ ] Cross-platform Makefile build, Docker image build and health probe, and
-  strict MkDocs build passed on 2026-12-03 after the Contact and privacy-worker
-  changes. A prior 2026-12-04 run passed at 60.5%, but the latest Makefile test
-  gate failed at 59.1% coverage before Docker integration. The complete browser
-  E2E suite passed on 2026-12-02; repeat it after the latest changes. CI
-  workflow verification remains outstanding.
+- [ ] Cross-platform Makefile build, Docker image build and health probe, strict
+  MkDocs build, and full Makefile test gate passed on 2026-12-06. The full
+  browser E2E suite passed in 479 seconds, including public-only offline replay
+  and recovery. A follow-up installed-mode update approval browser test also
+  passed and verifies the waiting prompt, `SKIP_WAITING`, and one reload. Run
+  the full browser suite again after the remaining AI.md work. CI workflow
+  verification remains outstanding.
 - [ ] Complete the exhaustive PART-by-PART AI.md review and implement every
   remaining mandatory or activated product requirement. TODO.AI.md is the
   current implementation backlog.
@@ -160,8 +161,8 @@ compliance and code-flow audits remain pending.
   `src/server`, and `src/server/store`.
 - Local user password reset, forced password changes, password history checks,
   and administrator/user ordinary password changes are implemented. A store
-  regression test verifies reset history and single-use behavior; the full gate
-  has not passed its overall coverage requirement.
+  regression test verifies reset history and single-use behavior; the latest
+  full Makefile test gate passed its overall coverage requirement.
 - Admin router construction now validates registered versioned API and web
   root sections against the fixed/project section set; tests reject undeclared
   children and accept declared sections and admin profiles.

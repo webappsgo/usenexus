@@ -440,114 +440,207 @@ size, or either configured threshold. The default remains daily delivery.
 
 The implemented configuration fields are:
 
-| Field | Default | Notes |
-|---|---|---|
-| `server.address` | `[::]` | HTTP bind address; the every-start `LISTEN` variable or `--address` flag overrides it. |
-| `server.port` | `80` | HTTP port; `PORT` or `--port` overrides it. |
-| `server.https_port` | `443` | Direct HTTPS listener for automatic TLS certificates. Set to `0` when a trusted front-end terminates HTTPS. |
-| `server.trusted_proxies.additional` | `[]` | Up to 256 additional proxy IPs, CIDRs, or DNS names allowed to supply forwarding headers. Private and loopback peers are trusted by default. DNS names are refreshed every five minutes. |
-| `server.trusted_proxies.client_ip_header` | `auto` | Selects `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, or `X-Client-IP`; pin to the header your front proxy overwrites or appends. |
-| `server.security.allowlist` | `[]` | Trusted IP addresses or CIDRs that bypass IP enforcement and rate limits, but never authentication, authorization, or CSRF checks. |
-| `server.healthz.root.enabled` | `false` | Mounts `/healthz` as an exact content-negotiated alias of `/server/healthz`. |
-| `server.geoip.enabled` | `true` | Enables country lookups and country blocking. Missing databases and lookup errors fail open. |
-| `server.geoip.deny_countries` | `[]` | Uppercase ISO 3166-1 alpha-2 country codes to block. |
-| `server.geoip.allow_countries` | `[]` | If set, only these countries pass; this takes precedence over the deny list. |
-| `server.geoip.presets` | `{}` | Operator-authored country code lists; presets never apply until selected and reviewed. |
-| `server.rate_limit.read` | `120` requests / `60` seconds | Per-client read requests; valid authenticated tokens or sessions get an independent identity. |
-| `server.rate_limit.write` | `10` requests / `60` seconds | Per-client write requests. |
-| `server.rate_limit.health` | `120` requests / `60` seconds | Per-client health and status requests. |
-| `server.rate_limit.global_burst` | `240` | Per-client ceiling across endpoint classes. |
-| `server.rate_limit.strict` | `10` requests / `900` seconds | Strict token and restore operations. |
-| `server.rate_limit.auth.*` | login `5/900`, reset `3/3600`, registration `5/3600`, upload `10/3600` | Additional limits for sensitive authentication and upload routes. |
-| `server.seo.feed.max_items` | `50` | Entries in public Atom/RSS feeds; range 1–200. |
-| `server.seo.feed.title` | empty | Channel title, defaulting to `usenexus`. |
-| `server.admin_path` | `administration` | Lowercase path segment of 2–32 letters, digits, or hyphens; reserved or conflicting values fall back to `administration` with a warning. |
-| `server.session.admin.cookie_name` / `.user.cookie_name` | `admin_session` / `user_session` | Names of the administrator and regular-user session cookies. |
-| `server.session.admin.max_age` / `.user.max_age` | `30d` / `7d` | Absolute session lifetime; accepts Go duration units and day notation. |
-| `server.session.admin.idle_timeout` / `.user.idle_timeout` | `24h` / `24h` | Session expires after this period without activity. |
-| `server.session.extend_on_activity` | `true` | Refreshes the inactivity timer after authenticated requests, without extending absolute expiry. |
-| `server.session.secure` | `auto` | Cookie Secure policy: `auto`, `true`, or `false`. |
-| `server.session.http_only` | `true` | Prevents browser scripts from reading session cookies. |
-| `server.session.same_site` | `strict` | Cookie policy: `strict`, `lax`, or `none`; `none` requires `server.session.secure: true`. |
-| `server.api_version` | `v1` | Version segment used by HTTP API routes. |
-| `server.metrics.enabled` | `true` | Enables internal Prometheus, Grafana, and Loki endpoints. |
-| `server.metrics.root.enabled` | `true` | Enables `/metrics[/{service}]` aliases; `/server/metrics` stays available when disabled. |
-| `server.metrics.auth.tokens.*` | generated | Per-service bearer credentials stored in `secrets.yml`; never put live tokens in `server.yml`. |
-| `server.metrics.auth.allow_unauthenticated` | `false` | Skips metrics token checks; only use behind a trusted firewall. |
-| `server.metrics.include_system` / `.include_runtime` | `true` | Controls host CPU, memory, data-directory disk, process, and Go runtime metric families. |
-| `server.metrics.loki.max_entries` / `.max_age` | `1000` / `1h` | Bounds the in-memory sanitized log buffer. The separate optional outbound Loki sink is configured under `server.logs.remote.loki`; status endpoints never return log content or sink details. |
-| `server.metrics.duration_buckets` / `.size_buckets` | standard buckets | Histogram buckets for HTTP request duration and size metrics. |
-| `server.mode` | `production` | Effective mode priority is `--mode`, `MODE`, `server.mode`, then `production`. `dev`/`devel` normalize to `development`; `prod` normalizes to `production`. |
-| `server.fqdn` | empty | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
-| `server.public_origin` | empty | Trusted absolute HTTPS origin for account activation links. When empty, user activation links use the first valid hostname in `DOMAIN`. |
-| `server.ssl.enabled` | `false` | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available; direct HTTPS uses the separate `server.https_port` listener. |
-| `server.ssl.cert` / `server.ssl.key` | empty | Optional certificate and key paths; relative paths resolve under the config directory's `ssl/` folder. Configure both or neither. |
-| `server.ssl.min_version` | `TLS1.2` | Minimum TLS version for NNTPS (`TLS1.2` or `TLS1.3`). |
-| `server.ssl.letsencrypt.enabled` / `.email` / `.challenge` / `.staging` | `false` / empty / `http-01` / `false` | Enables automatic certificate management, its contact address, challenge type, and staging directory. |
-| `server.ssl.letsencrypt.domains` | `[]` | Up to 100 unique certificate host names. Empty uses the resolved server FQDN followed by valid `DOMAIN` values. A configured list is applied at the next issuance or renewal. |
-| `server.ssl.letsencrypt.dns_provider` | empty | Lego DNS provider used only with `dns-01`; DNS credentials are stored in `secrets.yml` and edited through the separate credential endpoint. |
-| `server.privacy.data.sold` | `false` | Selects the privacy page's data-use language. |
-| `server.privacy.data.stored_on_server` | `true` | States whether data is stored on this server. |
-| `server.privacy.data.sharing` | email relay entry | Deployment-configured sharing disclosures shown on `/server/privacy`. |
-| `server.privacy.retention.period` | account retention text | Retention statement shown on `/server/privacy`. |
-| `server.privacy.retention.export_available` / `.deletion_available` | `true` | States whether account export and deletion are available. |
-| `server.privacy.cookies.*` | category settings | Cookie category availability and descriptions shown on `/server/privacy`. |
-| `server.privacy.third_party.services` | empty | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
-| `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in the merged configuration; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
-| `server.branding.content.header`, `.footer` | empty | Optional HTML entries in the merged configuration with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
-| `web.ui.theme` / `web.ui.accent` | `dark` / empty | Merged configuration settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; usenexus derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
-| `nntp.address` | `0.0.0.0` | Plain NNTP bind address. |
-| `nntp.port` | `119` | Set to `0` to disable plain NNTP. |
-| `nntp.tls_port` | `563` | Requires `server.ssl.enabled: true` and a valid certificate. |
-| `nntp.mode` | `both` | `feeder` keeps the NNTP listener available for authenticated peer feeds and rejects direct reader commands. |
-| `nntp.peer_max_age` | `720h` | Peer articles older than this duration are rejected. |
-| `nntp.peer_articles_per_minute` | `60` | Per authenticated peer connection; exceeding the limit starts a one-minute temporary hold. |
-| `nntp.peer_bytes_per_minute` | `10485760` | Maximum accepted article bytes per authenticated peer connection per minute; exceeding it starts a one-minute temporary hold. |
-| `nntp.max_connections` | `256` | Enforced server-wide connection cap. |
-| `nntp.max_connections_per_ip` | `10` | Per-source connection limit. |
-| `nntp.auth_required_for_post` | `true` | Unauthenticated POST is refused. AUTHINFO USER/PASS works on encrypted NNTP sessions (STARTTLS or NNTPS) and checks verified, unsuspended regular-user records. Create accounts through the web registration and invitation flows. |
-| `nntp.auth_required_for_read` | `false` | When enabled, NNTP content commands require authentication. Authenticate after STARTTLS or over NNTPS; plaintext NNTP cannot authenticate. |
-| `smtp_in.address` | `0.0.0.0` | Inbound SMTP bind address. |
-| `smtp_in.port` | `25` | Bind failure falls back to port 2525 and then an OS-assigned port. Set to `0` to disable. |
-| `smtp_in.require_starttls` | `false` | Refuses mail transactions until STARTTLS has completed; requires `server.ssl.enabled: true`. |
-| `smtp_in.auth_enabled` | `false` | Enables SMTP AUTH PLAIN for verified regular users, only after TLS. Requires `server.ssl.enabled: true`. |
-| `smtp_in.require_auth` | `false` | Requires successful SMTP AUTH before accepting MAIL FROM; requires `auth_enabled`. |
-| `smtp_in.max_message_size` | `10485760` | Maximum complete inbound message size in bytes (10 MiB). |
-| `smtp_in.max_recipients` | `50` | Maximum accepted list recipients per SMTP transaction. |
-| `smtp_in.max_connections` | `256` | Maximum concurrent inbound SMTP connections. |
-| `server.notifications.email.smtp.host` | empty | Outbound relay hostname. Empty triggers first-run detection across loopback, Docker gateway, default gateway, FQDN, global IPv4, `mail.{fqdn}`, and `smtp.{fqdn}` candidates. |
-| `server.notifications.webui.position` | `top-right` | Toast position: `top-right`, `top-left`, `bottom-right`, or `bottom-left`. |
-| `server.notifications.webui.duration` / `.warning_duration` | `3` / `5` seconds | Success/info and warning toast dismissal; `0` keeps the toast until dismissed. Error toasts remain manual. |
-| `server.notifications.database_error.enabled` / `.failures` / `.repeat` | `true` / `3` / `24h` | Consecutive failed database probes and repeat interval for alerting. |
-| `server.notifications.disk_low.enabled` / `.threshold_percent` / `.repeat` | `true` / `85` / `24h` | Used-space alert policy for the volumes holding data, logs, and backups. |
-| `server.notifications.ssl_expiring` / `.ssl_expiring_days` | `true` / `7` | Certificate expiry email policy and reminder threshold (`1`, `3`, or `7` days). |
-| `server.notifications.backup_success` / `.backup_failure` / `.security_alerts` / `.update_available` | `false` / `true` / `true` / `false` | Server-wide event email defaults; personal administrator preferences may further restrict delivery. |
-| `server.notifications.retention_days` | `30` | Keeps WebUI notification records for 1–3650 days; the daily security cleanup removes expired records. |
-| `server.notifications.email.smtp.port` | `587` | Outbound relay port. Detection checks 25, 465, then 587. Port 465 selects implicit TLS in `auto` mode. Invalid numeric/range values fall back to 587 with a warning. |
-| `server.notifications.email.smtp.username` / `.password` | empty | Optional relay credentials; the SMTP password is stored in `secrets.yml`, and authentication is sent only after TLS is established. |
-| `server.notifications.email.smtp.tls` | `auto` | `auto`, `starttls`, `tls`, or `none`; auto uses implicit TLS on 465 and STARTTLS when offered on other ports. Unknown values fall back to `auto` with a warning. |
-| `server.notifications.email.from.name` / `.email` | app name / `no-reply@{fqdn}` | Outbound From display name and mailbox. Email enables only after a successful startup handshake. |
-| `server.scheduler.timezone` | `America/New_York` | IANA time zone used for cron schedules. The scheduler embeds zone data for minimal containers. |
-| `server.scheduler.catch_up_window` | `1h` | Runs a missed task at startup when it is no more than this old. Must be a positive duration. |
-| `server.scheduler.tasks.{task}.schedule` | per-task schedule | Five-field cron (Sunday is `0` or `7`), `@hourly`, `@daily`, `@weekly`, `@monthly`, or `@every` seconds, minutes, or hours. |
-| `server.scheduler.tasks.{task}.enabled` | per-task setting | Enables or disables a configurable task. Critical maintenance tasks cannot be disabled. |
-| `server.scheduler.tasks.{task}.retry_on_fail` / `.retry_delay` | false / task-specific | Enables bounded retries for supported tasks; retry delay is a positive duration. |
-| `server.features.custom_domains.*` | see defaults above | Controls owner limits, supported hostname types, verification TTL, SSL requirement, certificate renewal window, and reserved/blocked domains. See [custom domains](custom-domains.md). |
-| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | unset | Init-only first-run values for `server.notifications.email`; later environment changes do not override saved settings. `SMTP_PASSWORD` is stored in `secrets.yml`. |
-| `server.users.enabled` | `true` | Enables subscriber accounts and `/users/*` self-service routes. |
-| `server.users.registration.mode` | `open` | `open` allows self-registration; `private` hides public registration while retaining admin-issued invites. |
-| `server.users.registration.require_email_verification` | `true` | Requires one-time email verification when outbound SMTP is configured and passes its startup handshake. Without working SMTP, email is disabled and registration skips verification. |
-| `server.users.registration.allowed_domains` | `[]` | Optional exact or parent domains allowed during public registration and admin invitations. |
-| `server.users.registration.blocked_domains` | `[]` | Domains rejected during public registration and admin invitations. |
-| `server.users.registration.invite_expiration_days` | `7` | Lifetime of admin-issued user invitations. |
-| `server.users.roles.available` | `[admin, moderator, user]` | Built-in regular-user roles plus any configured custom role slugs. All three built-ins are required. |
-| `server.users.roles.default` | `user` | Role assigned to new regular-user accounts; it must appear in `available`. |
-| `server.users.roles.permissions` | `{}` | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
-| `auth.password_reset_ttl` | `1h` | Lifetime of one-time password reset links. |
-| `auth.partial_session_ttl` | `5m` | Lifetime of the hashed, single-use continuation token while login awaits second-factor verification. |
-| `server.database.driver` | `sqlite` | Database driver. The URL scheme selects the driver when `server.database.url` is configured. |
-| `server.database.url` | empty | Database connection URL. `DATABASE_URL` can seed this value on first run. |
-| `web.base_url` | empty | Public origin used when constructing absolute account verification and password-reset links. |
+| Field | Type | Default | Restart needed? | Notes |
+|---|---|---|---|---|
+| `server.address` | string | `[::]` | Yes | HTTP bind address; the every-start `LISTEN` variable or `--address` flag overrides it. |
+| `server.port` | integer | `80` | Yes | HTTP port; `PORT` or `--port` overrides it. |
+| `server.https_port` | integer | `443` | Yes | Direct HTTPS listener for automatic TLS certificates. Set to `0` when a trusted front-end terminates HTTPS. |
+| `server.trusted_proxies.additional` | array[string] | `[]` | No | Up to 256 additional proxy IPs, CIDRs, or DNS names allowed to supply forwarding headers. Private and loopback peers are trusted by default. DNS names are refreshed every five minutes. |
+| `server.trusted_proxies.client_ip_header` | string | `auto` | No | Selects `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, or `X-Client-IP`; pin to the header your front proxy overwrites or appends. |
+| `server.security.allowlist` | array[string] | `[]` | No | Trusted IP addresses or CIDRs that bypass IP enforcement and rate limits, but never authentication, authorization, or CSRF checks. |
+| `server.healthz.root.enabled` | boolean | `false` | No | Mounts `/healthz` as an exact content-negotiated alias of `/server/healthz`. |
+| `server.geoip.enabled` | boolean | `true` | No | Enables country lookups and country blocking. Missing databases and lookup errors fail open. |
+| `server.geoip.deny_countries` | array[string] | `[]` | No | Uppercase ISO 3166-1 alpha-2 country codes to block. |
+| `server.geoip.allow_countries` | array[string] | `[]` | No | If set, only these countries pass; this takes precedence over the deny list. |
+| `server.geoip.presets` | map | `{}` | No | Operator-authored country code lists; presets never apply until selected and reviewed. |
+| `server.rate_limit.read` | object | `120` requests / `60` seconds | No | Per-client read requests; valid authenticated tokens or sessions get an independent identity. |
+| `server.rate_limit.write` | object | `10` requests / `60` seconds | No | Per-client write requests. |
+| `server.rate_limit.health` | object | `120` requests / `60` seconds | No | Per-client health and status requests. |
+| `server.rate_limit.global_burst` | integer | `240` | No | Per-client ceiling across endpoint classes. |
+| `server.rate_limit.strict` | object | `10` requests / `900` seconds | No | Strict token and restore operations. |
+| `server.rate_limit.auth.*` | varies by setting | login `5/900`, reset `3/3600`, registration `5/3600`, upload `10/3600` | No | Additional limits for sensitive authentication and upload routes. |
+| `server.seo.feed.max_items` | integer | `50` | No | Entries in public Atom/RSS feeds; range 1–200. |
+| `server.seo.feed.title` | string | empty | No | Channel title, defaulting to `usenexus`. |
+| `server.admin_path` | string | `administration` | No | Lowercase path segment of 2–32 letters, digits, or hyphens; reserved or conflicting values fall back to `administration` with a warning. |
+| `server.session.admin.cookie_name` / `.user.cookie_name` | varies by setting | `admin_session` / `user_session` | No | Names of the administrator and regular-user session cookies. |
+| `server.session.admin.max_age` / `.user.max_age` | varies by setting | `30d` / `7d` | No | Absolute session lifetime; accepts Go duration units and day notation. |
+| `server.session.admin.idle_timeout` / `.user.idle_timeout` | varies by setting | `24h` / `24h` | No | Session expires after this period without activity. |
+| `server.session.extend_on_activity` | boolean | `true` | No | Refreshes the inactivity timer after authenticated requests, without extending absolute expiry. |
+| `server.session.secure` | string | `auto` | No | Cookie Secure policy: `auto`, `true`, or `false`. |
+| `server.session.http_only` | boolean | `true` | No | Prevents browser scripts from reading session cookies. |
+| `server.session.same_site` | string | `strict` | No | Cookie policy: `strict`, `lax`, or `none`; `none` requires `server.session.secure: true`. |
+| `server.api_version` | string | `v1` | No | Version segment used by HTTP API routes. |
+| `server.metrics.enabled` | boolean | `true` | No | Enables internal Prometheus, Grafana, and Loki endpoints. |
+| `server.metrics.root.enabled` | boolean | `true` | No | Enables `/metrics[/{service}]` aliases; `/server/metrics` stays available when disabled. |
+| `server.metrics.auth.tokens.*` | varies by setting | generated | No | Per-service bearer credentials stored in `secrets.yml`; never put live tokens in `server.yml`. |
+| `server.metrics.auth.allow_unauthenticated` | boolean | `false` | No | Skips metrics token checks; only use behind a trusted firewall. |
+| `server.metrics.include_system` / `.include_runtime` | varies by setting | `true` | No | Controls host CPU, memory, data-directory disk, process, and Go runtime metric families. |
+| `server.metrics.loki.max_entries` / `.max_age` | varies by setting | `1000` / `1h` | No | Bounds the in-memory sanitized log buffer. The separate optional outbound Loki sink is configured under `server.logs.remote.loki`; status endpoints never return log content or sink details. |
+| `server.metrics.duration_buckets` / `.size_buckets` | array[number] | standard buckets | No | Histogram buckets for HTTP request duration and size metrics. |
+| `server.mode` | string | `production` | No | Effective mode priority is `--mode`, `MODE`, `server.mode`, then `production`. `dev`/`devel` normalize to `development`; `prod` normalizes to `production`. |
+| `server.fqdn` | string | empty | No | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
+| `server.public_origin` | string | empty | No | Trusted absolute HTTPS origin for account activation links. When empty, user activation links use the first valid hostname in `DOMAIN`. |
+| `server.ssl.enabled` | boolean | `false` | Yes | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available; direct HTTPS uses the separate `server.https_port` listener. |
+| `server.ssl.cert` / `server.ssl.key` | varies by setting | empty | Yes | Optional certificate and key paths; relative paths resolve under the config directory's `ssl/` folder. Configure both or neither. |
+| `server.ssl.min_version` | string | `TLS1.2` | Yes | Minimum TLS version for NNTPS (`TLS1.2` or `TLS1.3`). |
+| `server.ssl.letsencrypt.enabled` / `.email` / `.challenge` / `.staging` | varies by setting | `false` / empty / `http-01` / `false` | No | Enables automatic certificate management, its contact address, challenge type, and staging directory. |
+| `server.ssl.letsencrypt.domains` | array[string] | `[]` | No | Up to 100 unique certificate host names. Empty uses the resolved server FQDN followed by valid `DOMAIN` values. A configured list is applied at the next issuance or renewal. |
+| `server.ssl.letsencrypt.dns_provider` | string | empty | No | Lego DNS provider used only with `dns-01`; DNS credentials are stored in `secrets.yml` and edited through the separate credential endpoint. |
+| `server.privacy.data.sold` | boolean | `false` | No | Selects the privacy page's data-use language. |
+| `server.privacy.data.stored_on_server` | boolean | `true` | No | States whether data is stored on this server. |
+| `server.privacy.data.sharing` | array[object] | email relay entry | No | Deployment-configured sharing disclosures shown on `/server/privacy`. |
+| `server.privacy.retention.period` | string | account retention text | No | Retention statement shown on `/server/privacy`. |
+| `server.privacy.retention.export_available` / `.deletion_available` | varies by setting | `true` | No | States whether account export and deletion are available. |
+| `server.privacy.cookies.*` | varies by setting | category settings | No | Cookie category availability and descriptions shown on `/server/privacy`. |
+| `server.privacy.third_party.services` | array[object] | empty | No | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
+| `server.branding.content.about`, `.privacy`, `.terms` | string | empty | No | Optional entries in the merged configuration; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
+| `server.branding.content.header`, `.footer` | string | empty | No | Optional HTML entries in the merged configuration with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
+| `web.ui.theme` / `web.ui.accent` | varies by setting | `dark` / empty | No | Merged configuration settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; usenexus derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
+| `nntp.address` | string | `0.0.0.0` | No | Plain NNTP bind address. |
+| `nntp.port` | integer | `119` | No | Set to `0` to disable plain NNTP. |
+| `nntp.tls_port` | integer | `563` | No | Requires `server.ssl.enabled: true` and a valid certificate. |
+| `nntp.mode` | string | `both` | No | `feeder` keeps the NNTP listener available for authenticated peer feeds and rejects direct reader commands. |
+| `nntp.peer_max_age` | duration | `720h` | No | Peer articles older than this duration are rejected. |
+| `nntp.peer_articles_per_minute` | integer | `60` | No | Per authenticated peer connection; exceeding the limit starts a one-minute temporary hold. |
+| `nntp.peer_bytes_per_minute` | integer | `10485760` | No | Maximum accepted article bytes per authenticated peer connection per minute; exceeding it starts a one-minute temporary hold. |
+| `nntp.max_connections` | integer | `256` | No | Enforced server-wide connection cap. |
+| `nntp.max_connections_per_ip` | integer | `10` | No | Per-source connection limit. |
+| `nntp.auth_required_for_post` | boolean | `true` | No | Unauthenticated POST is refused. AUTHINFO USER/PASS works on encrypted NNTP sessions (STARTTLS or NNTPS) and checks verified, unsuspended regular-user records. Create accounts through the web registration and invitation flows. |
+| `nntp.auth_required_for_read` | boolean | `false` | No | When enabled, NNTP content commands require authentication. Authenticate after STARTTLS or over NNTPS; plaintext NNTP cannot authenticate. |
+| `smtp_in.address` | string | `0.0.0.0` | No | Inbound SMTP bind address. |
+| `smtp_in.port` | integer | `25` | No | Bind failure falls back to port 2525 and then an OS-assigned port. Set to `0` to disable. |
+| `smtp_in.require_starttls` | boolean | `false` | No | Refuses mail transactions until STARTTLS has completed; requires `server.ssl.enabled: true`. |
+| `smtp_in.auth_enabled` | boolean | `false` | No | Enables SMTP AUTH PLAIN for verified regular users, only after TLS. Requires `server.ssl.enabled: true`. |
+| `smtp_in.require_auth` | boolean | `false` | No | Requires successful SMTP AUTH before accepting MAIL FROM; requires `auth_enabled`. |
+| `smtp_in.max_message_size` | integer | `10485760` | No | Maximum complete inbound message size in bytes (10 MiB). |
+| `smtp_in.max_recipients` | integer | `50` | No | Maximum accepted list recipients per SMTP transaction. |
+| `smtp_in.max_connections` | integer | `256` | No | Maximum concurrent inbound SMTP connections. |
+| `server.notifications.email.smtp.host` | string | empty | No | Outbound relay hostname. Empty triggers first-run detection across loopback, Docker gateway, default gateway, FQDN, global IPv4, `mail.{fqdn}`, and `smtp.{fqdn}` candidates. |
+| `server.notifications.webui.position` | string | `top-right` | No | Toast position: `top-right`, `top-left`, `bottom-right`, or `bottom-left`. |
+| `server.notifications.webui.duration` / `.warning_duration` | integer | `3` / `5` seconds | No | Success/info and warning toast dismissal; `0` keeps the toast until dismissed. Error toasts remain manual. |
+| `server.notifications.database_error.enabled` / `.failures` / `.repeat` | varies by setting | `true` / `3` / `24h` | No | Consecutive failed database probes and repeat interval for alerting. |
+| `server.notifications.disk_low.enabled` / `.threshold_percent` / `.repeat` | varies by setting | `true` / `85` / `24h` | No | Used-space alert policy for the volumes holding data, logs, and backups. |
+| `server.notifications.ssl_expiring` / `.ssl_expiring_days` | varies by setting | `true` / `7` | No | Certificate expiry email policy and reminder threshold (`1`, `3`, or `7` days). |
+| `server.notifications.backup_success` / `.backup_failure` / `.security_alerts` / `.update_available` | boolean | `false` / `true` / `true` / `false` | No | Server-wide event email defaults; personal administrator preferences may further restrict delivery. |
+| `server.notifications.retention_days` | integer | `30` | No | Keeps WebUI notification records for 1–3650 days; the daily security cleanup removes expired records. |
+| `server.notifications.email.smtp.port` | integer | `587` | No | Outbound relay port. Detection checks 25, 465, then 587. Port 465 selects implicit TLS in `auto` mode. Invalid numeric/range values fall back to 587 with a warning. |
+| `server.notifications.email.smtp.username` / `.password` | varies by setting | empty | No | Optional relay credentials; the SMTP password is stored in `secrets.yml`, and authentication is sent only after TLS is established. |
+| `server.notifications.email.smtp.tls` | string | `auto` | No | `auto`, `starttls`, `tls`, or `none`; auto uses implicit TLS on 465 and STARTTLS when offered on other ports. Unknown values fall back to `auto` with a warning. |
+| `server.notifications.email.from.name` / `.email` | varies by setting | app name / `no-reply@{fqdn}` | No | Outbound From display name and mailbox. Email enables only after a successful startup handshake. |
+| `server.scheduler.timezone` | string | `America/New_York` | No | IANA time zone used for cron schedules. The scheduler embeds zone data for minimal containers. |
+| `server.scheduler.catch_up_window` | duration | `1h` | No | Runs a missed task at startup when it is no more than this old. Must be a positive duration. |
+| `server.scheduler.tasks.{task}.schedule` | varies by setting | per-task schedule | No | Five-field cron (Sunday is `0` or `7`), `@hourly`, `@daily`, `@weekly`, `@monthly`, or `@every` seconds, minutes, or hours. |
+| `server.scheduler.tasks.{task}.enabled` | varies by setting | per-task setting | No | Enables or disables a configurable task. Critical maintenance tasks cannot be disabled. |
+| `server.scheduler.tasks.{task}.retry_on_fail` / `.retry_delay` | varies by setting | false / task-specific | No | Enables bounded retries for supported tasks; retry delay is a positive duration. |
+| `server.scheduler.tasks.article_expiry` | object | `schedule: "0 1 * * *", enabled: true` | No | Daily removal of articles past every associated group's retention period; `retention_days: 0` keeps articles indefinitely. |
+| `server.features.custom_domains.*` | varies by setting | see defaults above | No | Controls owner limits, supported hostname types, verification TTL, SSL requirement, certificate renewal window, and reserved/blocked domains. See [custom domains](custom-domains.md). |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | string | unset | No | Init-only first-run values for `server.notifications.email`; later environment changes do not override saved settings. `SMTP_PASSWORD` is stored in `secrets.yml`. |
+| `server.users.enabled` | boolean | `true` | No | Enables subscriber accounts and `/users/*` self-service routes. |
+| `server.users.registration.mode` | string | `open` | No | `open` allows self-registration; `private` hides public registration while retaining admin-issued invites. |
+| `server.users.registration.require_email_verification` | boolean | `true` | No | Requires one-time email verification when outbound SMTP is configured and passes its startup handshake. Without working SMTP, email is disabled and registration skips verification. |
+| `server.users.registration.allowed_domains` | array[string] | `[]` | No | Optional exact or parent domains allowed during public registration and admin invitations. |
+| `server.users.registration.blocked_domains` | array[string] | `[]` | No | Domains rejected during public registration and admin invitations. |
+| `server.users.registration.invite_expiration_days` | integer | `7` | No | Lifetime of admin-issued user invitations. |
+| `server.users.roles.available` | array[string] | `[admin, moderator, user]` | No | Built-in regular-user roles plus any configured custom role slugs. All three built-ins are required. |
+| `server.users.roles.default` | string | `user` | No | Role assigned to new regular-user accounts; it must appear in `available`. |
+| `server.users.roles.permissions` | map | `{}` | No | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
+| `auth.password_reset_ttl` | duration | `1h` | No | Lifetime of one-time password reset links. |
+| `auth.partial_session_ttl` | duration | `5m` | No | Lifetime of the hashed, single-use continuation token while login awaits second-factor verification. |
+| `server.database.driver` | string | `sqlite` | Yes | Database driver. The URL scheme selects the driver when `server.database.url` is configured. |
+| `server.database.url` | string | empty | Yes | Database connection URL. `DATABASE_URL` can seed this value on first run. |
+| `web.base_url` | string | empty | No | Public origin used when constructing absolute account verification and password-reset links. |
+
+#### External identity providers
+
+OIDC, LDAP, and SAML provider definitions live under `server.auth`. Each
+authentication family is disabled until its family-level `enabled` switch is
+set to `true`; provider entries are matched and merged by their `name`. A
+provider is usable only when both switches are enabled. The private OIDC
+client secret and LDAP bind password belong in `secrets.yml`. An automatically
+generated SAML SP private key is also stored there, encrypted at rest. Changes
+to these settings are reloaded without a server restart.
+
+| Setting | Type | Default | Restart needed? | Meaning |
+|---|---|---|---|---|
+| `server.auth.oidc.enabled` | boolean | `false` | No | Enables the OIDC provider family. |
+| `server.auth.oidc.providers` | array[object] | `[]` | No | Named OIDC providers; entries merge by `name`. |
+| `server.auth.oidc.providers[].name` | string | required | No | Stable provider key used by login routes and secret merging. |
+| `server.auth.oidc.providers[].display_name` | string | provider name | No | Label shown on the sign-in button. |
+| `server.auth.oidc.providers[].enabled` | boolean | `true` | No | Enables this provider when the family is enabled. |
+| `server.auth.oidc.providers[].issuer` | HTTPS URL | required | No | OpenID Connect issuer used for discovery and token validation. |
+| `server.auth.oidc.providers[].client_id` | string | required | No | Client identifier registered with the identity provider. |
+| `server.auth.oidc.providers[].client_secret` | secret string | required | No | Client credential stored in `secrets.yml`. |
+| `server.auth.oidc.providers[].scopes` | array[string] | `[openid, profile, email, groups]` | No | Claims requested during authorization. |
+| `server.auth.oidc.providers[].auto_register` | boolean | `false` | No | Allows account creation when regular users are enabled. |
+| `server.auth.oidc.providers[].claims_mapping` | map[string]string | username, email, name, groups | No | Maps local identity fields to OIDC claim names. |
+| `server.auth.oidc.providers[].username_resolution.mode` | enum | `prompt_on_first_login` | No | Resolves a username conflict by prompting or rejecting. |
+| `server.auth.oidc.providers[].username_resolution.allow_custom_on_first_login` | boolean | `true` | No | Allows a new external user to choose an available name. |
+| `server.auth.oidc.providers[].admin_groups` | array[string] | common admin group names | No | Groups allowed to sign in as server administrators. |
+| `server.auth.oidc.providers[].role_mapping` | map[string]array[string] | common admin, moderator, and user groups | No | Maps external groups to regular-user roles. |
+| `server.auth.oidc.providers[].pkce` | boolean | `true` | No | Requires PKCE with S256 for the authorization-code flow. |
+| `server.auth.oidc.providers[].use_state` | boolean | `true` | No | Requires and validates the per-request CSRF state value. |
+| `server.auth.oidc.providers[].use_nonce` | boolean | `true` | No | Requires and validates the ID-token nonce. |
+| `server.auth.oidc.providers[].discovery_cache_ttl` | duration | `1h` | No | Lifetime of the cached discovery document. |
+| `server.auth.oidc.providers[].clock_skew` | duration | `2m` | No | Allowed clock difference when validating ID-token times. |
+| `server.auth.oidc.providers[].token_refresh_interval` | duration | `15m` | No | Refresh cadence; `0` disables token refresh. |
+| `server.auth.oidc.providers[].rp_initiated_logout` | boolean | `true` | No | Ends the identity-provider session when discovery advertises an end-session endpoint. |
+| `server.auth.oidc.providers[].backchannel_logout` | boolean | `false` | No | Enables the OIDC back-channel logout receiver. |
+| `server.auth.oidc.providers[].revoke_sessions_on_delete` | boolean | `true` | No | Revokes provider sessions when the provider is removed. |
+| `server.auth.ldap.enabled` | boolean | `false` | No | Enables the LDAP provider family. |
+| `server.auth.ldap.providers` | array[object] | `[]` | No | Named LDAP providers; entries merge by `name`. |
+| `server.auth.ldap.providers[].name` | string | required | No | Stable provider key used by login routes and secret merging. |
+| `server.auth.ldap.providers[].display_name` | string | provider name | No | Label shown on the sign-in button. |
+| `server.auth.ldap.providers[].enabled` | boolean | `true` | No | Enables this provider when the family is enabled. |
+| `server.auth.ldap.providers[].server` | LDAP URL | required | No | Directory URL; its `ldap` or `ldaps` scheme must match `tls_mode`. |
+| `server.auth.ldap.providers[].bind_dn` | distinguished name | required | No | Service account used for directory searches. |
+| `server.auth.ldap.providers[].bind_password` | secret string | required | No | Service-account password stored in `secrets.yml`. |
+| `server.auth.ldap.providers[].base_dn` | distinguished name | required | No | Search base for user and group entries. |
+| `server.auth.ldap.providers[].user_filter` | LDAP filter | `(uid={username})` | No | Search filter; it must include `{username}`. |
+| `server.auth.ldap.providers[].auto_register` | boolean | `false` | No | Allows account creation when regular users are enabled. |
+| `server.auth.ldap.providers[].attributes` | map[string]string | username, email, name, groups, unique_id | No | Maps LDAP attributes to local identity fields. |
+| `server.auth.ldap.providers[].username_resolution.mode` | enum | `prompt_on_first_login` | No | Resolves a username conflict by prompting or rejecting. |
+| `server.auth.ldap.providers[].username_resolution.allow_custom_on_first_login` | boolean | `true` | No | Allows a new external user to choose an available name. |
+| `server.auth.ldap.providers[].admin_groups` | array[string] | common administrator group DNs | No | Groups allowed to sign in as server administrators. |
+| `server.auth.ldap.providers[].role_mapping` | map[string]array[string] | common admin, moderator, and user group DNs | No | Maps external groups to regular-user roles. |
+| `server.auth.ldap.providers[].tls_mode` | enum | `starttls` | No | Transport mode: `ldaps`, `starttls`, or loopback-only `none`. |
+| `server.auth.ldap.providers[].tls_verify` | boolean | `true` | No | Verifies the directory server certificate; remote verification cannot be disabled. |
+| `server.auth.ldap.providers[].connect_timeout` | duration | `5s` | No | Connection timeout. |
+| `server.auth.ldap.providers[].request_timeout` | duration | `10s` | No | Bind and search request timeout. |
+| `server.auth.ldap.providers[].pool.max_conns` | integer | `10` | No | Maximum service-account connections in the pool. |
+| `server.auth.ldap.providers[].pool.max_idle` | integer | `5` | No | Maximum idle service-account connections. |
+| `server.auth.ldap.providers[].pool.reconnect` | boolean | `true` | No | Retries against the next configured server after connection failure. |
+| `server.auth.ldap.providers[].failover_servers` | array[string] | `[]` | No | Additional directory URLs tried in order. |
+| `server.auth.ldap.providers[].follow_referrals` | boolean | `false` | No | Follows LDAP referrals returned by the directory. |
+| `server.auth.ldap.providers[].page_size` | integer | `500` | No | Maximum results per RFC 2696 paged-search request. |
+| `server.auth.ldap.providers[].nested_groups` | boolean | `false` | No | Resolves nested directory-group membership. |
+| `server.auth.ldap.providers[].bind_failure_backoff` | duration | `30s` | No | Backoff after repeated service-account bind failures. |
+| `server.auth.saml.enabled` | boolean | `false` | No | Enables the SAML provider family. |
+| `server.auth.saml.providers` | array[object] | `[]` | No | Named SAML providers; entries merge by `name`. |
+| `server.auth.saml.providers[].name` | string | required | No | Stable provider key used by routes and secret merging. |
+| `server.auth.saml.providers[].display_name` | string | provider name | No | Label shown on the sign-in button. |
+| `server.auth.saml.providers[].enabled` | boolean | `true` | No | Enables this provider when the family is enabled. |
+| `server.auth.saml.providers[].idp_metadata_url` | HTTPS URL | required unless XML is supplied | No | IdP metadata document fetched over HTTPS. |
+| `server.auth.saml.providers[].idp_metadata_xml` | XML string | empty | No | Inline IdP metadata; use instead of a metadata URL. |
+| `server.auth.saml.providers[].sp_entity_id` | URL | FQDN-derived | No | Service-provider entity ID advertised to the IdP. |
+| `server.auth.saml.providers[].acs_url` | URL | FQDN-derived | No | Assertion Consumer Service endpoint receiving IdP responses. |
+| `server.auth.saml.providers[].sign_requests` | boolean | `true` | No | Signs AuthnRequest and LogoutRequest messages with the SP key. |
+| `server.auth.saml.providers[].clock_skew` | duration | `2m` | No | Allowed clock difference when validating assertion times. |
+| `server.auth.saml.providers[].auto_register` | boolean | `false` | No | Allows account creation when regular users are enabled. |
+| `server.auth.saml.providers[].attribute_mapping` | map[string]string | username, email, name, groups | No | Maps assertion attributes to local identity fields. |
+| `server.auth.saml.providers[].username_resolution.mode` | enum | `prompt_on_first_login` | No | Resolves a username conflict by prompting or rejecting. |
+| `server.auth.saml.providers[].username_resolution.allow_custom_on_first_login` | boolean | `true` | No | Allows a new external user to choose an available name. |
+| `server.auth.saml.providers[].admin_groups` | array[string] | common admin group names | No | Groups allowed to sign in as server administrators. |
+| `server.auth.saml.providers[].role_mapping` | map[string]array[string] | common admin, moderator, and user groups | No | Maps external groups to regular-user roles. |
+| `server.auth.saml.providers[].nameid_format` | URI | persistent NameID | No | NameID format requested from the IdP. |
+| `server.auth.saml.providers[].auto_generate_cert` | boolean | `true` | No | Generates and rotates the SP keypair; the private key is stored encrypted in `secrets.yml`. |
+| `server.auth.saml.providers[].sp_cert_path` | path | empty | No | Operator-managed SP certificate path when automatic generation is disabled. |
+| `server.auth.saml.providers[].sp_key_path` | path | empty | No | Operator-managed SP private-key path when automatic generation is disabled. |
+| `server.auth.saml.providers[].sp_private_key_pem` | secret string | generated when enabled | No | Encrypted private key for an automatically generated SP keypair, stored in `secrets.yml`. |
+| `server.auth.saml.providers[].sp_certificate_pem` | PEM string | generated when enabled | No | Public certificate paired with the generated SP key. |
+| `server.auth.saml.providers[].cert_expiry_days` | integer | `3650` | No | Validity period for generated SP certificates. |
+| `server.auth.saml.providers[].slo_enabled` | boolean | `true` | No | Enables SP-initiated and IdP-initiated single logout. |
+| `server.auth.saml.providers[].idp_slo_url` | URL | empty | No | IdP single-logout endpoint. |
+| `server.auth.saml.providers[].allow_idp_initiated` | boolean | `false` | No | Allows unsolicited IdP-initiated login responses. |
 
 For NNTPS, `server.ssl.enabled` must be `true` and `nntp.tls_port` must be
 greater than zero. STARTTLS on the plain NNTP listener also requires
@@ -579,12 +672,12 @@ configuration and apply to the complete expanded result when a full archive
 and incremental archive are combined.
 The server checks them before applying any restored file:
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `server.restore.max_archive_size` | `20GB` | Maximum size of one archive file. |
-| `server.restore.max_expanded_size` | `50GB` | Maximum combined expanded size. |
-| `server.restore.max_files` | `1000000` | Maximum number of archive entries. |
-| `server.restore.max_path_length` | `4096` | Maximum archive path length in bytes. |
+| Key | Type | Default | Restart needed? | Meaning |
+| --- | --- | --- | --- | --- |
+| `server.restore.max_archive_size` | string | `20GB` | No | Maximum size of one archive file. |
+| `server.restore.max_expanded_size` | string | `50GB` | No | Maximum combined expanded size. |
+| `server.restore.max_files` | integer | `1000000` | No | Maximum number of archive entries. |
+| `server.restore.max_path_length` | integer | `4096` | No | Maximum archive path length in bytes. |
 
 Byte sizes accept a bare byte count or a `KB`, `MB`, `GB`, or `TB` suffix.
 Zero, negative, or malformed values fall back to their defaults with a warning.
@@ -596,13 +689,13 @@ Legacy NNTP and Mailman imports read operator-provided files from
 merged configuration; file count, each regular file's size, and total
 source bytes are checked before parsing:
 
-| Key | Default | Meaning |
-| --- | --- | --- |
-| `server.import.max_archive_size` | `1GB` | Reserved for archive-based import formats. |
-| `server.import.max_expanded_size` | `4GB` | Maximum combined size of source files. |
-| `server.import.max_files` | `10000` | Maximum number of regular source files. |
-| `server.import.max_file_size` | `512MB` | Maximum size of one source file. |
-| `server.import.max_ratio` | `100` | Reserved for archive-based import formats. |
+| Key | Type | Default | Restart needed? | Meaning |
+| --- | --- | --- | --- | --- |
+| `server.import.max_archive_size` | string | `1GB` | No | Reserved for archive-based import formats. |
+| `server.import.max_expanded_size` | string | `4GB` | No | Maximum combined size of source files. |
+| `server.import.max_files` | integer | `10000` | No | Maximum number of regular source files. |
+| `server.import.max_file_size` | string | `512MB` | No | Maximum size of one source file. |
+| `server.import.max_ratio` | integer | `100` | No | Reserved for archive-based import formats. |
 
 The current legacy import formats do not accept uploaded archives, so the
 archive size and compression ratio settings do not apply to these imports.

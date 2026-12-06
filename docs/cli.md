@@ -27,8 +27,9 @@ interactive terminal and no command, the client exits with a usage error. The
 TUI exposes the supported command actions in the CLI command family order,
 including subscriber email invitations and CSV import. Press `q` to quit, `?`
 for help, `/` to filter, `r` to retry, and Tab or Shift+Tab to move through the
-menu. The TUI still lacks in-session token-revocation re-login and the
-not-yet-implemented server API actions listed below.
+menu. After an invalid or revoked token response, the TUI blocks on a recovery
+modal with re-login and quit choices. The not-yet-implemented server API actions
+listed below remain unavailable.
 
 The first interactive run asks for a server URL and saves it in the protected
 CLI configuration.
@@ -97,8 +98,12 @@ CLI configuration.
 Token commands require a user token with the corresponding scope. `login`
 reads the password without echoing it and stores the returned session bearer
 token with mode `0600`; `logout` removes the cached token from the active
-configuration and default token file. Revoked or expired cached credentials
-are deleted on the next failed request, and the CLI exits with status `77`.
+configuration and default token file. A non-interactive command clears cached
+credentials after an invalid-token response and exits with status `77`. In the
+TUI, choose Re-login to open the secure `usenexus-cli login` prompt, or Quit to
+exit. The TUI clears cached credentials, resumes the prior screen after a
+successful login, and saves a failed state-changing request in the protected
+`draft/` directory beside the CLI configuration so it can be recovered.
 
 Peer commands require a server administrator bearer token. Peer settings accept
 `hostname`, `port`, `tls`, `direction`, `auth_user`, `wildmat`, and `enabled`.
@@ -153,8 +158,8 @@ reports `unknown` without contacting the release service.
 
 The CLI falls back to configured cluster URLs on connection failures and
 server errors after retries, but it does not refresh `server.cluster` from
-health responses or promote a recovered node. The TUI also lacks the in-session
-re-login flow required after a revoked token. These remain PART 33 gaps.
+health responses or promote a recovered node. Refreshing cluster health and
+promoting a recovered node remain PART 33 gaps.
 
 ## Configuration and output
 
