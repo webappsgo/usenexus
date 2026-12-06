@@ -51,12 +51,12 @@ or handle they choose. No contributor is credited without their consent.
 These meanings should remain consistent across future translations. There
 are no approved translated terms yet.
 
-| English term | Meaning in GoSpool |
+| English term | Meaning in usenexus |
 |---|---|
 | Article | A Usenet message stored and displayed in a newsgroup archive. |
 | Newsgroup | A named Usenet discussion group. |
 | Mailing list | A group's subscriber membership, moderation, and email-delivery workflow. |
-| Peer | Another Usenet server exchanging articles with GoSpool. |
+| Peer | Another Usenet server exchanging articles with usenexus. |
 | Feed | An NNTP transfer of articles between servers. |
 | Subscriber | A user who receives mailing-list delivery for a group. |
 | Message-ID | The RFC message identifier for an article. |

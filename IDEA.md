@@ -1,6 +1,6 @@
 ## Project description
 
-gospool is a single self-contained binary that bridges the Usenet world and modern mailing-list
+usenexus is a single self-contained binary that bridges the Usenet world and modern mailing-list
 workflows. It speaks both NNTP (RFC 3977) and NNTPS (RFC 4642), making it a fully standards-compliant
 news server, while simultaneously treating every newsgroup it hosts as a mailing list.
 
@@ -14,7 +14,7 @@ Subscribers manage their membership and delivery preferences (real-time vs. dige
 with a Mailman list — via a web interface or email commands. Moderation, cross-posting, and threading
 via `References` / `In-Reply-To` work uniformly regardless of how a message entered the system.
 
-gospool also supports standard Usenet peering, so hosted groups can propagate to and from the wider
+usenexus also supports standard Usenet peering, so hosted groups can propagate to and from the wider
 network via server-to-server feeds — groups are not siloed unless the operator chooses isolation.
 
 Target users are self-hosters, community operators, and organizations that want a bridge between the
@@ -23,13 +23,13 @@ drift out of sync.
 
 ## Project variables
 
-project_name:     gospool
+project_name:     usenexus
 project_org:      webappsgo
 # FROZEN — set once at first-time setup, never edit
-internal_name:    gospool
+internal_name:    usenexus
 internal_org:     webappsgo
-app_name:         GoSpool
-official_site:    gospool.dev
+app_name:         usenexus
+official_site:
 maintainer_name:  webappsgo
 maintainer_email: git-admin@casjaysdev.pro
 
@@ -37,7 +37,7 @@ maintainer_email: git-admin@casjaysdev.pro
 
 ### Homepage
 
-- Title: GoSpool
+- Title: usenexus
 - Tagline: Bridge Usenet and mailing-list workflows.
 - Section `groups` (Public groups): description “Browse public groups at /groups.” Link each publicly visible group to `/groups/{name}`, using its name as the label and its description as supporting text. The list is populated from the current public group catalog; private groups are never shown.
 
@@ -63,7 +63,7 @@ maintainer_email: git-admin@casjaysdev.pro
 - NNTP operating mode: configurable at server level — `reader` (serve NNTP clients only, no peer feeds), `feeder` (peer feed exchange only, no direct client reading), `both` (default, all connections)
 - Usenet peering: active feed (IHAVE/TAKETHIS push, RFC 4644 streaming) + passive pull (NEWNEWS-based); per-peer group filter uses INN-compatible wildmat pattern syntax (e.g. `comp.*,!comp.binaries.*`) for fine-grained feed control
 - Control message handling: `newgroup`, `rmgroup`, and `checkgroups` control messages arriving via peer feeds are logged and held for admin review; never auto-applied regardless of source; PGP-signed control messages still require explicit admin approval before taking effect; admins can approve, reject, or ignore each held control message from the admin UI
-- Batched feed injection: `gospool inject` subcommand (part of the server binary) accepts RFC 4155 `rnews` batch files for UUCP/batched-feed operators; same Message-ID dedup and age-cutoff rules apply as live feeds
+- Batched feed injection: `usenexus inject` subcommand (part of the server binary) accepts RFC 4155 `rnews` batch files for UUCP/batched-feed operators; same Message-ID dedup and age-cutoff rules apply as live feeds
 - Group lifecycle: create/delete/rename via `/server/{admin_path}/groups`, CLI, and API; high/low water marks tracked for NNTP `LIST ACTIVE` compliance
 - Per-group configuration: public/private, moderated/unmoderated, announcement-only, peering on/off, reply-to mode, message header/footer, retention days, posting policy, default delivery mode for new subscribers
 - Article expiry: per-group retention rules; scheduled expiry job purges expired articles from DB and FS
@@ -85,7 +85,7 @@ maintainer_email: git-admin@casjaysdev.pro
 - Mass subscribe/unsubscribe: admin bulk operation via CSV upload or paste in admin UI
 - Invitation flow: admin invites an address; invitee receives confirmation link; no action until accepted
 - Built-in SMTP engine: inbound listener (configurable port, high-port default) + outbound delivery with optional smarthost relay; DKIM signing per domain; VERP bounce tracking; bounce classification — hard bounce (5xx permanent) triggers immediate unsubscribe; soft bounce (4xx temporary) increments a per-address counter, unsubscribe after N consecutive soft bounces (configurable); DSN messages (RFC 3461/3464) parsed for bounce classification
-- Outbound smarthost relay: optional; when configured, all outbound list email routes through it; configured via YAML or standard `SMTP_*` env vars (see PART 5); when not configured, gospool delivers directly via MX lookup; account/admin notification emails (password reset, welcome, etc.) follow PART 18 SMTP rules — disabled and hidden if no working outbound path
+- Outbound smarthost relay: optional; when configured, all outbound list email routes through it; configured via YAML or standard `SMTP_*` env vars (see PART 5); when not configured, usenexus delivers directly via MX lookup; account/admin notification emails (password reset, welcome, etc.) follow PART 18 SMTP rules — disabled and hidden if no working outbound path
 - DKIM key management: keys stored in DB encrypted at rest (envelope encryption, same pattern as peer credentials); managed via admin UI (upload existing PEM, generate new pair, activate/deactivate per domain); config accepts optional filesystem path as one-time import on first startup
 - Digest delivery: MIME `multipart/digest` (RFC 2046); per-group configurable window (daily default, weekly option, threshold-based trigger)
 - Inbound email addressed via `list+groupname@domain` subaddressing (single MX record)
@@ -97,7 +97,7 @@ maintainer_email: git-admin@casjaysdev.pro
 - Archive address obfuscation: in web archive HTML, email addresses in headers are obfuscated by replacing `@` with ` at ` (or a configurable pattern); per-group toggle; default on for all groups to reduce address harvesting by crawlers
 - Per-group info page: public landing page for each group showing description, posting address, subscribe/unsubscribe form, link to archive, moderator contact, and recent activity count; serves as the canonical URL for the group
 - Prometheus metrics endpoint: peers connected, articles/sec in/out, delivery queue depth, bounce rate
-- Companion CLI binary (`gospool-cli`): group management, subscriber management, moderation queue, peer config, article inspection
+- Companion CLI binary (`usenexus-cli`): group management, subscriber management, moderation queue, peer config, article inspection
 - Built-in scheduler for: digest delivery, article expiry, email retry queue, peer feed retry, TLS cert renewal, GeoIP update, backup
 - Full NNTP `LIST` command variants: `LIST ACTIVE [wildmat]`, `LIST ACTIVE.TIMES [wildmat]`, `LIST NEWSGROUPS [wildmat]`, `LIST OVERVIEW.FMT`, `LIST DISTRIBUTIONS`, `LIST DISTRIB.PATS`, `LIST MODERATORS`, `LIST SUBSCRIPTIONS` — all INN-standard variants with wildmat pattern support
 - NNTP `DATE` command (RFC 3977 §7.1): returns current server time in UTC for client clock sync
@@ -137,11 +137,11 @@ maintainer_email: git-admin@casjaysdev.pro
 - Full Usenet hierarchy propagation at INN/Diablo scale (peering yes; backbone carrier no)
 - IMAP or POP3 access
 - OAuth / SSO identity providers (local accounts only in v1)
-- `gospool-cli` as a newsreader/NNTP client (group/admin management only)
+- `usenexus-cli` as a newsreader/NNTP client (group/admin management only)
 
 ### RFC compliance
 
-gospool implements the following RFC-defined protocols. Full compliance is mandatory — see PART 1.
+usenexus implements the following RFC-defined protocols. Full compliance is mandatory — see PART 1.
 
 **NNTP**
 - RFC 3977 — Network News Transfer Protocol (core command set)
@@ -190,7 +190,7 @@ gospool implements the following RFC-defined protocols. Full compliance is manda
 
 YAML config file (see PART 5). Configurable areas:
 
-- **Server**: listen address, ports, TLS cert paths, admin path, privilege-drop user (default `gospool`) — see PART 24
+- **Server**: listen address, ports, TLS cert paths, admin path, privilege-drop user (default `usenexus`) — see PART 24
 - **NNTP**: plain/TLS ports, auth requirements, max connections, operating mode (reader / feeder / both)
 - **SMTP**: inbound port, outbound smarthost relay, DKIM key import path, VERP bounce tracking
 - **Peering**: per-peer hostname, direction, auth, group filter, inbound rate limits
@@ -204,16 +204,16 @@ YAML config file (see PART 5). Configurable areas:
 - **Spam engine**: RBL server list, per-group score thresholds, enable flags
 - **AV engine**: signature database path, update URL, enable flag
 - **Env var overrides**: all runtime config values can be overridden via environment variables without editing YAML — see PART 5 for the full runtime and init-only variable table; `SMTP_*` vars (HOST, PORT, USERNAME, PASSWORD, FROM_NAME, FROM_EMAIL, TLS) override the outbound relay settings
-- **Database**: SQLite (single-node default) or PostgreSQL (cluster) — see PART 10 for engine selection, idempotent schema-on-startup approach, and driver aliases; gospool-specific additions: article body store path alongside the DB path; article metadata tables follow the same `CREATE/ALTER TABLE IF NOT EXISTS` pattern
-- **Backup / restore**: `gospool --maintenance backup [filename]` — see PART 22 for format (`.tar.gz[.enc]`), manifest, encryption, and restore procedure; gospool-specific additions to backup contents: article store directory and DKIM key blobs
+- **Database**: SQLite (single-node default) or PostgreSQL (cluster) — see PART 10 for engine selection, idempotent schema-on-startup approach, and driver aliases; usenexus-specific additions: article body store path alongside the DB path; article metadata tables follow the same `CREATE/ALTER TABLE IF NOT EXISTS` pattern
+- **Backup / restore**: `usenexus --maintenance backup [filename]` — see PART 22 for format (`.tar.gz[.enc]`), manifest, encryption, and restore procedure; usenexus-specific additions to backup contents: article store directory and DKIM key blobs
 - **Config hot-reload**: SIGHUP is ignored (per PART 8); config file is watched automatically and hot-reloaded on change; settings that cannot reload without a restart set a `pending_restart` flag visible in the admin dashboard (see PART 13)
 - **Security headers, CSP, HSTS, rate limiting**: see PART 11 (mandatory all projects)
-- **Health endpoints**: `GET /server/healthz` (HTML/JSON) + `GET /api/{api_version}/server/healthz` (JSON) — see PART 13; gospool-specific health stats: articles total, delivery queue depth, peer count, bounce rate 24h
+- **Health endpoints**: `GET /server/healthz` (HTML/JSON) + `GET /api/{api_version}/server/healthz` (JSON) — see PART 13; usenexus-specific health stats: articles total, delivery queue depth, peer count, bounce rate 24h
 - **API versioning and OpenAPI spec**: all API routes under `/api/{api_version}/`; OpenAPI spec served at `/api/{api_version}/server/swagger` — see PART 14
 - **Internationalisation**: all human-readable strings (web, admin panel, CLI, emails) are translatable — see PART 31; server-default language: English; supports EN, ES, ZH, FR, AR, DE, JA
-- **Service files**: systemd unit, OpenRC init script — see PART 25; generated / installed by `gospool --service install`
+- **Service files**: systemd unit, OpenRC init script — see PART 25; generated / installed by `usenexus --service install`
 - **robots.txt and sitemap**: served at `/robots.txt`; private group paths and archive routes for private groups disallowed for unauthenticated crawlers — see PART 16
-- **Prometheus metrics**: mandatory `/metrics` endpoint in Prometheus exposition format — see PART 21; gospool-specific gauges: articles total, delivery queue depth, peer connection count, bounce rate 24h, spam hold rate
+- **Prometheus metrics**: mandatory `/metrics` endpoint in Prometheus exposition format — see PART 21; usenexus-specific gauges: articles total, delivery queue depth, peer connection count, bounce rate 24h, spam hold rate
 
 ### API routes
 
@@ -482,7 +482,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 - `username` — login identity for web interface
 - `groups[]` — per-group: delivery mode (`realtime` | `digest` | `nomail` | `announcement`), posting allowed, held (awaiting approval)
 - `password_hash` — hashed; used for web interface login (see PART 11)
-- `api_token_hash` — for `gospool-cli` and API auth; hashed at rest (see PART 11)
+- `api_token_hash` — for `usenexus-cli` and API auth; hashed at rest (see PART 11)
 - `created_at`, `last_active_at`
 - `suspended` — bool; suspended users cannot post or log in
 
@@ -565,7 +565,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 
 ### NNTP operating modes
 
-gospool can operate as a reader, a feeder, or both (configurable):
+usenexus can operate as a reader, a feeder, or both (configurable):
 
 | Mode | Accepts | Use case |
 |------|---------|----------|
@@ -583,11 +583,11 @@ An **organization** is an administrative boundary that owns a set of newsgroups 
 - A community or club grouping related groups
 
 **What an org provides:**
-- Named namespace: all groups under an org are logically grouped in the admin UI and `gospool-cli`
+- Named namespace: all groups under an org are logically grouped in the admin UI and `usenexus-cli`
 - Delegated administration: org owners/admins can manage their groups without touching server-global config
 - Shared moderator team: moderators assigned to an org automatically have access to all org-owned groups (in addition to per-group moderator assignments)
 - Custom domain (PART 36): org can optionally serve its web interface and email under a dedicated domain
-- API token scoping: a `gospool-cli` token can be scoped to a specific org for automation
+- API token scoping: a `usenexus-cli` token can be scoped to a specific org for automation
 
 **Org creation flow:**
 1. Server admin creates an org (name, display name, optional description)
@@ -602,8 +602,8 @@ An **organization** is an administrative boundary that owns a set of newsgroups 
 
 ### Multi-user & registration (PART 34)
 
-**Multi-user is enabled for gospool.** Subscribers are full user accounts with:
-- Login via web interface and `gospool-cli`
+**Multi-user is enabled for usenexus.** Subscribers are full user accounts with:
+- Login via web interface and `usenexus-cli`
 - Delivery preference management per group
 - API token for CLI/API auth (scoped to the user's own groups or org membership)
 - Optional display name and timezone for web interface
@@ -617,13 +617,13 @@ An **organization** is an administrative boundary that owns a set of newsgroups 
 
 Self-hosted deployments default to `open`.
 
-### Migration tool (`gospool import`)
+### Migration tool (`usenexus import`)
 
-A `gospool import` subcommand (part of the `gospool` server binary) handles one-time data import from INN and Mailman. All commands are idempotent — re-running skips already-imported `Message-ID`s and member addresses.
+A `usenexus import` subcommand (part of the `usenexus` server binary) handles one-time data import from INN and Mailman. All commands are idempotent — re-running skips already-imported `Message-ID`s and member addresses.
 
 **All import commands share:** dry-run mode (report what would change, touch nothing), progress output, skip-errors mode (log bad records and continue), and resume safety (Message-ID and member address deduplication means re-runs are safe).
 
-#### `gospool import inn`
+#### `usenexus import inn`
 
 Imports an INN spool:
 1. Read INN `active` file → create newsgroups with high/low water marks
@@ -634,7 +634,7 @@ Imports an INN spool:
 
 Accepts: spool directory, active file, newsgroups file, optional peer config file, optional wildmat group filter.
 
-#### `gospool import mailman2`
+#### `usenexus import mailman2`
 
 Imports a Mailman 2.x installation:
 1. Parse each list's `config.pck` → create newsgroup preserving all settings (moderated, reply-to, footer, size limit, MIME policy, welcome/goodbye templates, announcement-only flag)
@@ -643,7 +643,7 @@ Imports a Mailman 2.x installation:
 
 Accepts: Mailman lists directory, optional single-list filter, option to skip archive import.
 
-#### `gospool import mailman3`
+#### `usenexus import mailman3`
 
 Imports a Mailman 3.x installation:
 1. Connect to Mailman 3 database (SQLite or PostgreSQL) → read list config and member records
@@ -652,13 +652,13 @@ Imports a Mailman 3.x installation:
 
 Accepts: database DSN, optional mbox file, optional single-list filter.
 
-#### `gospool import mbox`
+#### `usenexus import mbox`
 
 Generic RFC 4155 mbox import into a named group. Accepts: mbox file path, target group name, option to create the group if it does not exist.
 
-### gospool-cli capabilities
+### usenexus-cli capabilities
 
-`gospool-cli` is the companion binary (PART 33). Follows all PART 8 and PART 33 rules: binary naming, NO_COLOR, token auth, user/org context (`--user`), flag-to-config save, and token revocation handling. TUI mode auto-detected when run with no subcommand in an interactive terminal.
+`usenexus-cli` is the companion binary (PART 33). Follows all PART 8 and PART 33 rules: binary naming, NO_COLOR, token auth, user/org context (`--user`), flag-to-config save, and token revocation handling. TUI mode auto-detected when run with no subcommand in an interactive terminal.
 
 **Group management:** list groups, show group detail, create/delete groups, update group config; all filterable by org
 
@@ -684,9 +684,9 @@ Generic RFC 4155 mbox import into a named group. Accepts: mbox file path, target
 
 ### Email templates
 
-gospool uses the PART 18 standard template system. Required standard templates (see PART 18): `welcome`, `password_reset`, `email_verify`, `login_alert`, `security_alert`, `mfa_reminder`, `2fa_enabled`, `2fa_disabled`, `password_changed`, `backup_complete`, `backup_failed`, `ssl_expiring`, `ssl_renewed`, `scheduler_error`, `breach_notification`, `test`.
+usenexus uses the PART 18 standard template system. Required standard templates (see PART 18): `welcome`, `password_reset`, `password_reset_admin`, `email_verify`, `login_alert`, `security_alert`, `mfa_reminder`, `2fa_enabled`, `2fa_disabled`, `password_changed`, `backup_complete`, `backup_failed`, `ssl_expiring`, `ssl_renewed`, `scheduler_error`, `breach_notification`, `test`.
 
-gospool-specific additional templates (beyond the PART 18 standard set):
+usenexus-specific additional templates (beyond the PART 18 standard set):
 
 | Template | Trigger |
 |----------|---------|

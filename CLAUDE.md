@@ -1,4 +1,4 @@
-# Project SPEC: gospool
+# Project SPEC: usenexus
 
 Read `AI.md` for the complete implementation specification, `IDEA.md` for product behavior, and `SPEC.md` for project overrides. `AI.md` is read-only and authoritative; SPEC.md overrides it where stated.
 

@@ -1,6 +1,6 @@
 # GeoIP country controls
 
-GoSpool uses the ASN, country, and city MaxMind DB files published by
+usenexus uses the ASN, country, and city MaxMind DB files published by
 [sapics/ip-location-db](https://github.com/sapics/ip-location-db). The files are
 downloaded on first start and refreshed by the built-in `geoip_update`
 scheduled task. Each asset is checked against its upstream SHA-256 file before

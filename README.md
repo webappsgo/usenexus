@@ -1,11 +1,11 @@
-# GoSpool
+# usenexus
 
 [![CI](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml/badge.svg)](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/webappsgo/usenexus)](https://github.com/webappsgo/usenexus/releases)
 [![License](https://img.shields.io/github/license/webappsgo/usenexus)](LICENSE.md)
-[![Documentation](https://readthedocs.org/projects/webappsgo-gospool/badge/?version=latest)](https://webappsgo-gospool.readthedocs.io/)
+[![Documentation](https://readthedocs.org/projects/webappsgo-usenexus/badge/?version=latest)](https://webappsgo-usenexus.readthedocs.io/)
 
-GoSpool is a self-hosted Usenet and mailing-list bridge. NNTP/NNTPS access,
+usenexus is a self-hosted Usenet and mailing-list bridge. NNTP/NNTPS access,
 inbound email-to-group delivery, a shared web archive, subscriber accounts,
 scoped user API tokens, double-opt-in subscriptions, and durable real-time
 subscriber email delivery are available. Configured NNTP peers support
@@ -24,10 +24,6 @@ post. Email-based one-click moderation and other mailing-list workflows remain
 incomplete.
 Prometheus reports
 connected peers, peer articles in/out, and queued peer deliveries.
-
-## Official site
-
-[https://gospool.dev](https://gospool.dev)
 
 ## Current features
 
@@ -110,9 +106,9 @@ Build the server in the project Go container, then run it with operator-owned
 configuration and data directories:
 
 ```sh
-export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/usenexus"
 make build
-"$PROJECT_TMP_DIR/go/bin/gospool" --config /path/to/config --data /path/to/data
+"$PROJECT_TMP_DIR/go/bin/usenexus" --config /path/to/config --data /path/to/data
 ```
 
 The default HTTP, NNTP, and inbound SMTP ports (80, 119, and 25) require
@@ -124,11 +120,11 @@ ports when appropriate.
 On a supported host, install, enable, and start the service with:
 
 ```sh
-sudo "$PROJECT_TMP_DIR/go/bin/gospool" --service install
+sudo "$PROJECT_TMP_DIR/go/bin/usenexus" --service install
 ```
 
 The binary detects the available service manager and installs its service
-definition. Run `"$PROJECT_TMP_DIR/go/bin/gospool" --service help` to see the supported
+definition. Run `"$PROJECT_TMP_DIR/go/bin/usenexus" --service help` to see the supported
 operations and current status.
 
 ## Client
@@ -136,7 +132,7 @@ operations and current status.
 Build the server and CLI in the project’s Go container:
 
 ```sh
-export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/usenexus"
 export PATH="$PROJECT_TMP_DIR/go/bin:$PATH"
 make build
 ```
@@ -145,13 +141,13 @@ Start the server with defaults (HTTP port 80, HTTPS port 443, NNTP port 119,
 and inbound SMTP port 25 with fallback):
 
 ```sh
-"$PROJECT_TMP_DIR/go/bin/gospool"
+"$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
 For unprivileged local ports:
 
 ```sh
-PORT=8080 HTTPS_PORT=8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/gospool"
+PORT=8080 HTTPS_PORT=8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
 On first start the server creates its configuration and displays the one-time
@@ -162,7 +158,7 @@ setup wizard. If no interactive terminal is available, the token hash remains
 pending; root can rotate the token with `--maintenance setup-token` from an
 interactive terminal. The token digest is removed after setup succeeds.
 
-The CLI is built as `$PROJECT_TMP_DIR/go/bin/gospool-cli`. Running it without
+The CLI is built as `$PROJECT_TMP_DIR/go/bin/usenexus-cli`. Running it without
 arguments opens the TUI when an interactive terminal is available. A separate
 optional GUI artifact is built by CI for Linux, macOS, and Windows; it is
 dynamically linked and requires the platform graphics loader. Its `display.mode`
@@ -189,11 +185,11 @@ require an administrator or appropriately assigned group moderator credential.
 For example:
 
 ```sh
-gospool-cli --server http://127.0.0.1:8080 groups
-gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups create comp.example "Example group"
-gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups update comp.example visibility=private
-gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups show comp.example
-gospool-cli --server http://127.0.0.1:8080 --token "$GOSPOOL_TOKEN" groups delete comp.example
+usenexus-cli --server http://127.0.0.1:8080 groups
+usenexus-cli --server http://127.0.0.1:8080 --token "$USENEXUS_TOKEN" groups create comp.example "Example group"
+usenexus-cli --server http://127.0.0.1:8080 --token "$USENEXUS_TOKEN" groups update comp.example visibility=private
+usenexus-cli --server http://127.0.0.1:8080 --token "$USENEXUS_TOKEN" groups show comp.example
+usenexus-cli --server http://127.0.0.1:8080 --token "$USENEXUS_TOKEN" groups delete comp.example
 ```
 
 ## Configuration
@@ -205,7 +201,7 @@ Unknown keys are warned and ignored; explicit `null`
 and duplicate keys reset only their setting. Invalid YAML keeps the last valid
 file copy, or uses built-in defaults when none exists, then re-merges current
 drop-ins and secrets. See the
-[configuration guide](https://webappsgo-gospool.readthedocs.io/en/latest/configuration/)
+[configuration guide](https://webappsgo-usenexus.readthedocs.io/en/latest/configuration/)
 for listener, user-registration, custom-domain, and environment settings. The
 HTTPS listener defaults to port 443; a trusted front proxy can terminate TLS
 instead. NNTP credentials are accepted after STARTTLS or over NNTPS.
@@ -225,12 +221,12 @@ Replace `https://YOUR_SERVER` with the server URL when running a request, for
 example `curl -q -LSsf https://YOUR_SERVER/api/v1/server/healthz`.
 
 Only public reads are available without an administrator session. See the
-[API guide](https://webappsgo-gospool.readthedocs.io/en/latest/api/) for
+[API guide](https://webappsgo-usenexus.readthedocs.io/en/latest/api/) for
 request and response details.
 
 ## Documentation
 
-See the [operator guide](https://webappsgo-gospool.readthedocs.io/) for
+See the [operator guide](https://webappsgo-usenexus.readthedocs.io/) for
 installation, administration, security, integrations, and development.
 
 ## Development
@@ -241,7 +237,7 @@ backlog is in `TODO.AI.md`; `AI.md` defines the required project baseline and
 
 Run the browser end-to-end suite with `./tests/e2e.sh`. It requires Docker and
 runs the server and headless Chrome on an isolated Docker network with fixed
-internal IPs. It maps `gospool.test` to the server inside both containers so
+internal IPs. It maps `usenexus.test` to the server inside both containers so
 email links use the test hostname. The runner also checks server-rendered pages
 without JavaScript. Set `E2E_TIMEOUT` to change the per-container timeout; the
 default is 3600 seconds. On failure, it retains browser artifacts in its
@@ -252,11 +248,11 @@ suite.
 
 ## Disclaimer
 
-GoSpool is under active development. The implementation is still being aligned
+usenexus is under active development. The implementation is still being aligned
 with the complete Usenet and mailing-list behavior described in the project
 specification. Review the documentation and test the software in a controlled
 environment before relying on it.
 
 ## License
 
-GoSpool is distributed under the MIT License. See [LICENSE.md](LICENSE.md).
+usenexus is distributed under the MIT License. See [LICENSE.md](LICENSE.md).

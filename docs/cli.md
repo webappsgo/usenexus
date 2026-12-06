@@ -1,10 +1,10 @@
 # Command-line client
 
 Build the server and client with `make build`; the client is written to
-`$PROJECT_TMP_DIR/go/bin/gospool-cli`.
+`$PROJECT_TMP_DIR/go/bin/usenexus-cli`.
 
 ```sh
-export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/usenexus"
 export PATH="$PROJECT_TMP_DIR/go/bin:$PATH"
 make build
 ```
@@ -16,12 +16,12 @@ default binary, GUI support is unavailable and an explicit `gui` setting exits
 with an error.
 
 ```sh
-gospool-cli [flags] COMMAND [arguments]
+usenexus-cli [flags] COMMAND [arguments]
 ```
 
 ## Interactive interfaces
 
-Running `gospool-cli` without arguments opens the TUI when an interactive
+Running `usenexus-cli` without arguments opens the TUI when an interactive
 terminal is available. Commands, `--help`, and `--version` use the CLI. With no
 interactive terminal and no command, the client exits with a usage error. The
 TUI exposes the supported command actions in the CLI command family order,
@@ -123,7 +123,7 @@ runtime integrations. The audit API supports actor, resource type, date, categor
 severity, IP, range, and text filters, with CSV and JSON export.
 
 The client resolves a server in this order: `--server`,
-`GOSPOOL_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary`,
+`USENEXUS_SERVER_PRIMARY`, `DOMAIN` with `PORT`, `server.primary`,
 `server.cluster` nodes, then the embedded `OfficialSite`. Each URL must return
 this project's document from `/api/autodiscover`; an invalid explicit flag or
 environment URL is an error, while a failed configured or default URL is
@@ -133,7 +133,7 @@ saved. If no URL passes, an interactive client opens first-run setup and
 checks the entered URL before saving; non-interactive commands fail with the
 URLs tried and setup instructions. `DOMAIN` may be a hostname or a full URL. A
 hostname becomes HTTPS by default, HTTP when `PORT=80`, or uses the configured
-port; `PORT` is ignored for full URLs. `GOSPOOL_TOKEN` takes precedence over
+port; `PORT` is ignored for full URLs. `USENEXUS_TOKEN` takes precedence over
 the fallback `TOKEN` environment variable.
 
 On startup, the client checks the verified server's autodiscovery response
@@ -160,13 +160,13 @@ re-login flow required after a revoked token. These remain PART 33 gaps.
 
 Flags are placed before the command. A command-line flag takes precedence over
 its environment override, which takes precedence over the CLI configuration.
-The only CLI configuration environment mappings are `GOSPOOL_SERVER_PRIMARY`
-(`server.primary`), `GOSPOOL_SERVER_TIMEOUT` (`server.timeout`),
-`GOSPOOL_TOKEN` and `TOKEN` (`auth.token`, never saved to `cli.yml`),
-`GOSPOOL_OUTPUT_FORMAT` (`output.format`), `GOSPOOL_OUTPUT_COLOR`
-(`output.color`), `GOSPOOL_OUTPUT_EMOJI` (`output.emoji`), and
-`GOSPOOL_DEBUG` (`debug`). `GOSPOOL_SERVER_TIMEOUT` must
-be a positive Go duration. Use `--token`, `--token-file`, `GOSPOOL_TOKEN`, `TOKEN`, or
+The only CLI configuration environment mappings are `USENEXUS_SERVER_PRIMARY`
+(`server.primary`), `USENEXUS_SERVER_TIMEOUT` (`server.timeout`),
+`USENEXUS_TOKEN` and `TOKEN` (`auth.token`, never saved to `cli.yml`),
+`USENEXUS_OUTPUT_FORMAT` (`output.format`), `USENEXUS_OUTPUT_COLOR`
+(`output.color`), `USENEXUS_OUTPUT_EMOJI` (`output.emoji`), and
+`USENEXUS_DEBUG` (`debug`). `USENEXUS_SERVER_TIMEOUT` must
+be a positive Go duration. Use `--token`, `--token-file`, `USENEXUS_TOKEN`, `TOKEN`, or
 the protected configured token file for authentication. Token and
 configuration files must be regular files with no group or world permissions.
 `--user` supplies an `@user` or `+org` context for routes that support it.
@@ -185,14 +185,14 @@ not a command-line mode flag.
 
 ## Shell completions
 
-The server binary (`gospool`) and client (`gospool-cli`) can print completion
+The server binary (`usenexus`) and client (`usenexus-cli`) can print completion
 scripts and shell initialization commands. Completion scripts are available
 for Bash, Zsh, Fish, PowerShell, and the `pwsh` alias. For example:
 
 ```sh
-gospool-cli --shell completions bash > gospool-cli-completions.bash
-eval "$(gospool-cli --shell init)"
-gospool --shell completions fish > gospool-completions.fish
+usenexus-cli --shell completions bash > usenexus-cli-completions.bash
+eval "$(usenexus-cli --shell init)"
+usenexus --shell completions fish > usenexus-completions.fish
 ```
 
 When no shell is supplied, the command detects it from `SHELL`; if detection
@@ -201,8 +201,8 @@ completion script; their `init` command prints a harmless comment, while
 `completions` returns a usage error.
 
 ```sh
-gospool-cli --server http://127.0.0.1:8080 --json groups
-gospool-cli --server http://127.0.0.1:8080 articles show '<message@example.test>'
+usenexus-cli --server http://127.0.0.1:8080 --json groups
+usenexus-cli --server http://127.0.0.1:8080 articles show '<message@example.test>'
 ```
 
 Group creation, updates, deletion, and peer management require an administrator
@@ -213,16 +213,16 @@ passed with `--token`. Group updates accept settings such as `visibility` and
 ## Server maintenance commands
 
 The server binary provides maintenance operations separately from
-`gospool-cli`. Create a full backup with:
+`usenexus-cli`. Create a full backup with:
 
 ```sh
-gospool --maintenance backup
+usenexus --maintenance backup
 ```
 
 Verify a named backup without changing live data:
 
 ```sh
-gospool --maintenance backup test gospool_backup_2026-12-02.tar.gz
+usenexus --maintenance backup test usenexus_backup_2026-12-02.tar.gz
 ```
 
 Without a filename, `backup test` verifies the newest full backup plus the
@@ -231,13 +231,13 @@ base. It checks archive manifests and file hashes, applies restore limits,
 extracts only into a private temporary directory, and runs SQLite integrity
 checks when database snapshots are present. Encrypted archives prompt for a
 password on an interactive terminal; non-interactive runs use
-`GOSPOOL_BACKUP_PASSWORD`. Passwords are never accepted as command-line
+`USENEXUS_BACKUP_PASSWORD`. Passwords are never accepted as command-line
 arguments for verification.
 
 Restore an archive after stopping the server:
 
 ```sh
-gospool --maintenance restore gospool_backup_2026-12-02.tar.gz
+usenexus --maintenance restore usenexus_backup_2026-12-02.tar.gz
 ```
 
 Omit the filename to select the newest full backup. Restore requires an
@@ -245,9 +245,9 @@ interactive terminal and the exact confirmation `RESTORE`; root may proceed
 after confirmation, an empty SQLite database allows first-run restore, and
 other operators must enter valid administrator credentials. The command
 verifies and stages the archive before applying files. For encrypted archives,
-`GOSPOOL_BACKUP_PASSWORD` supplies the archive password; otherwise the command
+`USENEXUS_BACKUP_PASSWORD` supplies the archive password; otherwise the command
 prompts without echoing it. An encrypted restore also prompts for and confirms
-a new scheduled-backup password, or reads `GOSPOOL_BACKUP_PASSWORD_NEW`.
+a new scheduled-backup password, or reads `USENEXUS_BACKUP_PASSWORD_NEW`.
 Passwords are not command-line arguments. The current host's operator token is
 preserved when present; otherwise a newly generated token is shown once after
 a successful restore.

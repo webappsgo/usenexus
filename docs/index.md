@@ -1,6 +1,6 @@
-# GoSpool
+# usenexus
 
-GoSpool is a self-hosted Usenet and mailing-list bridge. Each hosted newsgroup
+usenexus is a self-hosted Usenet and mailing-list bridge. Each hosted newsgroup
 has one canonical article archive that is available through NNTP, email
 delivery, and the web interface. Operators can run private communities or
 exchange selected groups with other news servers.
@@ -43,7 +43,7 @@ the same themed shell, while API errors retain their negotiated response
 format. Protocol, administration, and deployment details are documented in
 the guides below.
 
-GoSpool can be installed from supported browsers. Previously visited public
+usenexus can be installed from supported browsers. Previously visited public
 pages may also be available offline; private pages and API data are never
 stored for offline use. See the [PWA guide](pwa.md) for the supported behavior.
 
@@ -63,12 +63,11 @@ stored for offline use. See the [PWA guide](pwa.md) for the supported behavior.
 - [Integrations](integrations.md)
 - [Development](development.md)
 - [Translating](translating.md)
-- [MCP connection help](https://gospool.dev/server/help/mcp)
+- MCP endpoint: `/server/mcp`
 
 ## Links
 
 - [Project repository](https://github.com/webappsgo/usenexus)
-- [Project site](https://gospool.dev)
 - OpenAPI document: `/api/v1/server/swagger`
 - GraphQL explorer: `/server/docs/graphql`
 - [MIT License](https://github.com/webappsgo/usenexus/blob/main/LICENSE.md)

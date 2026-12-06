@@ -8,7 +8,7 @@
 Go is built and tested only in the project Go container:
 
 ```sh
-export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/usenexus"
 make test
 make build
 ```
@@ -51,7 +51,7 @@ Run the SSR, no-JavaScript, and full-browser end-to-end checks with:
 
 This suite requires Docker and runs the test binary and headless Chrome on a
 task-created internal Docker network with fixed internal IPs. It maps
-`gospool.test` to the application IP inside both containers so tests can follow
+`usenexus.test` to the application IP inside both containers so tests can follow
 email links using the test hostname. Runtime state and browser artifacts are
 stored in a private project-scoped temporary directory. The runner removes
 that directory after a passing run and retains it after failure, printing the
@@ -61,7 +61,7 @@ timeout. Set `E2E_TEST_FILTER` to a Go test-name regular expression to select
 which E2E tests run; the default `.` matches the complete suite.
 
 The build and test scripts keep runtime data, logs, and disposable output under
-`${TMPDIR:-/tmp}/webappsgo/gospool-XXXXXX/`; successful runs remove their
+`${TMPDIR:-/tmp}/webappsgo/usenexus-XXXXXX/`; successful runs remove their
 task-created temporary state.
 
 The Docker and Incus suites also verify operator-token protection on the debug

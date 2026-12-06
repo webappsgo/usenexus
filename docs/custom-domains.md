@@ -1,8 +1,8 @@
 # Custom domains
 
-GoSpool lets public user profiles and public organization pages use an owner-managed
+usenexus lets public user profiles and public organization pages use an owner-managed
 hostname. The account owner adds a domain, proves control with DNS, and points
-traffic at the GoSpool server. Domains remain unavailable until ownership is
+traffic at the usenexus server. Domains remain unavailable until ownership is
 verified. Suspended domains return a status page; deleting a domain keeps its
 audit history.
 
@@ -25,7 +25,7 @@ Publish the TXT record shown on the domain page:
 - Name: `_verify.example.org` (for `example.org`)
 - Value: the per-domain verification token
 
-Choose **Check DNS verification** after DNS publication. GoSpool also retries
+Choose **Check DNS verification** after DNS publication. usenexus also retries
 pending verification every 15 minutes. Unverified domains are removed after the
 configured verification TTL, which defaults to 24 hours.
 
@@ -41,12 +41,12 @@ custom hostnames.
 The HTTPS listener defaults to port 443 (`server.https_port`). Verified,
 active custom domains can request an automatic Let's Encrypt certificate. The
 autocert manager serves HTTP-01 challenges on the HTTP listener and TLS-ALPN-01
-challenges on the HTTPS listener. Forward port 80 and/or 443 to GoSpool when
+challenges on the HTTPS listener. Forward port 80 and/or 443 to usenexus when
 using those challenges.
 
 For wildcard domains or deployments that cannot receive those challenges,
 choose **DNS-01 (Cloudflare)** and provide an active Cloudflare API token with
-zone read and DNS record edit access. GoSpool validates the token, encrypts it
+zone read and DNS record edit access. usenexus validates the token, encrypts it
 with the installation key, and stores only the encrypted value in the database.
 The token is reused for renewal and is never returned by domain APIs. Certificate
 and private-key material are encrypted at rest as well. Keep
@@ -80,8 +80,8 @@ server:
 ```
 
 Set either limit to `0` for no per-owner limit. The environment overrides are
-`GOSPOOL_CUSTOM_DOMAINS_MAX_PER_USER` and
-`GOSPOOL_CUSTOM_DOMAINS_MAX_PER_ORG` (the longer
+`USENEXUS_CUSTOM_DOMAINS_MAX_PER_USER` and
+`USENEXUS_CUSTOM_DOMAINS_MAX_PER_ORG` (the longer
 `MAX_DOMAINS_PER_USER` and `MAX_DOMAINS_PER_ORG` names are also accepted).
 `require_ssl` redirects custom-domain HTTP requests to HTTPS. Set
 `https_port: 0` only when TLS is terminated by a trusted front-end proxy.

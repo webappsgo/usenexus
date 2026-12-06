@@ -32,7 +32,7 @@ This software includes the following third-party libraries:
 
 ## Third-Party Data Sources
 
-GoSpool downloads the following GeoIP databases from [sapics/ip-location-db](https://github.com/sapics/ip-location-db):
+usenexus downloads the following GeoIP databases from [sapics/ip-location-db](https://github.com/sapics/ip-location-db):
 
 | Database | Underlying source | License |
 |---|---|---|

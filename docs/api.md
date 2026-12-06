@@ -70,7 +70,7 @@ to the corresponding versioned API route, `Accept: text/html` selects HTML,
 and `Accept: text/plain` selects formatted text, in that order. Without an
 explicit Accept preference, HTTP tools such as curl and wget receive text,
 text browsers receive server-rendered HTML with executable scripts removed,
-the `gospool-cli` client receives JSON, and browsers receive HTML. Pages under
+the `usenexus-cli` client receives JSON, and browsers receive HTML. Pages under
 `/server/{admin_path}` always remain HTML. Responses that vary by client add
 `Vary: Accept, User-Agent`.
 
@@ -191,8 +191,8 @@ The `.txt` suffix applies to versioned API routes.
 | `POST` | `/api/v1/server/config/reload` | Administrator session + CSRF, or write-capable admin bearer token | Reloads and validates configuration; returns applied settings and any pending restart reasons. The request has no body. |
 | `POST` | `/api/v1/imports/{format}` | Administrator session + CSRF, or write-capable admin bearer token | Imports `inn`, `mailman2`, `mailman3`, or `mbox` data from relative source paths under `DATA_DIR/imports`. INN accepts an optional `peer_config_file` naming a staged `innfeed.conf`; supported peers are imported as enabled outbound peers without credentials. Set `dry_run: true` to validate and count without writing. The server chooses the article spool path; source and target roots cannot be overridden. |
 | `GET` | `/api/v1/articles/{messageID}` | Public for public articles; signed-in user or administrator session for private articles | Returns article metadata; the body is not included. |
-| `POST` | `/api/v1/groups` | Administrator session + CSRF, or `adm_` bearer token with write access | Creates a group. |
-| `PATCH` | `/api/v1/groups/{group}` | Administrator session + CSRF, or `adm_` bearer token with write access | Updates group name, description, visibility, posting and non-member policies, emergency moderation, sender overrides, peer-exchange setting, and default delivery mode. |
+| `POST` | `/api/v1/groups` | Administrator session + CSRF, or `adm_` bearer token with write access | Creates a group. Optional settings include `moderated`, `reply_to`, `retention_days`, `max_message_bytes`, `allowed_mime_types`, `welcome_template`, `goodbye_template`, `autoresponse_template`, `announcement_only`, `header_prefix`, and `footer_text`. |
+| `PATCH` | `/api/v1/groups/{group}` | Administrator session + CSRF, or `adm_` bearer token with write access | Partially updates group name, description, visibility, posting and non-member policies, sender overrides, peer exchange and delivery settings, plus any mailing-list settings accepted by group creation. |
 | `DELETE` | `/api/v1/groups/{group}` | Administrator session + CSRF, or `adm_` bearer token with write access | Deletes a group and its subscriptions, queued deliveries, article links, and moderation queue entries. Archived article bodies remain available only through any other groups that reference them. |
 | `GET`, `POST` | `/api/v1/peers` | `adm_` Bearer token; POST requires a write-capable token | Lists configured NNTP peers without credentials or adds a peer with encrypted authentication data. |
 | `GET`, `PATCH`, `DELETE` | `/api/v1/peers/{peer}` | `adm_` Bearer token; mutations require a write-capable token | Reads, updates, or removes a configured peer. |

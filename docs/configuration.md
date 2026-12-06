@@ -2,11 +2,11 @@
 
 ## Files
 
-By default, the configuration directory is `%APPDATA%\webappsgo\gospool` on
-Windows, `~/Library/Application Support/webappsgo/gospool` on macOS,
-`~/.config/webappsgo/gospool` for a non-root Unix user, and
-`/etc/webappsgo/gospool` for a system installation. The container image uses
-`/config/gospool`. `--config` or `CONFIG_DIR` selects another directory.
+By default, the configuration directory is `%APPDATA%\webappsgo\usenexus` on
+Windows, `~/Library/Application Support/webappsgo/usenexus` on macOS,
+`~/.config/webappsgo/usenexus` for a non-root Unix user, and
+`/etc/webappsgo/usenexus` for a system installation. The container image uses
+`/config/usenexus`. `--config` or `CONFIG_DIR` selects another directory.
 
 | File | Purpose |
 | --- | --- |
@@ -27,7 +27,7 @@ Settings are merged by key from lowest to highest priority:
 7. Command-line flags.
 
 Maps merge recursively. A scalar or list at a higher layer replaces the lower
-value. For example, `server.branding.title` may be `GoSpool` by default,
+value. For example, `server.branding.title` may be `usenexus` by default,
 `Local title` in `server.yml`, `Drop-in title` in `server.d/20-branding.yml`,
 and `Cluster title` in the generated cluster file. In Cluster Mode the
 database value in `server.d/cluster.yml` wins on every node.
@@ -52,7 +52,7 @@ do not stop startup except for a malformed `server.token` or unusable
 are available only on a capable stdout TTY. A non-empty `NO_COLOR` disables
 both; `TERM=dumb` disables both, while an explicit `--color=on` can restore
 ANSI color only. `output.emoji: false` selects the plain startup banner.
-`GOSPOOL_OUTPUT_COLOR` and `GOSPOOL_OUTPUT_EMOJI` override these settings for
+`USENEXUS_OUTPUT_COLOR` and `USENEXUS_OUTPUT_EMOJI` override these settings for
 each process start and are not saved.
 
 ## Where changes are saved
@@ -80,7 +80,7 @@ Every-start variables are read on each process start and are never saved:
 | `TZ` | Time zone used for formatting. |
 | `CONFIG_DIR`, `DATA_DIR`, `LOG_DIR`, `DATABASE_DIR`, `BACKUP_DIR`, `CACHE_DIR` | App directory locations. |
 | `NO_COLOR`, `TERM` | Terminal color and capability behavior. |
-| `GOSPOOL_OUTPUT_COLOR`, `GOSPOOL_OUTPUT_EMOJI` | Per-process console output policy; these are not saved. |
+| `USENEXUS_OUTPUT_COLOR`, `USENEXUS_OUTPUT_EMOJI` | Per-process console output policy; these are not saved. |
 
 Init-only variables seed configuration on the first run. Later changes to
 these environment variables do not override saved values:
@@ -140,7 +140,7 @@ supplies each value. When only a built-in default applies, the server writes to
 Explicit `null` values reset their setting to its default and log the file,
 line, and setting path. A duplicate key resets only that setting, keeps valid
 siblings, and logs the file, line, and setting path. If a YAML file cannot be
-parsed, GoSpool keeps that file's last valid copy for the current process, or
+parsed, usenexus keeps that file's last valid copy for the current process, or
 uses built-in defaults when no valid copy exists, then re-merges the current
 drop-ins and secrets. Unknown keys are
 ignored with one warning that identifies the file, line, and dotted key path.
@@ -460,7 +460,7 @@ The implemented configuration fields are:
 | `server.rate_limit.strict` | `10` requests / `900` seconds | Strict token and restore operations. |
 | `server.rate_limit.auth.*` | login `5/900`, reset `3/3600`, registration `5/3600`, upload `10/3600` | Additional limits for sensitive authentication and upload routes. |
 | `server.seo.feed.max_items` | `50` | Entries in public Atom/RSS feeds; range 1–200. |
-| `server.seo.feed.title` | empty | Channel title, defaulting to `GoSpool`. |
+| `server.seo.feed.title` | empty | Channel title, defaulting to `usenexus`. |
 | `server.admin_path` | `administration` | Lowercase path segment of 2–32 letters, digits, or hyphens; reserved or conflicting values fall back to `administration` with a warning. |
 | `server.session.admin.cookie_name` / `.user.cookie_name` | `admin_session` / `user_session` | Names of the administrator and regular-user session cookies. |
 | `server.session.admin.max_age` / `.user.max_age` | `30d` / `7d` | Absolute session lifetime; accepts Go duration units and day notation. |
@@ -495,7 +495,7 @@ The implemented configuration fields are:
 | `server.privacy.third_party.services` | empty | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
 | `server.branding.content.about`, `.privacy`, `.terms` | empty | Optional entries in the merged configuration; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
 | `server.branding.content.header`, `.footer` | empty | Optional HTML entries in the merged configuration with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
-| `web.ui.theme` / `web.ui.accent` | `dark` / empty | Merged configuration settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; GoSpool derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
+| `web.ui.theme` / `web.ui.accent` | `dark` / empty | Merged configuration settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; usenexus derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
 | `nntp.address` | `0.0.0.0` | Plain NNTP bind address. |
 | `nntp.port` | `119` | Set to `0` to disable plain NNTP. |
 | `nntp.tls_port` | `563` | Requires `server.ssl.enabled: true` and a valid certificate. |
@@ -654,7 +654,7 @@ server:
         tenant_id: example
         auth:
           type: bearer
-        labels: {service: gospool, environment: production}
+        labels: {service: usenexus, environment: production}
         batch_size: 1000
         flush_interval: 1s
         queue_capacity: 10000
@@ -662,7 +662,7 @@ server:
         enabled: true
         address: logs.example.net
         transport: tls
-        app_name: gospool
+        app_name: usenexus
         facility: user
         tls:
           verify_peer: true

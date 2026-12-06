@@ -1,4 +1,4 @@
-# SPEC.md — gospool rule overrides
+# SPEC.md — usenexus rule overrides
 
 SPEC.md wins over AI.md which wins over global CLAUDE.md.
 Only genuine contradictions with AI.md live here. Additions that do not
@@ -8,7 +8,7 @@ contradict the template belong in IDEA.md.
 
 ## Multi-listener architecture
 
-AI.md models a single HTTP listener on port 80. gospool runs three concurrent
+AI.md models a single HTTP listener on port 80. usenexus runs three concurrent
 protocol listeners that all start and stop together as one binary:
 
 | Listener | Default port | Controlled by |
@@ -30,7 +30,7 @@ subscriber-facing routes simply return 404.
 
 ## Container port model
 
-AI.md mandates a single internal port 80 with one Docker port mapping. gospool
+AI.md mandates a single internal port 80 with one Docker port mapping. usenexus
 overrides this: all four listener ports must be declared in the Dockerfile with
 `EXPOSE` and mapped in `docker-compose.yml`. The `PORT` / `ADDRESS` env-var
 convention from AI.md applies only to the HTTP listener; the remaining protocols
@@ -61,7 +61,7 @@ fallback).
 
 ## SMTP inbound port fallback
 
-On startup, if the configured inbound SMTP port is already in use, gospool tries
+On startup, if the configured inbound SMTP port is already in use, usenexus tries
 the following sequence before giving up:
 
 ```
@@ -75,12 +75,12 @@ the same way a failed NNTP bind is handled. Operators can lock the port with
 
 ## SMTP inbound / outbound isolation
 
-AI.md PART 18 covers SMTP as an outbound notification channel. gospool adds a
+AI.md PART 18 covers SMTP as an outbound notification channel. usenexus adds a
 full inbound SMTP listener for email-to-NNTP injection. These two SMTP paths
 are independent and must never interfere:
 
 - PART 18 outbound auto-detection (probing loopback ports 25, 465, 587) MUST
-  exclude the port gospool itself is bound to as the inbound listener; detecting
+  exclude the port usenexus itself is bound to as the inbound listener; detecting
   its own inbound port as the outbound relay would cause a mail loop.
 - The inbound SMTP listener uses a separate handler stack and is never fed
   through the PART 18 outbound retry queue.
@@ -91,7 +91,7 @@ are independent and must never interfere:
 ## TLS cert reload scope
 
 AI.md's `ssl_renewal` scheduler job renews the cert and hot-reloads it into the
-HTTP/HTTPS listener. gospool extends this: after a successful renewal the renewed
+HTTP/HTTPS listener. usenexus extends this: after a successful renewal the renewed
 cert must also be hot-reloaded into the NNTPS listener without dropping existing
 NNTP connections. New TLS handshakes use the new cert; in-progress sessions
 continue with the old cert until they close naturally.
@@ -99,7 +99,7 @@ continue with the old cert until they close naturally.
 ## Graceful shutdown drain scope
 
 AI.md's shutdown sequence step 4 ("Wait for in-flight requests") is HTTP-only.
-gospool extends this step to drain all three protocol handler pools concurrently
+usenexus extends this step to drain all three protocol handler pools concurrently
 under the same 30 s timeout:
 
 - HTTP in-flight requests (as per AI.md)
@@ -114,7 +114,7 @@ guarantee.
 ## NNTP listener configuration
 
 AI.md has no concept of an NNTP listener. The following config areas are
-gospool-specific additions to the PART 5 / PART 12 config model:
+usenexus-specific additions to the PART 5 / PART 12 config model:
 
 | Area | Description |
 |------|-------------|
@@ -143,7 +143,7 @@ listener configuration sections above.
 
 ## GeoIP country blocking scope
 
-AI.md's GeoIP enforcement runs inside the HTTP middleware pipeline. gospool
+AI.md's GeoIP enforcement runs inside the HTTP middleware pipeline. usenexus
 extends country blocking to the NNTP and SMTP inbound listeners: the GeoIP
 check must run at accept time (immediately after the TCP handshake, before
 the NNTP/SMTP greeting is sent). A connecting IP that would be blocked on
@@ -154,7 +154,7 @@ Private/internal IPs (RFC 1918) are never country-blocked on any listener.
 ## Tor hidden service scope
 
 AI.md PART 32 maps `.onion:80` → `localhost:{server_port}` (the HTTP port).
-gospool does not extend the hidden service to NNTP or SMTP. The virtual port
+usenexus does not extend the hidden service to NNTP or SMTP. The virtual port
 remains 80; only the HTTP listener is reachable via the .onion address. NNTP
 and SMTP over Tor (e.g., SOCKS proxy to port 119) are not supported and are
 not in scope.
@@ -162,7 +162,7 @@ not in scope.
 ## Protocol access logging
 
 AI.md's `access.log` with Apache/nginx/JSON format covers HTTP requests only.
-gospool adds two protocol-specific log files alongside the existing set:
+usenexus adds two protocol-specific log files alongside the existing set:
 
 | Log | Purpose | Default format |
 |-----|---------|----------------|
@@ -202,7 +202,7 @@ NNTP and SMTP log rotation follows the same schedule as `access.log` (PART 11
 ## Article spool container path
 
 AI.md PART 27 container paths define `/data/{project_name}/` for app data but
-have no entry for the NNTP article body store. gospool adds:
+have no entry for the NNTP article body store. usenexus adds:
 
 | Path | Purpose |
 |------|---------|
@@ -219,7 +219,7 @@ bodies live in the spool.
 ## SMTP inbound listener configuration
 
 AI.md PART 18 covers outbound SMTP only. The following config areas are
-gospool-specific for the inbound listener:
+usenexus-specific for the inbound listener:
 
 | Area | Description |
 |------|-------------|
@@ -249,7 +249,7 @@ Supported commands are `SUBSCRIBE [group]`, `UNSUBSCRIBE [group]`,
 `DIGEST [group]`, and `HELP`. Group-specific request addresses may omit the
 group argument. `DIGEST` selects digest delivery; `SUBSCRIBE` uses the group's
 default delivery mode. Commands are accepted only from the verified primary
-email address of an active, verified GoSpool account. A command never changes
+email address of an active, verified usenexus account. A command never changes
 membership or delivery settings immediately: the server emails a single-use,
 expiring confirmation link to that account address, and applies the requested
 operation only after the link is submitted. Unknown senders receive no response

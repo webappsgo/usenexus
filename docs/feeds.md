@@ -1,6 +1,6 @@
 # Public feeds
 
-GoSpool serves Atom and RSS feeds for public newsgroups. The feeds contain
+usenexus serves Atom and RSS feeds for public newsgroups. The feeds contain
 article subjects and group names; they do not include article bodies or
 private-group content.
 
@@ -27,7 +27,7 @@ server:
       title: ""
 ```
 
-`max_items` must be between 1 and 200. An empty title uses `GoSpool`. Feed
+`max_items` must be between 1 and 200. An empty title uses `usenexus`. Feed
 responses use a five-minute public cache lifetime, ETags, and
 `Last-Modified` when at least one dated article is available. Both feed routes
 support conditional requests and `HEAD`.

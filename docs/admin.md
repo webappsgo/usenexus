@@ -11,7 +11,7 @@ file is removed after setup succeeds. The installation encryption key is
 stored in `{config_dir}/installation.secret` with owner-only permissions.
 
 The setup wizard works without JavaScript. If startup has no interactive
-terminal, root can run `gospool --maintenance setup-token` from an interactive
+terminal, root can run `usenexus --maintenance setup-token` from an interactive
 terminal. This atomically replaces the pending token digest, immediately
 invalidates the old token, and displays the new token once. Rotation is refused
 after setup completes. Keep the token private and complete setup before
@@ -169,6 +169,13 @@ delivery mode for new subscribers (`realtime`, `digest`, `nomail`, or
 `announcement`). Non-member policy supports `hold`, `reject`, `discard`, and
 `accept`, defaulting to `hold`. Address/glob sender overrides are checked in
 hold, accept, reject, discard order; emergency moderation always queues posts.
+The same form manages moderated posting, announcement-only posting, reply-to
+overrides, per-group retention and message size limits, allowed MIME types,
+subject prefixes, footers, and welcome, goodbye, and autoresponse templates.
+An empty template disables that message. A zero retention value means
+indefinite retention; a zero message limit uses the server default. The API
+group response includes these settings, and create/update requests accept them
+as group fields.
 Digest groups can deliver daily, weekly, or when either a configured article
 count or total message-size threshold is reached. Message sizes accept
 human-readable units such as `1MB`; leaving a threshold at zero disables it.
@@ -262,7 +269,7 @@ available in the current server UI and API. Backup settings, encrypted password
 storage, scheduled backup controls, manual backup creation, listing, download,
 and deletion are available at `/server/{server.admin_path}/backup` and through
 the matching administrator backup API. The offline CLI restore command is
-available as `gospool --maintenance restore [backup-file]`; it requires the
+available as `usenexus --maintenance restore [backup-file]`; it requires the
 server to be stopped, an interactive terminal, authorization, and the exact
 confirmation `RESTORE`. Encrypted restores require the archive password and a
 separately supplied new scheduled-backup password. The authenticated browser
@@ -294,8 +301,12 @@ verified through a one-time link and password resets are delivered by email.
 Users can request a username reminder at `/server/auth/username/forgot`; the
 server always shows a generic confirmation and sends a reminder only to the
 matching verified account address.
-Reset links expire after one hour by default; `auth.password_reset_ttl`
-configures their lifetime.
+Self-service reset links expire after one hour by default;
+`auth.password_reset_ttl` configures their lifetime. From a user moderation
+detail page, an administrator can send a one-hour reset link to the user's
+verified address by entering an audit reason. The administrator never sees the
+link or the new password. The action returns a conflict for an unverified
+account and does not re-enable a suspended account.
 Without a working relay, email features are disabled and registration skips
 email verification.
 NNTP `AUTHINFO` over STARTTLS or NNTPS accepts verified, active regular-user

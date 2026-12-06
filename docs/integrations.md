@@ -103,6 +103,14 @@ the CLI and authenticated import API. INN imports can also read supported
 `innfeed.conf` peer entries and create enabled outbound peers; peer credentials
 are intentionally omitted and must be configured separately. Imports support
 dry runs, progress summaries, bounded error reporting, and skip-errors mode.
+Mailman imports preserve available per-list moderation, reply-to, message-size,
+MIME allowlist, autoresponse, subject-prefix, footer, and membership settings.
+Mailman 2 also imports welcome and goodbye text when those values are present in
+`config.pck`. Mailman 3 stores template bodies behind filesystem URIs and does
+not expose them through the database-only import interface; those templates
+must be configured after import. Per-list retention and announcement-only
+settings have no portable Mailman 2 equivalent and are imported only when the
+source database exposes an explicit supported field.
 
 Outbound SMTP delivers account verification, password-reset, and configured
 notification messages. The administration interface can list, preview, update,

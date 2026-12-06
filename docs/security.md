@@ -14,7 +14,7 @@ been implemented.
   seven days, and expire after 24 hours of inactivity. Activity refreshes the
   idle timer; it does not extend the absolute lifetime. Both cookies default
   to SameSite=Strict and Secure is enabled automatically for TLS requests.
-- A separate `gospool_csrf` cookie and matching request token protect forms.
+- A separate `usenexus_csrf` cookie and matching request token protect forms.
   Token comparisons use constant-time checks.
 - After five failed login attempts from one client IP, further attempts are
   limited for the current fifteen-minute in-memory window. This limiter is

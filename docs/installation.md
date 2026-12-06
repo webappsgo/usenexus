@@ -5,21 +5,21 @@
 Go compilation uses the project’s Go Docker image:
 
 ```sh
-export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/gospool"
+export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/webappsgo/usenexus"
 make build
 ```
 
-The server binary is written to `$PROJECT_TMP_DIR/go/bin/gospool`. `make test` runs
+The server binary is written to `$PROJECT_TMP_DIR/go/bin/usenexus`. `make test` runs
 CSS conformance, Go and shell checks, coverage-enforced Go tests, and basic Docker
 binary checks.
 
 ## Run the server
 
 ```sh
-"$PROJECT_TMP_DIR/go/bin/gospool" --config /path/to/config --data /path/to/data
+"$PROJECT_TMP_DIR/go/bin/usenexus" --config /path/to/config --data /path/to/data
 ```
 
-On startup, GoSpool prints one responsive banner with its resolved listening
+On startup, usenexus prints one responsive banner with its resolved listening
 URLs. When it generates the operator token, the banner is followed by
 `Admin token (shown once)` in stdout; later starts never print that token.
 On first run, the setup URL follows the banner. The separate setup token is
@@ -27,7 +27,7 @@ displayed only on an interactive operator terminal. Visit
 `/server/{server.admin_path}/setup` (default: `/server/administration/setup`)
 to complete the server-rendered setup wizard.
 If startup has no interactive terminal, root can run
-`gospool --maintenance setup-token` from an interactive terminal. This
+`usenexus --maintenance setup-token` from an interactive terminal. This
 atomically replaces the pending token digest and invalidates the old token.
 Rotation is refused after setup completes. Protect the token output and
 configuration directory.
@@ -54,7 +54,7 @@ appropriate service setup. For local development, use unprivileged ports, for
 example:
 
 ```sh
-PORT=8080 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/gospool"
+PORT=8080 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
 This sets the HTTP, plain NNTP, and inbound SMTP ports. The HTTP listener is
