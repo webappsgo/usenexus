@@ -216,99 +216,107 @@ YAML config file (see PART 5). Configurable areas:
 
 ### API routes
 
-All paths below are canonical routes under `/api/{api_version}`, except the explicitly marked unversioned autodiscovery route. Template-owned route behavior is defined by AI.md. Routes required by AI.md remain authoritative; project-specific routes are listed here only when the product requires them. Contradictions or omissions in AI.md are recorded in the external TODO.SERVER.md, while project implementation gaps belong in TODO.AI.md.
+All paths below are canonical routes under `/api/{api_version}`, except the explicitly marked unversioned autodiscovery route. Template-owned route behavior is defined by AI.md. Routes required by AI.md remain authoritative; project-specific routes are listed here only when the product requires them. Every GET row declares its derived GraphQL field or `-` with the applicable exclusion reason. Contradictions or omissions in AI.md are recorded in the external TODO.SERVER.md, while project implementation gaps belong in TODO.AI.md.
 
-| Method | Path | Auth | Purpose | Request / response summary |
-|--------|------|------|---------|-----------------------------|
-| GET | `/groups` | Public; private groups require a session | List visible groups | Optional org and pagination filters; returns group summaries and counts |
-| POST | `/groups` | Server admin or org owner/admin | Create a group | Group settings; returns created group |
-| GET | `/groups/{group}` | Public for public groups; otherwise session | Read group details | Returns settings visible to caller and article watermarks |
-| PATCH | `/groups/{group}` | Server admin or owning org owner/admin | Update group settings | Partial settings object; returns updated group |
-| DELETE | `/groups/{group}` | Server admin or owning org owner/admin | Delete a group | No body; returns deletion result |
-| GET | `/groups/{group}/articles` | Public for public groups; otherwise session | Browse group articles | Pagination/search filters; returns article headers and IDs |
-| GET | `/articles/{message_id}` | Public for public groups; otherwise session | Fetch an article | Returns article headers and body metadata |
-| GET | `/articles/search` | Public | Search public articles | Optional group, sender, subject, RFC3339 time-range, and limit filters; returns public article summaries |
-| POST | `/articles/{message_id}/cancel` | Server admin | Cancel an active article | No body; returns the message ID and cancelled state |
-| POST | `/groups/{group}/subscriptions` | Session | Subscribe to a group | Delivery mode and confirmation data; returns subscription state |
-| GET | `/groups/{group}/subscriptions` | Session or group moderator | List subscriptions or current membership | Returns caller membership; moderator scope returns paginated membership summaries |
-| GET | `/groups/{group}/subscriptions/requests` | Assigned group moderator or server admin | List confirmed pending membership requests for a public moderated-membership group | Pagination; returns request ID, requester username, request time, and optional plain-text comment; does not expose requester email |
-| POST | `/groups/{group}/subscriptions/requests/{subscription_id}` | Assigned group moderator or server admin | Approve or reject a confirmed pending membership request | JSON `decision` is `approve` or `reject`; returns the resulting request state; decisions are audited |
-| PATCH | `/groups/{group}/subscriptions` | Session | Change own delivery preferences | Delivery mode and tag preferences; returns updated membership |
-| DELETE | `/groups/{group}/subscriptions` | Session or group moderator | Unsubscribe self or remove a member | Returns operation result without disclosing unrelated membership data |
-| GET, POST, PATCH, DELETE | `/groups/{group}/subscribers` | Server admin or authorized group manager | List, add, update, or remove a subscriber | GET is paginated; POST accepts one user ID or email and delivery mode; PATCH changes a subscriber's delivery mode; DELETE accepts a user ID |
-| POST | `/groups/{group}/subscribers/import` | Server admin or authorized group manager | Import subscriber delivery settings | CSV with `user_id,delivery_mode` header; optional `dry_run`; returns imported, skipped, and invalid row counts |
-| POST | `/groups/{group}/senders/{action}` | Server admin or authorized group manager | Add or remove a sender hold rule | Action is `hold` or `unhold`; JSON `sender_pattern`; returns the updated rule summary |
-| GET | `/groups/{group}/moderation` | Assigned moderator or admin | List held articles | Pagination; returns pending article summaries |
-| POST | `/groups/{group}/moderation/{message_id}` | Assigned moderator or admin | Approve or reject a held article | Decision and optional reason; returns updated moderation state |
-| GET, POST | `/server/{admin_path}/groups/{group}/moderators` | Server admin session; POST requires CSRF | List, promote, or demote a group's moderators | POST accepts `username` and `action` (`grant` or `revoke`); grants require an active, verified user |
-| GET | `/peers` | Server admin | List configured peers | Pagination/status filters; returns peer summaries without secrets |
-| POST | `/peers` | Server admin | Add a peer | Peer connection and wildmat settings; returns peer summary |
-| GET | `/peers/{peer}` | Server admin | Read peer status | Returns configuration summary and connection status |
-| PATCH | `/peers/{peer}` | Server admin | Update a peer | Partial peer settings; returns peer summary |
-| DELETE | `/peers/{peer}` | Server admin | Remove a peer | Returns deletion result |
-| POST | `/peers/{peer}/test` | Server admin | Test NNTP connectivity and authentication | No body; returns bounded handshake result |
-| GET | `/server/{admin_path}/nodes` | Server admin bearer token | List cluster nodes | Returns node identity, public URL, status, version, and heartbeat time; private IPs are omitted |
-| POST | `/server/{admin_path}/nodes/tokens` | Server admin bearer token | Generate a one-time cluster join token | Required joining hostname and optional label; returns plaintext token once and expiry |
-| POST | `/server/{admin_path}/nodes/join` | One-time join token | Register a joining node | Requires matching application version; consumes the token atomically with node registration |
-| POST | `/server/{admin_path}/nodes/leave` | Server admin bearer token | Remove this node from the cluster | Removes only the current node |
-| GET | `/server/{admin_path}/nodes/{node}` | Server admin bearer token | Read cluster node details | Returns node metadata and system, database, and Tor status |
-| GET, PATCH | `/server/{admin_path}/nodes/settings` | Server admin bearer token | Read or update this node's identity settings | ID is immutable after joining; display name and validated public HTTPS URL are configurable |
-| GET | `/server/auth/ldap` | Public | List enabled LDAP login providers | Returns provider IDs and display names only |
-| POST | `/server/auth/ldap/{provider}` | Public | Authenticate against an enabled LDAP provider | Accepts username and password; returns a bearer token, a short-lived MFA challenge, or a browser username-confirmation requirement |
-| GET | `/server/{admin_path}/users/invites` | Server admin bearer token | List user invite summaries | Returns username, status, expiration, and use limits; never returns token hashes or previously issued codes |
-| POST | `/server/{admin_path}/users/invites` | Server admin bearer token | Create a single-use user invite | JSON username and optional RFC3339 expiration; returns invite ID and raw code once |
-| GET | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Read a user invite summary | Returns status and expiration without the code or token hash |
-| DELETE | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Revoke an active user invite | Marks the invite revoked and preserves its status history |
-| GET, PATCH | `/users/settings` | Regular-user bearer token | Read or partially update the account settings fields defined by AI.md | Returns the caller's account settings; PATCH accepts only documented fields |
-| GET, PATCH | `/users/settings/privacy` | Regular-user bearer token | Read or partially update privacy preferences | Returns or updates the caller's flat privacy settings object |
-| GET, PATCH | `/users/settings/appearance` | Regular-user bearer token | Read or partially update appearance preferences | Returns or updates the caller's flat appearance settings object, including date and time formats |
+| Method | Path | Auth | Purpose | Request / response summary | GraphQL field |
+| -------- | ------ | ------ | --------- | ----------------------------- | --------------- |
+| GET | `/groups` | Public; private groups require a session | List visible groups | Optional org and pagination filters; returns group summaries and counts | groups |
+| POST | `/groups` | Server admin or org owner/admin | Create a group | Group settings; returns created group | - (write only) |
+| GET | `/groups/{group}` | Public for public groups; otherwise session | Read group details | Returns settings visible to caller and article watermarks | groupsByGroup |
+| PATCH | `/groups/{group}` | Server admin or owning org owner/admin | Update group settings | Partial settings object; returns updated group | - (write only) |
+| DELETE | `/groups/{group}` | Server admin or owning org owner/admin | Delete a group | No body; returns deletion result | - (write only) |
+| GET | `/groups/{group}/articles` | Public for public groups; otherwise session | Browse group articles | Pagination/search filters; returns article headers and IDs | groupsByGroupArticles |
+| GET | `/articles/{message_id}` | Public for public groups; otherwise session | Fetch an article | Returns article headers and body metadata | articlesByMessageId |
+| GET | `/articles/search` | Public | Search public articles | Optional group, sender, subject, RFC3339 time-range, and limit filters; returns public article summaries | articlesSearch |
+| GET | `/orgs` | Public | List public organizations | Returns public organization profiles without caller-role metadata | orgs |
+| GET | `/orgs/{slug}` | Public for public organizations | Read a public organization profile | Returns the public profile or 404 for a private organization | orgsBySlug |
+| GET | `/orgs/{slug}/members` | Public for public organizations | List visible organization members | Respects the organization's member visibility preference and each member's public profile visibility | orgsBySlugMembers |
+| GET | `/orgs/{slug}/repos` | Public for public organizations | List public organization repositories | Returns public repository summaries | orgsBySlugRepos |
+| GET | `/users/{username}` | Public for public profiles | Read a privacy-filtered user profile | Returns only fields allowed by the profile's visibility settings | usersByUsername |
+| GET | `/users/{username}/followers` | Public for public profiles | List public followers | Returns privacy-filtered public profile summaries | usersByUsernameFollowers |
+| GET | `/users/{username}/following` | Public for public profiles | List public followed users | Returns privacy-filtered public profile summaries | usersByUsernameFollowing |
+| GET | `/users/{username}/repos` | Public for public profiles | List public user repositories | Returns public repository summaries | usersByUsernameRepos |
+| POST | `/articles/{message_id}/cancel` | Server admin | Cancel an active article | No body; returns the message ID and cancelled state | - (write only) |
+| POST | `/groups/{group}/subscriptions` | Session | Subscribe to a group | Delivery mode and confirmation data; returns subscription state | - (write only) |
+| GET | `/groups/{group}/subscriptions` | Session or group moderator | List subscriptions or current membership | Returns caller membership; moderator scope returns paginated membership summaries | - (Authenticated) |
+| GET | `/groups/{group}/subscriptions/requests` | Assigned group moderator or server admin | List confirmed pending membership requests for a public moderated-membership group | Pagination; returns request ID, requester username, request time, and optional plain-text comment; does not expose requester email | - (Authenticated) |
+| POST | `/groups/{group}/subscriptions/requests/{subscription_id}` | Assigned group moderator or server admin | Approve or reject a confirmed pending membership request | JSON `decision` is `approve` or `reject`; returns the resulting request state; decisions are audited | - (write only) |
+| PATCH | `/groups/{group}/subscriptions` | Session | Change own delivery preferences | Delivery mode and tag preferences; returns updated membership | - (write only) |
+| DELETE | `/groups/{group}/subscriptions` | Session or group moderator | Unsubscribe self or remove a member | Returns operation result without disclosing unrelated membership data | - (write only) |
+| GET, POST, PATCH, DELETE | `/groups/{group}/subscribers` | Server admin or authorized group manager | List, add, update, or remove a subscriber | GET is paginated; POST accepts one user ID or email and delivery mode; PATCH changes a subscriber's delivery mode; DELETE accepts a user ID | - (Authenticated) |
+| POST | `/groups/{group}/subscribers/import` | Server admin or authorized group manager | Import subscriber delivery settings | CSV with `user_id,delivery_mode` header; optional `dry_run`; returns imported, skipped, and invalid row counts | - (write only) |
+| POST | `/groups/{group}/senders/{action}` | Server admin or authorized group manager | Add or remove a sender hold rule | Action is `hold` or `unhold`; JSON `sender_pattern`; returns the updated rule summary | - (write only) |
+| GET | `/groups/{group}/moderation` | Assigned moderator or admin | List held articles | Pagination; returns pending article summaries | - (Authenticated) |
+| POST | `/groups/{group}/moderation/{message_id}` | Assigned moderator or admin | Approve or reject a held article | Decision and optional reason; returns updated moderation state | - (write only) |
+| GET, POST | `/server/{admin_path}/groups/{group}/moderators` | Server admin session; POST requires CSRF | List, promote, or demote a group's moderators | POST accepts `username` and `action` (`grant` or `revoke`); grants require an active, verified user | - (Authenticated) |
+| GET | `/peers` | Server admin | List configured peers | Pagination/status filters; returns peer summaries without secrets | - (Authenticated) |
+| POST | `/peers` | Server admin | Add a peer | Peer connection and wildmat settings; returns peer summary | - (write only) |
+| GET | `/peers/{peer}` | Server admin | Read peer status | Returns configuration summary and connection status | - (Authenticated) |
+| PATCH | `/peers/{peer}` | Server admin | Update a peer | Partial peer settings; returns peer summary | - (write only) |
+| DELETE | `/peers/{peer}` | Server admin | Remove a peer | Returns deletion result | - (write only) |
+| POST | `/peers/{peer}/test` | Server admin | Test NNTP connectivity and authentication | No body; returns bounded handshake result | - (write only) |
+| GET | `/server/{admin_path}/nodes` | Server admin bearer token | List cluster nodes | Returns node identity, public URL, status, version, and heartbeat time; private IPs are omitted | - (Authenticated) |
+| POST | `/server/{admin_path}/nodes/tokens` | Server admin bearer token | Generate a one-time cluster join token | Required joining hostname and optional label; returns plaintext token once and expiry | - (write only) |
+| POST | `/server/{admin_path}/nodes/join` | One-time join token | Register a joining node | Requires matching application version; consumes the token atomically with node registration | - (write only) |
+| POST | `/server/{admin_path}/nodes/leave` | Server admin bearer token | Remove this node from the cluster | Removes only the current node | - (write only) |
+| GET | `/server/{admin_path}/nodes/{node}` | Server admin bearer token | Read cluster node details | Returns node metadata and system, database, and Tor status | - (Authenticated) |
+| GET, PATCH | `/server/{admin_path}/nodes/settings` | Server admin bearer token | Read or update this node's identity settings | ID is immutable after joining; display name and validated public HTTPS URL are configurable | - (Authenticated) |
+| GET | `/server/auth/ldap` | Public | List enabled LDAP login providers | Returns provider IDs and display names only | serverAuthLdap |
+| POST | `/server/auth/ldap/{provider}` | Public | Authenticate against an enabled LDAP provider | Accepts username and password; returns a bearer token, a short-lived MFA challenge, or a browser username-confirmation requirement | - (write only) |
+| GET | `/server/{admin_path}/users/invites` | Server admin bearer token | List user invite summaries | Returns username, status, expiration, and use limits; never returns token hashes or previously issued codes | - (Authenticated) |
+| POST | `/server/{admin_path}/users/invites` | Server admin bearer token | Create a single-use user invite | JSON username and optional RFC3339 expiration; returns invite ID and raw code once | - (write only) |
+| GET | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Read a user invite summary | Returns status and expiration without the code or token hash | - (Authenticated) |
+| DELETE | `/server/{admin_path}/users/invites/{id}` | Server admin bearer token | Revoke an active user invite | Marks the invite revoked and preserves its status history | - (write only) |
+| GET, PATCH | `/users/settings` | Regular-user bearer token | Read or partially update the account settings fields defined by AI.md | Returns the caller's account settings; PATCH accepts only documented fields | - (Authenticated) |
+| GET, PATCH | `/users/settings/privacy` | Regular-user bearer token | Read or partially update privacy preferences | Returns or updates the caller's flat privacy settings object | - (Authenticated) |
+| GET, PATCH | `/users/settings/appearance` | Regular-user bearer token | Read or partially update appearance preferences | Returns or updates the caller's flat appearance settings object, including date and time formats | - (Authenticated) |
 | POST | `/server/auth/password/change-required` | Restricted administrator session with CSRF token | Set a new password under the current policy, consume password history, rotate the session, and return `{ "changed": true }` |
-| GET, POST | `/server/{admin_path}/roles` | Server admin | List roles or create a custom role | Custom roles use canonical permissions; built-in roles are immutable |
-| GET, PATCH, DELETE | `/server/{admin_path}/roles/{id}` | Server admin | Read, update, or delete a role | Built-ins cannot change; deletion requires a replacement role and reassigns users transactionally |
-| PUT | `/server/{admin_path}/moderation/users/{id}/role` | Server admin | Assign an existing regular-user role | Accepts `{ "role": "name" }` and audits the role change |
-| GET, POST | `/server/client-admin/users` | Server admin | List users or create an invitation | GET is paginated; POST accepts username and email and returns a one-time invite path |
-| PATCH | `/server/client-admin/users/{user_id}` | Server admin | Suspend or unsuspend a user | JSON `suspended` boolean; returns the updated state |
-| GET, POST | `/orgs/{slug}/invites` | Organization owner or admin | List pending invitations or send an invitation email | POST accepts email, role, and optional RFC3339 expiry; raw token is never returned |
-| DELETE | `/orgs/{slug}/invites/{invite_id}` | Organization owner or admin | Revoke a pending invitation | Returns 404 when the invitation is absent or no longer pending |
-| GET | `/orgs/{slug}/security/sessions` | Organization owner or admin | List active member sessions | Paginated session IDs, user IDs, usernames, activity timestamps, IP addresses, and user agents; no credentials |
-| DELETE | `/orgs/{slug}/security/sessions/{session_id}` | Organization owner or admin | End a member session | An admin cannot end an owner's session |
-| DELETE | `/orgs/{slug}/members/me` | Organization member | Leave the organization | The last owner must transfer ownership first |
-| POST | `/orgs/invite/accept/{token}` | Verified signed-in user | Accept an organization invitation | Email must match; invalid and consumed tokens return 404 |
-| GET, PUT | `/orgs/{slug}/email` | Organization owner or admin | Read organization email state or request an email change | GET includes verification state and notification preferences; PUT accepts `{ "email": "…" }` and returns `202` while verification is pending |
-| POST | `/orgs/{slug}/transfer` | Organization owner with password confirmation | Transfer organization ownership | JSON `user_id` and current password; returns the completed transfer state |
-| POST | `/server/{admin_path}/orgs` | Server admin | Create an organization | Organization settings; returns the created organization |
-| POST | `/server/{admin_path}/orgs/invites` | Server admin session with CSRF | Create an organization invite code | No body; returns a one-time creation code |
-| GET, PATCH | `/server/{admin_path}/network/geoip` | Server admin bearer token | Read or save GeoIP country settings | GET returns settings and presets; PATCH accepts updated settings and returns the saved configuration |
-| GET | `/server/{admin_path}/reports` | Server admin session | Search sanitized browser reports | Optional type, date, and source filters; returns up to 500 sanitized entries |
-| GET | `/server/{admin_path}/reports/{type}` | Server admin session | Filter sanitized reports by type | Optional date and source filters; returns up to 500 matching entries |
-| POST | `/server/{admin_path}/moderation/users/{id}/sessions/revoke` | Server admin bearer token | Revoke a user's active sessions | No body; returns the number of revoked sessions |
-| POST | `/server/{admin_path}/security/auth/oidc/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an OIDC identity | Accepts account type, local username, and stable external subject; rejects duplicate links |
-| POST | `/server/{admin_path}/security/auth/ldap/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an LDAP identity | Accepts account type, local username, and stable external subject; rejects duplicate links |
-| POST | `/server/{admin_path}/security/auth/saml/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to a SAML identity | Accepts account type, local username, and stable external subject; rejects duplicate links |
-| POST | `/imports/{format}` | Server admin | Import INN, Mailman 2/3, or mbox data | Format-specific source options and dry-run flags; returns counts and errors |
-| GET | `/webhooks` | Server admin | List webhooks | Pagination; returns endpoint metadata with secrets redacted |
-| POST | `/webhooks` | Server admin | Add a webhook | URL, events, and signing secret; returns endpoint metadata |
-| GET | `/webhooks/{webhook}` | Server admin | Read webhook status and recent deliveries | Returns metadata and bounded delivery history |
-| PATCH | `/webhooks/{webhook}` | Server admin | Update or enable a webhook | Partial settings; returns endpoint metadata |
-| DELETE | `/webhooks/{webhook}` | Server admin | Remove a webhook | Returns deletion result |
-| GET | `/audit-logs` | Server admin | Search audit events | Actor, resource, time, and pagination filters; returns events |
-| GET | `/audit-logs/export` | Server admin | Export audit events | Date/filter query; returns CSV or JSON download |
-| GET | `/server/status` | Server admin | Read operational status | Returns listener, queue, storage, peer, and bounce summaries |
-| POST | `/server/config/reload` | Server admin | Request config reload | No body; returns reload result and pending-restart settings |
-| GET, POST | `/server/{admin_path}/compliance/breaches` | Server admin | List or report breaches | POST accepts the complete breach model and returns the recorded breach |
-| GET, PATCH | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server admin | Read or update a breach | PATCH accepts only the next lifecycle status and containment notes |
-| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/investigate` | Server admin | Start breach investigation | Records the lifecycle transition and audit event |
-| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/contain` | Server admin | Mark breach contained | Records the lifecycle transition and audit event |
-| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/notify` | Server admin | Send breach notifications | Queues notifications without disclosing user identities |
-| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/resolve` | Server admin | Resolve a breach | Records the lifecycle transition and audit event |
-| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/affected` | Server admin | Read affected-user counts | Returns aggregate counts only |
-| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/timeline` | Server admin | Read breach timeline | Returns lifecycle events and actor metadata |
-| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/report` | Server admin | Read breach report | Returns a bounded report without user identities |
-| GET | `/api/autodiscover` (unversioned) | Public | Discover API version, public origins, exposed overlay addresses, and published CLI/agent versions | Standard `{ok,data}` envelope; never includes credentials, admin path, or internal node addresses |
-| GET | `/cli/binaries/{filename}` | Public | Download a published CLI binary | Release binary is served only when its SHA-256 matches the operator-provided release manifest |
+| GET, POST | `/server/{admin_path}/roles` | Server admin | List roles or create a custom role | Custom roles use canonical permissions; built-in roles are immutable | - (Authenticated) |
+| GET, PATCH, DELETE | `/server/{admin_path}/roles/{id}` | Server admin | Read, update, or delete a role | Built-ins cannot change; deletion requires a replacement role and reassigns users transactionally | - (Authenticated) |
+| PUT | `/server/{admin_path}/moderation/users/{id}/role` | Server admin | Assign an existing regular-user role | Accepts `{ "role": "name" }` and audits the role change | - (write only) |
+| GET, POST | `/server/client-admin/users` | Server admin | List users or create an invitation | GET is paginated; POST accepts username and email and returns a one-time invite path | - (Authenticated) |
+| PATCH | `/server/client-admin/users/{user_id}` | Server admin | Suspend or unsuspend a user | JSON `suspended` boolean; returns the updated state | - (write only) |
+| GET, POST | `/orgs/{slug}/invites` | Organization owner or admin | List pending invitations or send an invitation email | POST accepts email, role, and optional RFC3339 expiry; raw token is never returned | - (Authenticated) |
+| DELETE | `/orgs/{slug}/invites/{invite_id}` | Organization owner or admin | Revoke a pending invitation | Returns 404 when the invitation is absent or no longer pending | - (write only) |
+| GET | `/orgs/{slug}/security/sessions` | Organization owner or admin | List active member sessions | Paginated session IDs, user IDs, usernames, activity timestamps, IP addresses, and user agents; no credentials | - (Authenticated) |
+| DELETE | `/orgs/{slug}/security/sessions/{session_id}` | Organization owner or admin | End a member session | An admin cannot end an owner's session | - (write only) |
+| DELETE | `/orgs/{slug}/members/me` | Organization member | Leave the organization | The last owner must transfer ownership first | - (write only) |
+| POST | `/orgs/invite/accept/{token}` | Verified signed-in user | Accept an organization invitation | Email must match; invalid and consumed tokens return 404 | - (write only) |
+| GET, PUT | `/orgs/{slug}/email` | Organization owner or admin | Read organization email state or request an email change | GET includes verification state and notification preferences; PUT accepts `{ "email": "…" }` and returns `202` while verification is pending | - (Authenticated) |
+| POST | `/orgs/{slug}/transfer` | Organization owner with password confirmation | Transfer organization ownership | JSON `user_id` and current password; returns the completed transfer state | - (write only) |
+| POST | `/server/{admin_path}/orgs` | Server admin | Create an organization | Organization settings; returns the created organization | - (write only) |
+| POST | `/server/{admin_path}/orgs/invites` | Server admin session with CSRF | Create an organization invite code | No body; returns a one-time creation code | - (write only) |
+| GET, PATCH | `/server/{admin_path}/network/geoip` | Server admin bearer token | Read or save GeoIP country settings | GET returns settings and presets; PATCH accepts updated settings and returns the saved configuration | - (Authenticated) |
+| GET | `/server/{admin_path}/reports` | Server admin session | Search sanitized browser reports | Optional type, date, and source filters; returns up to 500 sanitized entries | - (Authenticated) |
+| GET | `/server/{admin_path}/reports/{type}` | Server admin session | Filter sanitized reports by type | Optional date and source filters; returns up to 500 matching entries | - (Authenticated) |
+| POST | `/server/{admin_path}/moderation/users/{id}/sessions/revoke` | Server admin bearer token | Revoke a user's active sessions | No body; returns the number of revoked sessions | - (write only) |
+| POST | `/server/{admin_path}/security/auth/oidc/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an OIDC identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
+| POST | `/server/{admin_path}/security/auth/ldap/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an LDAP identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
+| POST | `/server/{admin_path}/security/auth/saml/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to a SAML identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
+| POST | `/imports/{format}` | Server admin | Import INN, Mailman 2/3, or mbox data | Format-specific source options and dry-run flags; returns counts and errors | - (write only) |
+| GET | `/webhooks` | Server admin | List webhooks | Pagination; returns endpoint metadata with secrets redacted | - (Authenticated) |
+| POST | `/webhooks` | Server admin | Add a webhook | URL, events, and signing secret; returns endpoint metadata | - (write only) |
+| GET | `/webhooks/{webhook}` | Server admin | Read webhook status and recent deliveries | Returns metadata and bounded delivery history | - (Authenticated) |
+| PATCH | `/webhooks/{webhook}` | Server admin | Update or enable a webhook | Partial settings; returns endpoint metadata | - (write only) |
+| DELETE | `/webhooks/{webhook}` | Server admin | Remove a webhook | Returns deletion result | - (write only) |
+| GET | `/audit-logs` | Server admin | Search audit events | Actor, resource, time, and pagination filters; returns events | - (Authenticated) |
+| GET | `/audit-logs/export` | Server admin | Export audit events | Date/filter query; returns CSV or JSON download | - (Authenticated) |
+| GET | `/server/status` | Server admin | Read operational status | Returns listener, queue, storage, peer, and bounce summaries | - (Authenticated) |
+| POST | `/server/config/reload` | Server admin | Request config reload | No body; returns reload result and pending-restart settings | - (write only) |
+| GET, PUT, DELETE | `/server/{admin_path}/security/policy` | Server admin session or bearer token | Read, replace, or reset the operator disclosure policy | JSON response contains the effective Markdown and `is_default`; PUT accepts a policy up to 65,536 UTF-8 bytes | - (Authenticated) |
+| GET, POST | `/server/{admin_path}/compliance/breaches` | Server admin | List or report breaches | POST accepts the complete breach model and returns the recorded breach | - (Authenticated) |
+| GET, PATCH | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server admin | Read or update a breach | PATCH accepts only the next lifecycle status and containment notes | - (Authenticated) |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/investigate` | Server admin | Start breach investigation | Records the lifecycle transition and audit event | - (write only) |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/contain` | Server admin | Mark breach contained | Records the lifecycle transition and audit event | - (write only) |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/notify` | Server admin | Send breach notifications | Queues notifications without disclosing user identities | - (write only) |
+| POST | `/server/{admin_path}/compliance/breaches/{breach_id}/resolve` | Server admin | Resolve a breach | Records the lifecycle transition and audit event | - (write only) |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/affected` | Server admin | Read affected-user counts | Returns aggregate counts only | - (Authenticated) |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/timeline` | Server admin | Read breach timeline | Returns lifecycle events and actor metadata | - (Authenticated) |
+| GET | `/server/{admin_path}/compliance/breaches/{breach_id}/report` | Server admin | Read breach report | Returns a bounded report without user identities | - (Authenticated) |
+| GET | `/api/autodiscover` (unversioned) | Public | Discover API version, public origins, exposed overlay addresses, and published CLI/agent versions | Standard `{ok,data}` envelope; never includes credentials, admin path, or internal node addresses | apiAutodiscover |
+| GET | `/cli/binaries/{filename}` | Public | Download a published CLI binary | Release binary is served only when its SHA-256 matches the operator-provided release manifest | - (Binary) |
 
 NNTP, NNTPS, SMTP, Tor, and I2P protocol surfaces are not HTTP API routes; their command and wire behavior is specified in the corresponding AI.md PARTs and SPEC.md overrides.
-
 ### Page routes
 
 These explicit-method rows inventory server-rendered pages and form actions that are not fully listed in the template route tables. Their fields, CSRF rules, state changes, and responses follow the corresponding AI.md PART.
@@ -393,6 +401,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/security/settings` | Server administrator session; CSRF required | Save account lockout, IP blocking, trusted IP, and blocklist settings; redirect back with a status message |
 | POST | `/server/{admin_path}/security/firewall` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/policy` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/security/policy/reset` | Server administrator session; CSRF required | Restore the built-in disclosure policy and return to the policy editor |
 | POST | `/server/{admin_path}/security/ratelimit` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/reports/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/thanks` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |

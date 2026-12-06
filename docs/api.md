@@ -45,6 +45,13 @@ The `contact` resource returns and partially updates `enabled`,
 `recipient_email`, `captcha`, and `success_message`; the recipient address is
 stored as `server.contact.general.email`, and an invalid address returns 422.
 
+The disclosure-policy API at `/api/v1/server/{admin_path}/security/policy`
+requires an administrator session with CSRF verification or an administrator
+bearer token. GET returns the effective Markdown and `is_default`; PUT accepts
+`{"policy":"..."}` with a maximum of 65,536 UTF-8 bytes; DELETE restores the
+built-in policy. The server-rendered editor also has a CSRF-protected Reset to
+default action.
+
 Health JSON reports project/build/runtime metadata, enabled features, cached
 component checks, and aggregate request statistics. `healthy`, `degraded`, and
 `unhealthy` are the only overall status values. A degraded dataset leaves the
@@ -439,14 +446,28 @@ Swagger UI is at `/server/docs/swagger`. The browser GraphQL page is
 native GET form works without JavaScript; JavaScript enhances it with a POST
 request and an inline result view.
 
-The GraphQL schema currently exposes only public `groups` and
-`articles(group: String!)` queries. Group results include the posting and
-non-member posting policies. For example:
+The read-only GraphQL schema is derived from the same OpenAPI operation IDs,
+parameters, and typed `data` response schemas. It contains one field per public
+read operation. Operator, owner, token-gated, personalized, state-changing,
+binary, document, and transport reads are excluded. The field names are
+`apiAutodiscover`, `articlesSearch`, `articlesByMessageId`, `groups`,
+`groupsByGroup`, `groupsByGroupArticles`, `orgs`, `orgsBySlug`,
+`orgsBySlugMembers`, `orgsBySlugRepos`, `serverAbout`, `serverAuthLdap`,
+`serverDpo`, `serverHelp`, `serverHelpMcp`, `serverPrivacy`, `serverSecurity`,
+`serverSecurityPolicy`, `serverSecurityThanks`, `serverTerms`, `usersByUsername`,
+`usersByUsernameFollowers`, `usersByUsernameFollowing`,
+`usersByUsernameRepos`, and `health`. Health is one field; its dynamic checks
+and stats maps are sorted lists of named entries. All other arguments use the
+OpenAPI path/query parameter types, with required arguments marked non-null.
+
+Execution failures preserve the REST error code and HTTP status in GraphQL
+`errors[].extensions.code` and `errors[].extensions.status`. The endpoint
+returns GraphQL's standard `data` and `errors` envelope. For example:
 
 ```graphql
 {
   groups { name description postingPolicy nonMemberPolicy articleHigh articleLow }
-  articles(group: "comp.example") { messageId subject from date number }
+  groupsByGroupArticles(group: "comp.example") { messageId subject from date number }
 }
 ```
 

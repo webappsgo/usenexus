@@ -445,6 +445,9 @@ The implemented configuration fields are:
 | `server.address` | string | `[::]` | Yes | HTTP bind address; the every-start `LISTEN` variable or `--address` flag overrides it. |
 | `server.port` | integer | `80` | Yes | HTTP port; `PORT` or `--port` overrides it. |
 | `server.https_port` | integer | `443` | Yes | Direct HTTPS listener for automatic TLS certificates. Set to `0` when a trusted front-end terminates HTTPS. |
+| `server.cluster.id` / `.display_name` / `.public_url` | string | empty | No | Node identity and advertised URL; configure an ID and display name for joined cluster nodes. |
+| `server.daemonize` / `.pidfile` | boolean | false / true | Yes | Daemon and PID-file behavior for supported service launches. |
+| `server.i18n.default_language` / `.available_languages` | string / array[string] | `en` / built-in languages | No | Default UI language and languages offered by the application. |
 | `server.trusted_proxies.additional` | array[string] | `[]` | No | Up to 256 additional proxy IPs, CIDRs, or DNS names allowed to supply forwarding headers. Private and loopback peers are trusted by default. DNS names are refreshed every five minutes. |
 | `server.trusted_proxies.client_ip_header` | string | `auto` | No | Selects `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, or `X-Client-IP`; pin to the header your front proxy overwrites or appends. |
 | `server.security.allowlist` | array[string] | `[]` | No | Trusted IP addresses or CIDRs that bypass IP enforcement and rate limits, but never authentication, authorization, or CSRF checks. |
@@ -478,6 +481,18 @@ The implemented configuration fields are:
 | `server.metrics.loki.max_entries` / `.max_age` | varies by setting | `1000` / `1h` | No | Bounds the in-memory sanitized log buffer. The separate optional outbound Loki sink is configured under `server.logs.remote.loki`; status endpoints never return log content or sink details. |
 | `server.metrics.duration_buckets` / `.size_buckets` | array[number] | standard buckets | No | Histogram buckets for HTTP request duration and size metrics. |
 | `server.mode` | string | `production` | No | Effective mode priority is `--mode`, `MODE`, `server.mode`, then `production`. `dev`/`devel` normalize to `development`; `prod` normalizes to `production`. |
+| `server.limits.read_timeout` / `.write_timeout` / `.idle_timeout` | duration | `30s` / `30s` / `120s` | No | HTTP server connection timeouts. |
+| `server.update.branch` | string | `stable` | No | Release channel used by update checks. |
+| `server.update.auto_install` / `.defer_days` | boolean / integer | false / 0 | No | Update installation policy and administrator deferral period. |
+| `server.update.cli_min_version` / `.agent_min_version` | string | empty | No | Optional minimum supported client versions. |
+| `server.backup.encryption.enabled` | boolean | false | No | Enables encrypted backup archives; the password is held in `secrets.yml`. |
+| `server.backup.retention.max_backups` / `.keep_weekly` / `.keep_monthly` / `.keep_yearly` | integer | `1` / `0` / `0` / `0` | No | Backup retention counts by frequency. |
+| `server.backup.retention.max_total_size` | size or percentage | `10%` | No | Maximum total backup storage allocation. |
+| `server.restore.max_file_size` / `.max_ratio` | size / integer | `512M` / `100` | No | Per-file extraction limit and maximum expansion ratio. |
+| `server.import.max_archive_size` / `.max_expanded_size` / `.max_files` / `.max_file_size` / `.max_ratio` | varies by setting | `1G` / `4G` / `10000` / `512M` / `100` | No | Limits archive-based import and extracted source files. |
+| `server.maintenance.cleanup.disk_threshold` / `.log_retention_days` | integer | `90` / `7` | No | Disk usage threshold and log retention used by maintenance cleanup. |
+| `server.compliance.*` | boolean map | supported frameworks default false | No | Per-framework compliance declarations, including GDPR, CCPA, HIPAA, SOC 2, PCI DSS, ISO 27001, FedRAMP, LGPD, PIPEDA, APPI, and PDPA. |
+| `server.orgs.enabled` / `.creation.mode` / `.profile.default_visibility` / `.members.default_role` / `.members.require_2fa` / `.members.allow_invites` | varies by setting | true / `open` / `public` / `member` / false / true | No | Organization creation, profile visibility, member role, MFA, and invitations. |
 | `server.fqdn` | string | empty | No | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
 | `server.public_origin` | string | empty | No | Trusted absolute HTTPS origin for account activation links. When empty, user activation links use the first valid hostname in `DOMAIN`. |
 | `server.ssl.enabled` | boolean | `false` | Yes | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available; direct HTTPS uses the separate `server.https_port` listener. |
@@ -549,6 +564,14 @@ The implemented configuration fields are:
 | `server.database.driver` | string | `sqlite` | Yes | Database driver. The URL scheme selects the driver when `server.database.url` is configured. |
 | `server.database.url` | string | empty | Yes | Database connection URL. `DATABASE_URL` can seed this value on first run. |
 | `web.base_url` | string | empty | No | Public origin used when constructing absolute account verification and password-reset links. |
+| `web.cors` | string | `*` | No | CORS origin policy; deployment and trusted-proxy rules determine effective origins. |
+| `web.announcements.enabled` / `.messages` | boolean / array[object] | true / `[]` | No | Site-wide timed notices; see the announcement behavior described above. |
+| `web.robots.allow` / `.deny` | array[string] | `[/, /api]` / `[/server/administration]` | No | Paths written to the generated robots policy. |
+| `web.reports.rate_limit_per_minute` / `.rate_limit_per_ip_burst` | integer | `60` / `10` | No | Content Security Policy report ingestion limits. |
+| `web.csp.reports_enabled` / `.reports_sample_rate` | boolean / number | true / `1` | No | Controls CSP report collection and sampling. |
+| `output.color` / `.emoji` | boolean or unset | unset | No | Per-process console output preferences; environment and terminal capability may affect the effective value. |
+| `mongodb.url` / `.database` / `.replica_set` / `.max_pool_size` / `.min_pool_size` | varies by setting | empty / empty / empty / 0 / 0 | Yes | Optional document database connection settings; `mongodb.url` credentials must use the secret configuration path. |
+| `web.security.policy` | string | empty | No | Operator disclosure policy in Markdown. Blank uses the built-in policy; non-empty values are limited to 65,536 UTF-8 bytes and sanitized before rendering. |
 
 #### External identity providers
 
@@ -641,6 +664,43 @@ to these settings are reloaded without a server restart.
 | `server.auth.saml.providers[].slo_enabled` | boolean | `true` | No | Enables SP-initiated and IdP-initiated single logout. |
 | `server.auth.saml.providers[].idp_slo_url` | URL | empty | No | IdP single-logout endpoint. |
 | `server.auth.saml.providers[].allow_idp_initiated` | boolean | `false` | No | Allows unsolicited IdP-initiated login responses. |
+
+#### Tor and I2P
+
+Tor and I2P settings are read from `server.tor` and `server.i2p`. Changes are
+applied through the overlay manager without restarting the usenexus server;
+the manager may restart the Tor process or replace the I2P session.
+
+| Setting | Type | Default | Restart needed? | Meaning |
+|---|---|---|---|---|
+| `server.tor.binary` | path | automatic detection | No | Tor executable; an empty value searches the supported executable locations. |
+| `server.tor.expose` | boolean | `false` | No | Allows the configured onion address to be advertised where the request behavior permits it. |
+| `server.tor.contact_email` | email address | empty | No | Contact shown on Tor responses; no clearnet contact is substituted when empty. |
+| `server.tor.use_network` | boolean | `false` | No | Enables Tor network access for the managed daemon. |
+| `server.tor.allow_user_preference` | boolean | `true` | No | Allows the Tor user preference configured for the managed daemon. |
+| `server.tor.max_circuits` | integer | `32` | No | Maximum pending client circuits; valid range is 1–128. |
+| `server.tor.startup_timeout` | integer seconds | `60` | No | Maximum time to wait for the managed Tor process to start. |
+| `server.tor.circuit_timeout` | integer seconds | `60` | No | Tor circuit build timeout; valid range is 10–300 seconds. |
+| `server.tor.bootstrap_timeout` | integer seconds | `180` | No | Maximum time to wait for Tor bootstrap; valid range is 30–600 seconds. |
+| `server.tor.safe_logging` | boolean | `true` | No | Enables the managed daemon's safe logging policy. |
+| `server.tor.max_streams_per_circuit` | integer | `100` | No | Stream limit for each Tor circuit; valid range is 10–500. |
+| `server.tor.close_circuit_on_stream_limit` | boolean | `true` | No | Closes a circuit after its stream limit is reached. |
+| `server.tor.bandwidth_rate` | size per second | `1 MB` | No | Managed Tor bandwidth rate. |
+| `server.tor.bandwidth_burst` | size per second | `2 MB` | No | Managed Tor burst rate; must be at least the configured bandwidth rate. |
+| `server.tor.max_monthly_bandwidth` | size or `unlimited` | `100 GB` | No | Monthly Tor traffic accounting limit. |
+| `server.tor.num_intro_points` | integer | `3` | No | Hidden-service introduction points; valid range is 3–10. |
+| `server.tor.virtual_port` | integer | `80` | No | Virtual port advertised by the hidden service; valid range is 1–65535. |
+| `server.i2p.enabled` | boolean | `true` in an application container; otherwise `false` | No | Activates the I2P eepsite when its provider is available. |
+| `server.i2p.expose` | boolean | `false` | No | Allows the configured I2P address to be advertised where request behavior permits it. |
+| `server.i2p.binary` | path | automatic detection | No | `i2pd` executable; an empty value searches the supported executable locations. |
+| `server.i2p.sam_address` | host:port | `127.0.0.1:7656` | No | Address of the I2P SAM bridge. |
+| `server.i2p.virtual_port` | integer | `80` | No | Virtual port advertised by the I2P eepsite; valid range is 1–65535. |
+| `server.i2p.inbound_length` | integer | `3` | No | Number of inbound tunnel hops; valid range is 0–7. |
+| `server.i2p.outbound_length` | integer | `3` | No | Number of outbound tunnel hops; valid range is 0–7. |
+| `server.i2p.inbound_quantity` | integer | `5` | No | Number of inbound tunnels; valid range is 1–16. |
+| `server.i2p.outbound_quantity` | integer | `5` | No | Number of outbound tunnels; valid range is 1–16. |
+| `server.i2p.signature_type` | integer | `7` | No | Destination signature type: `0` (DSA-SHA1) or `7` (EdDSA-Ed25519). |
+| `server.i2p.bootstrap_timeout` | integer seconds | `300` | No | Maximum time to wait for I2P bootstrap; valid range is 30–600 seconds. |
 
 For NNTPS, `server.ssl.enabled` must be `true` and `nntp.tls_port` must be
 greater than zero. STARTTLS on the plain NNTP listener also requires

@@ -76,9 +76,10 @@ Outbound SMTP supports account verification, password reset, and username
 reminders when a working relay is configured under
 `server.notifications.email.smtp`. Administrators can
 configure and test the relay at `/server/{admin_path}/email` and manage embedded
-email templates there. Environment overrides take precedence over saved SMTP
-settings. Without a working relay, email is disabled and registration skips
-verification. `realtime` delivery and daily, weekly, and threshold-triggered
+email templates there. `SMTP_*` variables seed the saved settings on first run
+only; later changes are ignored until the settings are changed in the admin
+panel or configuration files. Without a working relay, email is disabled and
+registration skips verification. `realtime` delivery and daily, weekly, and threshold-triggered
 `multipart/digest` messages are implemented. Email-based review remains
 incomplete. Inbound and queued outbound NNTP
 peer feeds use configured wildmat filters and per-group peering controls. Peer
