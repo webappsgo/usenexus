@@ -25,12 +25,16 @@ drift out of sync.
 
 project_name:     usenexus
 project_org:      webappsgo
+repository_url:   https://github.com/webappsgo/usenexus
 # FROZEN — set once at first-time setup, never edit
 internal_name:    usenexus
 internal_org:     webappsgo
 app_name:         usenexus
 maintainer_name:  webappsgo
 maintainer_email: git-admin@casjaysdev.pro
+
+The source repository is https://github.com/webappsgo/usenexus. There is
+currently no official product website.
 
 ## Business logic
 
@@ -261,6 +265,7 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | POST | `/server/{admin_path}/nodes/leave` | Server admin bearer token | Remove this node from the cluster | Removes only the current node | - (write only) |
 | GET | `/server/{admin_path}/nodes/{node}` | Server admin bearer token | Read cluster node details | Returns node metadata and system, database, and Tor status | - (Authenticated) |
 | GET, PATCH | `/server/{admin_path}/nodes/settings` | Server admin bearer token | Read or update this node's identity settings | ID is immutable after joining; display name and validated public HTTPS URL are configurable | - (Authenticated) |
+| GET, PATCH | `/server/{admin_path}/settings/cache` | Server admin bearer token | Read or update cache settings | Credential values are write-only; changes require a server restart | - (Authenticated) |
 | GET | `/server/auth/ldap` | Public | List enabled LDAP login providers | Returns provider IDs and display names only | serverAuthLdap |
 | POST | `/server/auth/ldap/{provider}` | Public | Authenticate against an enabled LDAP provider | Accepts username and password; returns a bearer token, a short-lived MFA challenge, or a browser username-confirmation requirement | - (write only) |
 | GET | `/server/{admin_path}/users/invites` | Server admin bearer token | List user invite summaries | Returns username, status, expiration, and use limits; never returns token hashes or previously issued codes | - (Authenticated) |
@@ -365,6 +370,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/auth/password/change-required` | Restricted administrator session with `must_change_password` | CSRF-protected password update and session rotation; see AI.md PART 11 |
 | POST | `/server/auth/subscriptions/confirm/{param}` | Session or one-time confirmation token, as required by the flow | Server-rendered form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/branding` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET, POST | `/server/{admin_path}/seo` | Server administrator session; POST requires CSRF | Manage validated search-engine verification codes and custom verification meta tags alongside branding and SEO settings |
 | POST | `/server/{admin_path}/announcements` | Server administrator session; CSRF required | Create or update site-wide announcement settings |
 | POST | `/server/{admin_path}/compliance/report` | Server administrator session; CSRF required | Queue a compliance report and redirect to the dashboard |
 | POST | `/server/{admin_path}/compliance/standards` | Server administrator session; CSRF required | Save a standard toggle and redirect to the dashboard |
@@ -417,6 +423,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/setup/services` | Setup token; CSRF required | Save optional service configuration |
 | POST | `/server/{admin_path}/setup/complete` | Setup token; CSRF required | Complete setup and render the completion page at the same URL |
 | POST | `/server/{admin_path}/settings` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/settings/cache` | Server administrator session; CSRF required | Save cache backend, connection, TLS, pool, prefix, TTL, and cluster settings; credential values are hidden and changes require restart |
 | POST | `/server/{admin_path}/ssl` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/updates` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/web` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -625,13 +632,15 @@ An **organization** is an administrative boundary that owns a set of newsgroups 
 
 Self-hosted deployments default to `open`.
 
-### Migration tool (`usenexus import`)
+### Migration tool (`usenexus-cli import`)
 
-A `usenexus import` subcommand (part of the `usenexus` server binary) handles one-time data import from INN and Mailman. All commands are idempotent — re-running skips already-imported `Message-ID`s and member addresses.
+The `usenexus-cli import` commands send authenticated requests to the server's administrator import API. Import source paths and database DSNs refer to files and databases accessible to the server process. All commands are idempotent — re-running skips already-imported `Message-ID`s and member addresses.
 
-**All import commands share:** dry-run mode (report what would change, touch nothing), progress output, skip-errors mode (log bad records and continue), and resume safety (Message-ID and member address deduplication means re-runs are safe).
+**All import commands share:** dry-run mode (report what would change, touch nothing), a final import summary, skip-errors mode (report bad records and continue), and resume safety (Message-ID and member address deduplication means re-runs are safe). The API returns a final result; it does not stream progress.
 
-#### `usenexus import inn`
+Mailman 3 lists that normalize to the same target group name are rejected before import, including same-named lists hosted on different domains.
+
+#### `usenexus-cli import inn`
 
 Imports an INN spool:
 1. Read INN `active` file → create newsgroups with high/low water marks
@@ -642,16 +651,16 @@ Imports an INN spool:
 
 Accepts: spool directory, active file, newsgroups file, optional peer config file, optional wildmat group filter.
 
-#### `usenexus import mailman2`
+#### `usenexus-cli import mailman2`
 
 Imports a Mailman 2.x installation:
-1. Parse each list's `config.pck` → create newsgroup preserving all settings (moderated, reply-to, footer, size limit, MIME policy, welcome/goodbye templates, announcement-only flag)
+1. Parse each list's `config.pck` → create a newsgroup with supported settings (moderation, reply-to, subject prefix, footer, size limit, MIME policy, welcome/goodbye/autoresponse text); Mailman 2 has no portable announcement-only setting
 2. Import member database → create subscriber records with delivery mode preserved
 3. Import mbox archive → inject articles with email→article conversion and Message-ID dedup
 
 Accepts: Mailman lists directory, optional single-list filter, option to skip archive import.
 
-#### `usenexus import mailman3`
+#### `usenexus-cli import mailman3`
 
 Imports a Mailman 3.x installation:
 1. Connect to Mailman 3 database (SQLite or PostgreSQL) → read list config and member records
@@ -660,7 +669,21 @@ Imports a Mailman 3.x installation:
 
 Accepts: database DSN, optional mbox file, optional single-list filter.
 
-#### `usenexus import mbox`
+List, domain, and site Mailman template URI overrides are imported when the
+server-side staging directory contains `mailman3-template-map.json`. Mailman
+resolves these scopes in list, domain, then site order. Its `templates` array
+maps each `{scope, context, name, uri_sha256}` tuple to a UTF-8 body file
+relative to the import root. Use `scope` `list` with the Mailman list ID,
+`domain` with the mail host, or `site` with an empty context. `uri_sha256` is
+the lowercase SHA-256 hex digest of the exact URI's UTF-8 bytes; the raw URI is
+not copied into the sidecar. For example,
+`{"templates":[{"scope":"list","context":"announce.example.test","name":"list:user:notice:welcome","uri_sha256":"<64 lowercase hex characters>","file":"templates/announce-welcome.txt"}]}`.
+The importer never fetches template URLs. Body files are confined to the import
+root and limited to 256 KiB each; unmapped custom templates fail the import
+unless `--skip-errors` is selected. Mailman built-in welcome and goodbye
+templates use the target's defaults when no custom URI is inherited.
+
+#### `usenexus-cli import mbox`
 
 Generic RFC 4155 mbox import into a named group. Accepts: mbox file path, target group name, option to create the group if it does not exist.
 
@@ -692,7 +715,7 @@ Generic RFC 4155 mbox import into a named group. Accepts: mbox file path, target
 
 ### Email templates
 
-usenexus uses the PART 18 standard template system. Required standard templates (see PART 18): `welcome`, `password_reset`, `password_reset_admin`, `email_verify`, `login_alert`, `security_alert`, `mfa_reminder`, `2fa_enabled`, `2fa_disabled`, `password_changed`, `backup_complete`, `backup_failed`, `ssl_expiring`, `ssl_renewed`, `scheduler_error`, `breach_notification`, `test`.
+usenexus uses the PART 18 standard template system. Required standard templates (see PART 18): `welcome`, `password_reset`, `password_reset_admin`, `email_verify`, `login_alert`, `security_alert`, `mfa_reminder`, `2fa_enabled`, `2fa_disabled`, `password_changed`, `backup_complete`, `backup_failed`, `ssl_expiring`, `ssl_renewed`, `scheduler_error`, `maintenance_recovered`, `breach_notification`, `test`.
 
 usenexus-specific additional templates (beyond the PART 18 standard set):
 

@@ -3,8 +3,10 @@
 [![CI](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml/badge.svg)](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/webappsgo/usenexus)](https://github.com/webappsgo/usenexus/releases)
 [![License](https://img.shields.io/github/license/webappsgo/usenexus)](LICENSE.md)
+[![Docs](https://readthedocs.org/projects/webappsgo-usenexus/badge/?version=latest)](https://webappsgo-usenexus.readthedocs.io)
 
-Source repository: [github.com/webappsgo/usenexus](https://github.com/webappsgo/usenexus).
+This is the source repository: [github.com/webappsgo/usenexus](https://github.com/webappsgo/usenexus).
+There is currently no official product website.
 
 usenexus is a self-hosted Usenet and mailing-list bridge. NNTP/NNTPS access,
 inbound email-to-group delivery, a shared web archive, subscriber accounts,
@@ -140,7 +142,8 @@ make build
 ```
 
 Start the server with defaults (HTTP port 80, HTTPS port 443, NNTP port 119,
-and inbound SMTP port 25 with fallback):
+and inbound SMTP port 25, which falls back to 2525 and then an OS-assigned
+port if it cannot bind):
 
 ```sh
 "$PROJECT_TMP_DIR/go/bin/usenexus"
@@ -149,7 +152,7 @@ and inbound SMTP port 25 with fallback):
 For unprivileged local ports:
 
 ```sh
-PORT=8080 HTTPS_PORT=8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/usenexus"
+PORT=8080,8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
 On first start the server creates its configuration and displays the one-time
@@ -238,17 +241,17 @@ Build in the required Go container with `make build`. The primary implementation
 backlog is in `TODO.AI.md`; `AI.md` defines the required project baseline and
 `SPEC.md` records project-specific overrides.
 
-Run the browser end-to-end suite through the Makefile test gate with
-`make test E2E=1`, or run the runner directly with `./tests/e2e.sh`. It requires
-Docker and runs the server and headless Chrome on an isolated Docker network
-with fixed internal IPs. It maps `usenexus.test` to the server inside both
-containers so email links use the test hostname. The runner also checks pages
-without JavaScript. Set `E2E_TIMEOUT` to change the per-container timeout; the
-default is 3600 seconds. On failure, it retains browser artifacts in its
-printed private temporary directory. The Go E2E test process has its own
-45-minute timeout. Set `E2E_TEST_FILTER` to a Go test-name regular expression
-to run a subset of the E2E tests; it defaults to `.` and runs the complete
-suite.
+Run the on-demand browser end-to-end suite separately with `./tests/e2e.sh`.
+It requires Docker and runs the server and headless Chrome on an isolated
+Docker network with fixed internal IPs. It maps `usenexus.test` to the server
+inside both containers so email links use the test hostname. It builds two
+server versions to verify service-worker update behavior. The runner also
+checks pages without JavaScript. Set `USENEXUS_E2E_TIMEOUT` to change the
+per-container timeout (default `3600` seconds). On failure, it retains browser
+artifacts in its printed private temporary directory. The Go E2E test process
+has its own 45-minute timeout. Set `USENEXUS_E2E_TEST_FILTER` to a Go test-name
+regular expression to run a subset of the E2E tests; it defaults to `.` and
+runs the complete suite.
 
 ## Disclaimer
 

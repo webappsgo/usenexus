@@ -16,7 +16,7 @@ protocol listeners that all start and stop together as one binary:
 | HTTP (web / API / admin) | 80 / 443 | `--port` / `PORT` env var |
 | NNTP plain | 119 | `--nntp-port` / `NNTP_PORT` env var |
 | NNTPS | 563 | `--nntps-port` / `NNTPS_PORT` env var |
-| SMTP inbound (optional) | 2525 (high-port default) | `--smtp-port` / `SMTP_IN_PORT` env var |
+| SMTP inbound (optional) | 25 (fallback: 2525, then OS-assigned) | `--smtp-port` / `SMTP_IN_PORT` env var |
 
 The server does not exit when a non-HTTP listener fails to bind — it logs
 the error, disables that protocol path, and continues. The HTTP listener

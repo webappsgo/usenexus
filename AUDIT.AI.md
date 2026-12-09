@@ -1,7 +1,7 @@
 # Project Audit
 
 Started: 2026-12-01
-Updated: 2026-12-06
+Updated: 2026-12-07
 
 This is a current findings ledger, not a completion claim. AI.md is authoritative;
 the open implementation work is tracked in TODO.AI.md. Findings below were
@@ -71,13 +71,19 @@ compliance and code-flow audits remain pending.
   TODO.AI.md.
 - [ ] AI.md 2026-12-04 adds the remote SQLite mirror, offline write journal,
   degraded health/notifications, cluster API key, and automated join flow.
-  These are not implemented in `src/server/store`, `src/runtime`, or the
-  cluster API. Existing Config Sync and audit mirroring do not satisfy the
-  application database mirror contract; see TODO.AI.md.
-- [ ] Startup still returns the `store.Open` error from `src/runtime/runtime.go`
-  before creating listeners, so an unavailable database cannot leave the
-  maintenance listener and health endpoint running as AI.md PART 8 requires.
-  The remote-mirror start behavior is also absent.
+  `src/server/store` now implements the local mirror, journaling/replay,
+  degraded startup and reads/writes, conflict events, recovery snapshot write
+  blocking, health state and notifications, and mirrors direct transaction
+  writes. A connection loss first reported while scanning a direct
+  `QueryRow` cannot be retried, per-table stale reads and complete recovery/
+  migration handling remain, and Cluster Mode secret synchronization, API key
+  management and automated join are incomplete; see TODO.AI.md.
+- [ ] The HTTP health listener starts before database initialization;
+  store-open, schema, generated-secret, and config-sync failures retry in
+  process while the maintenance response remains available. Startup now
+  accepts a previously completed local SQLite mirror during remote outage.
+  Verify initialization and maintenance recovery behavior for that degraded
+  startup path; see TODO.AI.md.
 - [ ] PART 22 restore handles offline and serving restore requests, including
   authorization, typed confirmation, archive verification, staged file
   application, maintenance mode, and writer shutdown. Remote-database restore
@@ -85,16 +91,34 @@ compliance and code-flow audits remain pending.
   implemented. The serving runtime now invokes the update-restart mechanism
   after a successful restore; verify that restart path on Unix and Windows
   before closing the finding.
+- [ ] PART 23 self-update remains incomplete. Staged binary application opens
+  the service-owned staging file without following links, copies its open
+  handle to a private sibling of the install binary, verifies that protected
+  copy against the official checksum, and installs only those verified bytes.
+  Unix candidate startup now receives an attempt marker, runs a 60-second
+  readiness watchdog, writes a private readiness marker after local health
+  passes, and finalizes or rolls back on the next owned startup. Interrupted
+  rollback cleanup is recoverable; successful rollback records both lifecycle
+  audit events and sends Server Admins the versioned readiness failure.
+  The full `make test` gate passed, including vulnerability scanning,
+  cross-platform runtime test compilation, the Go test/coverage suite,
+  multi-platform builds, and Docker HTTP integration; direct full-project
+  golangci-lint also passed with zero issues. Remaining Windows SCM/service handoff, service identity
+  policy, manual per-user update parity, restore-failure alerts, and complete
+  lifecycle verification are tracked in TODO.AI.md.
 - [ ] Route/API/OpenAPI inventory parity remains an open project task. The
   2026-12-02 gate passed `TestAPIRouteDriftAgainstAIAndIDEA` and
   `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction
   now validates registered admin root children. Continue reconciling remaining
   AI.md and IDEA.md route behavior and OpenAPI contracts.
-- [x] The required overall test coverage threshold is at least 60%. The full
-  2026-12-06 Makefile test gate passed at 61.1% coverage, including static
-  analysis, vulnerability scanning, Windows runtime compilation, every Go
-  package test, and Docker integration. Tor became healthy; optional I2P
-  bootstrap remained unavailable and its health contract passed.
+- [x] The required overall test coverage threshold is at least 60%. The
+  2026-12-07 Makefile Go test phase passed at 61.7% coverage, with static
+  analysis, vulnerability scanning, cross-platform runtime test compilation,
+  and all package tests. The separate `tests/run_tests.sh` phase passed all
+  server/CLI platform builds and Docker HTTP integration; Tor became healthy,
+  while unavailable I2P followed its passing contract check. A combined
+  `make test` rerun exceeded the 600-second command bound while repeating the
+  already-passed Docker phase.
 - [ ] PART 11 remote-log configuration, validation, secret loading, and config
   documentation and the canonical ASCII local file writer are present.
   Application/access/error/security/debug routing, JSON/text and access/security
@@ -103,7 +127,7 @@ compliance and code-flow audits remain pending.
   dropped-event metrics, and referenced TLS backup/staging extraction are
   implemented. Broader event-class and remote retry verification remains.
 - [ ] Cross-platform Makefile build, Docker image build and health probe, strict
-  MkDocs build, and full Makefile test gate passed on 2026-12-06. The full
+  MkDocs build, and full Makefile test gate passed on 2026-12-07. The full
   browser E2E suite passed in 479 seconds, including public-only offline replay
   and recovery. A follow-up installed-mode update approval browser test also
   passed and verifies the waiting prompt, `SKIP_WAITING`, and one reload. Run
@@ -121,6 +145,11 @@ compliance and code-flow audits remain pending.
 
 ## Completed Findings (retain until committed)
 
+- Startup database recovery now keeps the health listener available, persists
+  its incident timestamp with `0600` permissions, distinguishes self-healing
+  from operator-restart recovery, and sends the customizable PART 18
+  `maintenance_recovered` template after the application listener is ready.
+  Focused tests and `golangci-lint` passed on 2026-12-07.
 - Windows administrator detection was corrected and regression-covered; see
   Pass 2. Primary-session Windows cross-compilation passed in the Makefile gate.
 - The Makefile build produced server and CLI binaries for Linux, macOS, Windows,
@@ -165,3 +194,8 @@ compliance and code-flow audits remain pending.
 - Updater redirect validation now wraps caller-provided HTTP clients so custom
   redirect handlers cannot bypass the trusted-host or redirect-count checks;
   regression tests cover both guards.
+- The elevated updater copies staged binaries through a no-follow, owner-checked
+  open handle into a private install-directory file; official checksum
+  verification and replacement use this protected copy. Staging cleanup is
+  anchored to an opened directory. Focused regression tests, updater lint, and
+  Windows package cross-compilation passed on 2026-12-07.

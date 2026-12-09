@@ -36,31 +36,31 @@ TOR_WAIT=300 I2P_WAIT=600 REQUIRE_OVERLAY=1 tests/docker.sh
 
 `make build` writes binaries to `$PROJECT_TMP_DIR/go/bin/`; `make release`
 writes release artifacts to `$PROJECT_TMP_DIR/go/release/`. `make clean`
-removes only those two output directories. The basic integration runner builds
-its temporary test binaries and runtime state in a project-scoped run directory:
+removes only those two output directories. Run the Go suite, quality gates, and
+basic binary checks (which invoke `tests/run_tests.sh`) through the Makefile:
 
 ```sh
-tests/run_tests.sh
+make test
 ```
 
-Run the SSR, no-JavaScript, and full-browser end-to-end checks through the
-Makefile test gate with `make test E2E=1`, or invoke the runner directly:
+Run the SSR, no-JavaScript, and full-browser end-to-end checks separately from
+the commit gate by invoking the runner directly:
 
 ```sh
-make test E2E=1
+./tests/e2e.sh
 ```
-
-The runner can also be invoked directly with `./tests/e2e.sh`.
 
 This suite requires Docker and runs the test binary and headless Chrome on a
 task-created internal Docker network with fixed internal IPs. It maps
 `usenexus.test` to the application IP inside both containers so tests can follow
-email links using the test hostname. Runtime state and browser artifacts are
-stored in a private project-scoped temporary directory. The runner removes
-that directory after a passing run and retains it after failure, printing the
-artifact path to stderr. `E2E_TIMEOUT` sets the per-container timeout in
-seconds (default `3600`). The Go E2E test process has a separate 45-minute
-timeout. Set `E2E_TEST_FILTER` to a Go test-name regular expression to select
+email links using the test hostname. The runner builds two server binaries so
+the browser suite can verify a service-worker update between versions. Runtime
+state and browser artifacts are stored in a private project-scoped temporary
+directory. The runner removes that directory after a passing run and retains
+it after failure and prints the artifact path to stderr.
+`USENEXUS_E2E_TIMEOUT` sets the per-container timeout in seconds (default
+`3600`). The Go E2E test process has a separate 45-minute timeout. Set
+`USENEXUS_E2E_TEST_FILTER` to a Go test-name regular expression to select
 which E2E tests run; the default `.` matches the complete suite.
 
 The build and test scripts keep runtime data, logs, and disposable output under

@@ -111,6 +111,15 @@ documented writable fields and reports the active certificate source, expiry,
 and last renewal attempt without returning certificate or DNS credential
 material.
 
+The server-rendered `/server/{server.admin_path}/url` page configures trusted-
+proxy domain learning, its sample count and time window, change logging, live
+reload, and the fixed public origin used for account activation links. It lists
+detected domains and the inferred wildcard. Updates require an administrator
+session and CSRF token and apply without a restart. The bearer-authenticated
+`GET` and `PATCH /api/v1/server/{server.admin_path}/url/settings` endpoints
+expose the same settings; PATCH accepts partial updates and rejects unknown,
+readonly, or invalid values.
+
 The administrator-only server information page at
 `/server/{server.admin_path}/info` shows the running version, build metadata,
 Go version, operating system, architecture, server mode, and database driver.
@@ -191,6 +200,11 @@ count or total message-size threshold is reached. Message sizes accept
 human-readable units such as `1MB`; leaving a threshold at zero disables it.
 Group subject prefixes, footers, and reply-to settings also apply to digest
 messages.
+Realtime article and digest messages include per-group RFC 2369 headers.
+Subscribe and unsubscribe links send the corresponding email command, which
+still requires the recipient to confirm the emailed link. Archive links appear
+only when `server.public_origin` is configured. One-click RFC 8058 POST
+unsubscribe is not available yet.
 Peer ingestion is accepted only from enabled inbound peers over TLS. Peer
 wildmat filters and each group's peer-exchange setting control which groups
 receive incoming articles and which matching articles enter the durable
@@ -239,7 +253,9 @@ body fields, highlights template variables, offers variable insertion and
 autocomplete, and renders a live sample preview as the editor changes. Unknown
 variables are identified before saving; preview and Save remain ordinary
 server-rendered POST actions without JavaScript. Reset requires typing the
-template name. The
+template name. The embedded `maintenance_recovered` template is sent after
+self-healing recovery or a successful operator restart, with the cause,
+maintenance duration, recovery time, and resulting status. The
 API accepts bearer tokens only. Outbound SMTP settings
 and test-email controls are available on the browser page at
 `/server/{server.admin_path}/email` and through the corresponding email API
@@ -255,6 +271,13 @@ sessions or administrator bearer tokens. HTTP rate limits are configurable at
 `/api/v1/server/{server.admin_path}/security/ratelimit` API using an `adm_`
 Bearer token. Changes apply immediately and are saved with the server
 configuration.
+Cache settings are managed at `/server/{server.admin_path}/settings/cache`.
+The form covers the backend, connection fields, TLS files, pool behavior, key
+prefix, TTL, and Redis/Valkey Cluster seeds. URL and password values are
+write-only, can be explicitly cleared, and require a restart after changes.
+The bearer-authenticated `GET` and `PATCH
+/api/v1/server/{server.admin_path}/settings/cache` API returns only credential
+status and a redacted URL; changes also require a restart.
 Security disclosure reports use the separate `/server/{server.admin_path}/security/reports`
 triage page. Its detail form updates status, severity, researcher comment,
 disclosure date, and CVE ID. The bearer-only API supports paginated metadata
@@ -319,6 +342,8 @@ detail page, an administrator can send a one-hour reset link to the user's
 verified address by entering an audit reason. The administrator never sees the
 link or the new password. The action returns a conflict for an unverified
 account and does not re-enable a suspended account.
+Suspending an account revokes its active sessions. On the next sign-in attempt,
+the user sees a suspension notice only after entering the correct password.
 Without a working relay, email features are disabled and registration skips
 email verification.
 NNTP `AUTHINFO` over STARTTLS or NNTPS accepts verified, active regular-user
@@ -332,6 +357,11 @@ retention, email event defaults, database and disk alerts, and SSL expiry
 alerts. Saving it requires an admin session and CSRF token. The matching
 Bearer API is `GET` and `PATCH /api/v1/server/{admin_path}/notifications`;
 SMTP credentials are neither returned nor changed by this policy API.
+The built-in `database_check` task probes both database handles every minute
+and follows the configured failure count and repeat interval. `disk_check`
+runs every five minutes, checks the data, log, and backup volumes once each,
+and clears its alert state after usage falls at least five percentage points
+below the threshold.
 
 Each administrator has a personal notification center at
 `/server/{admin_path}/{admin_username}/notifications`. It lists the newest
@@ -396,3 +426,12 @@ and force certificate renewal.
 These actions are also available through the administrator domain API and
 require the active administrator session plus CSRF protection for mutations.
 See the [custom-domain guide](custom-domains.md) for user and organization setup.
+
+## Branding and SEO
+
+Manage the site title, page content, social metadata, and search-engine
+verification codes at `/server/{admin_path}/branding`; `/server/{admin_path}/seo`
+opens the SEO settings directly. Both routes render server-side and accept
+CSRF-protected form submissions. Provider codes and custom `name` or `property`
+tags are validated before saving, and only non-empty valid verification tags
+are rendered in page heads.

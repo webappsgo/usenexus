@@ -32,26 +32,36 @@ configured verification TTL, which defaults to 24 hours.
 After verification, point the hostname at the server. Use a CNAME for a
 subdomain or A/AAAA records for an apex domain. The DNS page lists the detected
 public IP addresses when available. `/server/healthz` exposes the same public IP
-information. A custom hostname serves its owner's public profile or public
-organization page; private profiles and organizations are not exposed through
-custom hostnames.
+information. Public IP discovery checks `ifcfg.us`, `ifconfig.co`,
+`ifconfig.me`, `api.ipify.org`, `icanhazip.com`, and
+`checkip.amazonaws.com` in that order, separately over IPv4 and IPv6. These
+lookups use plain HTTP because their bare IP response is used only for display
+and DNS guidance, never for credentials; only HTTP 200 responses containing a
+public address are accepted. If no external IPv6 lookup succeeds, the server
+may use a global IPv6 address from a local interface. A custom hostname serves
+its owner's public profile or public organization page; private profiles and
+organizations are not exposed through custom hostnames.
 
 ## TLS certificates
 
-The HTTPS listener defaults to port 443 (`server.https_port`). Verified,
-active custom domains can request an automatic Let's Encrypt certificate. The
-autocert manager serves HTTP-01 challenges on the HTTP listener and TLS-ALPN-01
-challenges on the HTTPS listener. Forward port 80 and/or 443 to usenexus when
-using those challenges.
+In dual-port mode, the second `server.port` value selects the HTTPS listener;
+in single-port mode, port 443 selects HTTPS unless `server.ssl.enabled`
+overrides the protocol. Verified, active custom domains can request an
+automatic Let's Encrypt certificate. The autocert manager serves HTTP-01
+challenges on the HTTP listener and TLS-ALPN-01 challenges on the HTTPS
+listener. Forward the selected HTTP and HTTPS ports to usenexus when using
+those challenges.
 
 For wildcard domains or deployments that cannot receive those challenges,
 choose **DNS-01 (Cloudflare)** and provide an active Cloudflare API token with
 zone read and DNS record edit access. usenexus validates the token, encrypts it
-with the installation key, and stores only the encrypted value in the database.
+with `server.security.encryption_key`, and stores only the encrypted value in
+the database.
 The token is reused for renewal and is never returned by domain APIs. Certificate
-and private-key material are encrypted at rest as well. Keep
-`{config_dir}/installation.secret` backed up and private; certificates and DNS
-credentials cannot be decrypted without it.
+and private-key material are encrypted at rest with the cluster-wide
+`installation_secret`; DNS credentials use `server.security.encryption_key`.
+Back up both secrets through the application backup process; losing either key
+makes its corresponding stored values unrecoverable.
 
 The default custom-domain SSL renewal scan runs daily at 04:00 in the configured
 scheduler timezone. Its renewal window is controlled by
@@ -63,7 +73,7 @@ runs daily at 05:00.
 
 ```yaml
 server:
-  https_port: 443 # HTTPS_PORT overrides this value.
+  port: "80,443"
   features:
     custom_domains:
       max_domains_per_user: 5
@@ -83,8 +93,10 @@ Set either limit to `0` for no per-owner limit. The environment overrides are
 `USENEXUS_CUSTOM_DOMAINS_MAX_PER_USER` and
 `USENEXUS_CUSTOM_DOMAINS_MAX_PER_ORG` (the longer
 `MAX_DOMAINS_PER_USER` and `MAX_DOMAINS_PER_ORG` names are also accepted).
-`require_ssl` redirects custom-domain HTTP requests to HTTPS. Set
-`https_port: 0` only when TLS is terminated by a trusted front-end proxy.
+`require_ssl` redirects custom-domain HTTP requests to HTTPS. For TLS
+termination at a trusted front-end proxy, configure a single HTTP listener and
+the proxy's forwarding headers; dual-port mode always redirects HTTP to the
+application's HTTPS listener.
 For a public-address proxy, add its IP, CIDR, or DNS name to
 `server.trusted_proxies.additional`; private and loopback peers are trusted by
 default. DNS entries refresh every five minutes.

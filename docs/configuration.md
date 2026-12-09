@@ -79,7 +79,7 @@ Every-start variables are read on each process start and are never saved:
 | `PORT` | HTTP listener port, including the dual-port form. |
 | `LISTEN` | HTTP listener address. |
 | `NNTP_PORT`, `NNTPS_PORT`, `SMTP_IN_PORT` | Project-specific every-start overrides for the NNTP, NNTPS, and inbound SMTP listener ports, as defined in `SPEC.md`. |
-| `DOMAIN` | Hostname override; a comma-separated list sets the primary and additional names. |
+| `DOMAIN` | Comma-separated hostnames. Entries normalize scheme, path, query, fragment, port, case, and trailing dot before validation; duplicates collapse. Invalid values and overlay addresses are skipped with one startup warning. |
 | `MODE`, `DEBUG` | Run mode and debug flag. |
 | `PID_FILE` | PID file path. |
 | `TZ` | Time zone used for formatting. |
@@ -119,8 +119,11 @@ If `server.yaml` exists and `server.yml` does not, startup renames it to
 `server.yml`. If both exist, `server.yml` is used. The legacy `yaml.d/`
 directory is renamed to `server.d/` when the new directory is absent; when
 both exist, `server.d/` is used. Legacy configuration keys are renamed in
-place with a byte-for-byte `.bak` copy beside the changed file. See the
-upgrade notes in the relevant key reference entries before removing backups.
+place with a byte-for-byte `.bak` copy beside the changed file. The legacy
+`server.https_port` key is folded into `server.port` as a quoted dual-port
+value when `server.port` contains one valid port; otherwise the legacy key is
+removed. See the upgrade notes in the relevant key reference entries before
+removing backups.
 
 ## Reference
 
@@ -235,7 +238,6 @@ These are example values; built-in defaults apply when a value is omitted:
 server:
   address: "[::]"
   port: 80
-  https_port: 443
   trusted_proxies:
     additional: []
     client_ip_header: auto
@@ -486,27 +488,68 @@ The implemented configuration fields are:
 | Field | Type | Default | Restart needed? | Notes |
 |---|---|---|---|---|
 | `server.address` | string | `[::]` | Yes | HTTP bind address; the every-start `LISTEN` variable or `--address` flag overrides it. |
-| `server.port` | integer | `80` | Yes | HTTP port; `PORT` or `--port` overrides it. |
-| `server.https_port` | integer | `443` | Yes | Direct HTTPS listener for automatic TLS certificates. Set to `0` when a trusted front-end terminates HTTPS. |
+| `server.port` | integer or comma-separated port pair | `80` (application container) or a random 64xxx port | Yes | One port selects HTTP (port `443` selects HTTPS-only unless `server.ssl.enabled` overrides it); two ports enable HTTP and HTTPS with HTTP redirect. `PORT` or `--port` overrides it. |
 | `server.cluster.id` / `.display_name` / `.public_url` | string | empty | No | Node identity and advertised URL; configure an ID and display name for joined cluster nodes. |
 | `server.daemonize` / `.pidfile` | boolean | false / true | Yes | Daemon and PID-file behavior for supported service launches. |
 | `server.i18n.default_language` / `.available_languages` | string / array[string] | `en` / built-in languages | No | Default UI language and languages offered by the application. |
 | `server.trusted_proxies.additional` | array[string] | `[]` | No | Up to 256 additional proxy IPs, CIDRs, or DNS names allowed to supply forwarding headers. Private and loopback peers are trusted by default. DNS names are refreshed every five minutes. |
 | `server.trusted_proxies.client_ip_header` | string | `auto` | No | Selects `X-Forwarded-For`, `Forwarded`, `CF-Connecting-IP`, `True-Client-IP`, `X-Real-IP`, or `X-Client-IP`; pin to the header your front proxy overwrites or appends. |
-| `server.security.allowlist` | array[string] | `[]` | No | Trusted IP addresses or CIDRs that bypass IP enforcement and rate limits, but never authentication, authorization, or CSRF checks. |
+| `server.security.allowlist` | array[object] | `[]` | No | Trusted IP entries that bypass IP enforcement and rate limits, but never authentication, authorization, or CSRF checks. |
+| `server.security.allowlist[].cidr` | CIDR string | required | No | IP address or network range trusted by the allowlist entry. |
+| `server.security.allowlist[].description` | string | empty | No | Operator label for the allowlist entry. |
+| `server.security.account_lockout.soft_lock_attempts` / `.soft_lock_window` / `.soft_lock_duration` | integer / duration / duration | `5` / `15m` / `15m` | No | Failed-login threshold, rolling window, and duration for a soft account lock. |
+| `server.security.account_lockout.hard_lock_attempts` / `.hard_lock_window` / `.hard_lock_duration` | integer / duration / duration | `10` / `1h` / `1h` | No | Failed-login threshold, rolling window, and duration for a hard account lock. |
+| `server.security.account_lockout.permanent_lock_attempts` / `.permanent_lock_window` | integer / duration | `15` / `24h` | No | Failed-login threshold and rolling window for a permanent account lock. |
+| `server.security.password.min_length` | integer | `8` | No | Minimum permitted account password length. |
+| `server.security.password.require_uppercase` / `.require_lowercase` / `.require_number` / `.require_special` | boolean | `false` | No | Optional password character-class requirements. |
+| `server.security.password.max_age_days` / `.history_count` | integer | `0` / `0` | No | Password expiration age and number of prior passwords rejected for reuse; zero disables each policy. |
+| `server.security.mfa.enabled` | boolean | `false` | No | Requires multi-factor authentication according to the configured methods and account policy. |
+| `server.security.mfa.methods` | array[string] | `[totp]` | No | Allowed MFA methods. |
+| `server.security.ip_block.enabled` / `.escalation` | boolean | `true` / `true` | No | Enables IP blocking and increasing durations after repeated enforcement events. |
+| `server.security.ip_block.first_duration` / `.max_duration` | duration | `1h` / `168h` | No | Initial and maximum duration of an IP block. |
+| `server.security.ip_blocks.history_retention_days` | integer | `90` | No | Days to retain released and expired IP-block history; active and permanent blocks are never purged. |
+| `server.security.reports.retention_days` | integer | `365` | No | Days after closure to retain security disclosure reports; open reports are retained. |
+| `server.security.tokens.default_expiry` / `.max_expiry` / `.rotation_reminder` | duration or `0` | `0` / `365d` / `90d` | No | Default token lifetime, maximum permitted lifetime, and rotation reminder interval. |
+| `server.security.blocklists.enabled` / `.auto_update` | boolean | `true` / `true` | No | Enables IP/domain blocklist enforcement and scheduled source refreshes. |
+| `server.security.blocklists.action` | string | `reject` | No | Rejects matches with HTTP 403 (`reject`) or silently closes the connection (`drop`). |
+| `server.security.blocklists.reject_message` | string | empty | No | Optional replacement text for the translated forbidden response. |
+| `server.security.blocklists.log_blocked` | boolean | `true` | No | Logs requests rejected by blocklist enforcement. |
+| `server.security.blocklists.extra_sources[].id` / `.type` / `.url` / `.format` / `.enabled` | string / string / URL / string / boolean | required / required / required / `auto` / `true` | No | Defines a downloaded blocklist source, its entry type and format, and whether it is active. |
 | `server.healthz.root.enabled` | boolean | `false` | No | Mounts `/healthz` as an exact content-negotiated alias of `/server/healthz`. |
 | `server.geoip.enabled` | boolean | `true` | No | Enables country lookups and country blocking. Missing databases and lookup errors fail open. |
 | `server.geoip.deny_countries` | array[string] | `[]` | No | Uppercase ISO 3166-1 alpha-2 country codes to block. |
 | `server.geoip.allow_countries` | array[string] | `[]` | No | If set, only these countries pass; this takes precedence over the deny list. |
 | `server.geoip.presets` | map | `{}` | No | Operator-authored country code lists; presets never apply until selected and reviewed. |
 | `server.rate_limit.read` | object | `120` requests / `60` seconds | No | Per-client read requests; valid authenticated tokens or sessions get an independent identity. |
+| `server.rate_limit.read.requests` / `.window` | integer | `120` / `60` | No | Read request limit and window length in seconds. |
 | `server.rate_limit.write` | object | `10` requests / `60` seconds | No | Per-client write requests. |
+| `server.rate_limit.write.requests` / `.window` | integer | `10` / `60` | No | Write request limit and window length in seconds. |
 | `server.rate_limit.health` | object | `120` requests / `60` seconds | No | Per-client health and status requests. |
+| `server.rate_limit.health.requests` / `.window` | integer | `120` / `60` | No | Health and status request limit and window length in seconds. |
 | `server.rate_limit.global_burst` | integer | `240` | No | Per-client ceiling across endpoint classes. |
 | `server.rate_limit.strict` | object | `10` requests / `900` seconds | No | Strict token and restore operations. |
+| `server.rate_limit.strict.requests` / `.window` | integer | `10` / `900` | No | Strict-operation request limit and window length in seconds. |
+| `server.rate_limit.auth_failures.requests` / `.window` | integer | `5` / `900` | No | Per-client authentication failure limit and window length in seconds. |
 | `server.rate_limit.auth.*` | varies by setting | login `5/900`, reset `3/3600`, registration `5/3600`, upload `10/3600` | No | Additional limits for sensitive authentication and upload routes. |
+| `server.rate_limit.auth.login.requests` / `.window` | integer | `5` / `900` | No | Per-client login failure limit and window length in seconds. |
+| `server.rate_limit.auth.password_reset.requests` / `.window` | integer | `3` / `3600` | No | Per-client password-reset limit and window length in seconds. |
+| `server.rate_limit.auth.registration.requests` / `.window` | integer | `5` / `3600` | No | Per-client registration limit and window length in seconds. |
+| `server.rate_limit.auth.file_upload.requests` / `.window` | integer | `10` / `3600` | No | Per-client file-upload limit and window length in seconds. |
 | `server.seo.feed.max_items` | integer | `50` | No | Entries in public Atom/RSS feeds; range 1–200. |
 | `server.seo.feed.title` | string | empty | No | Channel title, defaulting to `usenexus`. |
+| `server.seo.keywords` | array[string] | `[]` | No | Keywords included in generated page metadata. |
+| `server.seo.author` | string | empty | No | Author or organization included in generated metadata. |
+| `server.seo.og_image` | string | empty | No | OpenGraph image URL, data URI, or asset filename used for social sharing. |
+| `server.seo.twitter_handle` | string | empty | No | Twitter handle used for card attribution. |
+| `server.seo.title_separator` | string | ` - ` | No | Separator between the page title and tagline. |
+| `server.seo.meta_tags` | map[string]string | `{}` | No | Additional escaped metadata entries; generated names are ignored. |
+| `server.seo.canonical` | string | empty | No | HTTPS origin used instead of the request origin in canonical and OpenGraph URLs. |
+| `server.seo.noindex` | boolean | `false` | No | Marks every page `noindex,nofollow` and adds the matching response header. |
+| `server.seo.verification.google` / `.bing` / `.yandex` / `.baidu` / `.pinterest` / `.facebook` | string | empty | No | Validated search-engine and service verification codes. Empty values emit no tag; custom verification tags use `.verification.custom[]` objects with exactly one `name` or `property` and a non-empty `content` value up to 256 characters. |
+| `server.seo.sitemap.max_urls` | integer | `50000` | No | Maximum URLs per sitemap file; accepts values from 1 through the protocol limit of 50,000 and generates a sitemap index when the full set is larger. |
+| `server.seo.sitemap.include_images` | boolean | `false` | No | Sitemap image inclusion setting; image URL extraction is not implemented yet. |
+| `server.seo.opengraph.enabled` / `.type` / `.site_name` | boolean / string / string | `true` / `website` / empty | No | Controls OpenGraph tags, their content type, and site name (empty uses the branding title). |
+| `server.seo.twitter.enabled` / `.card` / `.creator` | boolean / string / string | `true` / `summary_large_image` / empty | No | Controls Twitter card tags, card style, and creator handle. |
 | `server.admin_path` | string | `administration` | No | Lowercase path segment of 2–32 letters, digits, or hyphens; reserved or conflicting values fall back to `administration` with a warning. |
 | `server.session.admin.cookie_name` / `.user.cookie_name` | varies by setting | `admin_session` / `user_session` | No | Names of the administrator and regular-user session cookies. |
 | `server.session.admin.max_age` / `.user.max_age` | varies by setting | `30d` / `7d` | No | Absolute session lifetime; accepts Go duration units and day notation. |
@@ -520,10 +563,40 @@ The implemented configuration fields are:
 | `server.metrics.root.enabled` | boolean | `true` | No | Enables `/metrics[/{service}]` aliases; `/server/metrics` stays available when disabled. |
 | `server.metrics.auth.tokens.*` | varies by setting | generated | No | Per-service bearer credentials stored in `secrets.yml`; never put live tokens in `server.yml`. |
 | `server.metrics.auth.allow_unauthenticated` | boolean | `false` | No | Skips metrics token checks; only use behind a trusted firewall. |
-| `server.metrics.include_system` / `.include_runtime` | varies by setting | `true` | No | Controls host CPU, memory, data-directory disk, process, and Go runtime metric families. |
+| `server.metrics.include_system` / `.include_runtime` | boolean | `true` | No | Controls host CPU, memory, data-directory disk, process, and Go runtime metric families. |
 | `server.metrics.loki.max_entries` / `.max_age` | varies by setting | `1000` / `1h` | No | Bounds the in-memory sanitized log buffer. The separate optional outbound Loki sink is configured under `server.logs.remote.loki`; status endpoints never return log content or sink details. |
 | `server.metrics.duration_buckets` / `.size_buckets` | array[number] | standard buckets | No | Histogram buckets for HTTP request duration and size metrics. |
+| `server.logs.level` | string | empty (follows run mode) | No | Minimum application log level; production defaults to `info`, development/debug to `debug`. |
+| `server.logs.defaults.custom` | string | empty | No | Custom access-log format inherited by a log kind configured with `format: custom`. |
+| `server.logs.defaults.rotate` / `.keep` | string | `weekly,50MB` / `none` | No | Rotation and retention policy inherited by log kinds without an override. |
+| `server.logs.access.format` / `.rotate` | string | `apache` / `monthly` | No | HTTP access-log format and rotation schedule. |
+| `server.logs.server.format` / `server.logs.error.format` | string | `text` / `text` | No | Format for application event and error log files. |
+| `server.logs.audit.enabled` / `.filename` / `.format` / `.rotate` / `.keep` / `.compress` | boolean / string / string / string / string / boolean | `true` / `audit.log` / `json` / `daily` / `none` / `false` | No | Controls the machine-readable audit file and its rotation, retention, and compression. |
+| `server.logs.audit.group` | string | empty | No | System-mode group allowed to read the audit log; ignored in user mode. |
+| `server.logs.audit.events.{authentication,configuration,security,tokens,users,backup,server,cluster}` | boolean | `true` | No | Enables or disables recording of the corresponding audit event category. |
+| `server.logs.audit.events.token_usage` | boolean | `false` | No | Enables audit records for API token use. |
+| `server.logs.audit.mask_usernames` | boolean | `false` | No | Masks usernames in audit records. |
+| `server.logs.audit.include_user_agent` | boolean | `true` | No | Includes the request user-agent in audit records. |
+| `server.logs.security.format` | string | `fail2ban` | No | Security-log format: `fail2ban`, `syslog`, `cef`, `json`, or `text`. |
+| `server.logs.debug.enabled` / `.format` | boolean / string | `false` / `text` | No | Controls the troubleshooting log, disabled by default, and its text or JSON format. |
+| `server.logs.{access,server,error,security,debug}.enabled` | boolean or unset | enabled by default, except debug | No | Enables the corresponding local log file; unset inherits that log kind's built-in setting. |
+| `server.logs.{access,server,error,security,debug}.{custom,rotate,keep,compress}` | varies by setting | inherited defaults; compression `false` | No | Per-kind custom format, rotation, retention, and compression overrides. |
+| `server.logs.remote.loki.enabled` / `.push_url` / `.tenant_id` | boolean / URL / string | `false` / empty / empty | No | Enables asynchronous Loki delivery and configures its push endpoint and tenant. |
+| `server.logs.remote.loki.auth.type` | string | `none` | No | Loki authentication mode: `none`, `bearer`, or `basic`. |
+| `server.logs.remote.loki.auth.bearer_token` / `.username` / `.password` | secret string | empty | No | Loki bearer or Basic credentials stored in `secrets.yml`. |
+| `server.logs.remote.loki.labels` | map[string]string | `{service: usenexus, environment: ""}` | No | Low-cardinality labels attached to Loki streams. |
+| `server.logs.remote.loki.batch_size` / `.flush_interval` / `.queue_capacity` | integer / duration / integer | `1000` / `1s` / `10000` | No | Bounds remote Loki batch size, flush cadence, and queued events. |
+| `server.logs.remote.syslog.enabled` / `.address` / `.transport` | boolean / host:port / string | `false` / empty / `udp` | No | Enables remote RFC 5424 syslog delivery and selects the collector and transport (`udp`, `tcp`, or `tls`). |
+| `server.logs.remote.syslog.app_name` / `.facility` | string | `usenexus` / `user` | No | Sets the syslog APP-NAME and facility. |
+| `server.logs.remote.syslog.tls.verify_peer` | boolean | `true` | No | Verifies the remote syslog TLS certificate and host name. |
+| `server.logs.remote.syslog.tls.ca_file` / `.client_cert_file` / `.client_key_file` | path | empty | No | Optional CA and mutual-TLS client files resolved under `{config_dir}/ssl/`. |
 | `server.mode` | string | `production` | No | Effective mode priority is `--mode`, `MODE`, `server.mode`, then `production`. `dev`/`devel` normalize to `development`; `prod` normalizes to `production`. |
+| `server.baseurl` | string | `/` | No | URL path prefix used when mounting application routes behind a reverse proxy. |
+| `server.compression.enabled` | boolean | `true` | No | Enables response compression for the configured MIME types. |
+| `server.compression.level` | integer | `5` | No | Compression level from 1 through 9. |
+| `server.compression.types` | array[string] | `[text/html, text/css, text/javascript, application/json, application/xml]` | No | MIME types eligible for response compression. |
+| `server.limits.max_body_size` | string | `10MB` | No | Maximum accepted HTTP request body size. |
+| `server.limits.max_active_requests` | integer or unset | unset (CPU-scaled) | No | Maximum simultaneous active requests; when unset, the limit scales with logical CPU count. |
 | `server.limits.read_timeout` / `.write_timeout` / `.idle_timeout` | duration | `30s` / `30s` / `120s` | No | HTTP server connection timeouts. |
 | `server.update.branch` | string | `stable` | No | Release channel used by update checks. |
 | `server.update.auto_install` / `.defer_days` | boolean / integer | false / 0 | No | Update installation policy and administrator deferral period. |
@@ -534,26 +607,69 @@ The implemented configuration fields are:
 | `server.restore.max_file_size` / `.max_ratio` | size / integer | `512M` / `100` | No | Per-file extraction limit and maximum expansion ratio. |
 | `server.import.max_archive_size` / `.max_expanded_size` / `.max_files` / `.max_file_size` / `.max_ratio` | varies by setting | `1G` / `4G` / `10000` / `512M` / `100` | No | Limits archive-based import and extracted source files. |
 | `server.maintenance.cleanup.disk_threshold` / `.log_retention_days` | integer | `90` / `7` | No | Disk usage threshold and log retention used by maintenance cleanup. |
-| `server.maintenance.self_healing.retry_interval` / `.max_attempts` | duration / integer | `30s` / `0` | No | Database recovery retry interval and maximum failed attempts; `0` retries indefinitely. |
+| `server.maintenance.self_healing.retry_interval` / `.max_attempts` | duration / integer | `30s` / `0` | No | Database recovery retry interval and maximum failed attempts; `0` retries indefinitely. When configured, email notifies `server.contact.admin.email` if recovery attempts are exhausted or operation resumes after recovery. |
 | `server.compliance.*` | boolean map | supported frameworks default false | No | Per-framework compliance declarations, including GDPR, CCPA, HIPAA, SOC 2, PCI DSS, ISO 27001, FedRAMP, LGPD, PIPEDA, APPI, and PDPA. |
 | `server.orgs.enabled` / `.creation.mode` / `.profile.default_visibility` / `.members.default_role` / `.members.require_2fa` / `.members.allow_invites` | varies by setting | true / `open` / `public` / `member` / false / true | No | Organization creation, profile visibility, member role, MFA, and invitations. |
 | `server.fqdn` | string | empty | No | NNTP greeting hostname and certificate hostname check; required for automatic certificate discovery. |
-| `server.public_origin` | string | empty | No | Trusted absolute HTTPS origin for account activation links. When empty, user activation links use the first valid hostname in `DOMAIN`. |
-| `server.ssl.enabled` | boolean | `false` | Yes | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available; direct HTTPS uses the separate `server.https_port` listener. |
+| `server.url_detection.learning` | boolean | `true` | No | Enable domain learning from trusted proxies. |
+| `server.url_detection.min_samples` | integer | `3` | No | Trusted-proxy requests a learned host needs before wildcard inference; explicit `DOMAIN` entries need no samples. |
+| `server.url_detection.sample_window` | duration | `5m` | No | Time window used for URL domain pattern analysis. |
+| `server.url_detection.log_changes` / `.live_reload` | boolean | `true` / `true` | No | Log domain changes and apply URL settings without restart. |
+| `server.public_origin` | string | empty | No | Fixed origin for account activation links. Must be HTTPS for public hosts; HTTP is allowed for local or overlay hosts. When empty, the first valid `DOMAIN` host uses the scheme resolved by the URL settings logic. |
+| `server.ssl.enabled` | boolean | `false` | Yes | Enables NNTPS and STARTTLS on NNTP and inbound SMTP when a valid certificate is available; in single-port mode it also selects HTTPS on a non-443 port. |
 | `server.ssl.cert` / `server.ssl.key` | varies by setting | empty | Yes | Optional certificate and key paths; relative paths resolve under the config directory's `ssl/` folder. Configure both or neither. |
 | `server.ssl.min_version` | string | `TLS1.2` | Yes | Minimum TLS version for NNTPS (`TLS1.2` or `TLS1.3`). |
 | `server.ssl.letsencrypt.enabled` / `.email` / `.challenge` / `.staging` | varies by setting | `false` / empty / `http-01` / `false` | No | Enables automatic certificate management, its contact address, challenge type, and staging directory. |
 | `server.ssl.letsencrypt.domains` | array[string] | `[]` | No | Up to 100 unique certificate host names. Empty uses the resolved server FQDN followed by valid `DOMAIN` values. A configured list is applied at the next issuance or renewal. |
 | `server.ssl.letsencrypt.dns_provider` | string | empty | No | Lego DNS provider used only with `dns-01`; DNS credentials are stored in `secrets.yml` and edited through the separate credential endpoint. |
+| `server.ssl.letsencrypt.dns_credentials` | map[string]string | empty | No | Provider-specific DNS challenge credentials stored in `secrets.yml`. |
 | `server.privacy.data.sold` | boolean | `false` | No | Selects the privacy page's data-use language. |
 | `server.privacy.data.stored_on_server` | boolean | `true` | No | States whether data is stored on this server. |
-| `server.privacy.data.sharing` | array[object] | email relay entry | No | Deployment-configured sharing disclosures shown on `/server/privacy`. |
+| `server.privacy.data.sharing` | array[object] | three built-in disclosures | No | Deployment-configured sharing disclosures shown on `/server/privacy`. |
 | `server.privacy.retention.period` | string | account retention text | No | Retention statement shown on `/server/privacy`. |
 | `server.privacy.retention.export_available` / `.deletion_available` | varies by setting | `true` | No | States whether account export and deletion are available. |
 | `server.privacy.cookies.*` | varies by setting | category settings | No | Cookie category availability and descriptions shown on `/server/privacy`. |
 | `server.privacy.third_party.services` | array[object] | empty | No | Additional services, purposes, data sent, and policy URLs shown on `/server/privacy`. |
-| `server.branding.content.about`, `.privacy`, `.terms` | string | empty | No | Optional entries in the merged configuration; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
-| `server.branding.content.header`, `.footer` | string | empty | No | Optional HTML entries in the merged configuration with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
+| `server.privacy.data.sharing[].condition` / `.when` / `.data` | string | analytics, email, and user-initiated entries | No | Describes when data may be shared and which data is involved for each disclosure. |
+| `server.privacy.consent.show_until_acknowledged` | boolean | `true` | No | Shows the public consent banner until a valid consent cookie exists; preferences remain available when hidden. |
+| `server.privacy.consent.message` / `.message_if_sold` | string | built-in unsold / sold disclosure text | No | Consent banner copy selected according to `server.privacy.data.sold`. |
+| `server.privacy.consent.policy.text` / `.url` / `.version` | string | `Privacy Policy` / `/server/privacy` / `1` | No | Policy label, link and version recorded with consent updates. |
+| `server.privacy.consent.buttons.decline` / `.accept` | string | `Decline` / `I Agree` | No | Labels for the consent decline and accept actions. |
+| `server.privacy.consent.show_preferences` | boolean | `true` | No | Shows the link for managing granular cookie preferences. |
+| `server.privacy.consent.preferences_text` | string | `Manage Preferences` | No | Label for the cookie preference management link. |
+| `server.privacy.cookies.essential.enabled` / `.preferences.enabled` / `.analytics.enabled` | boolean | `true` | No | Category defaults; essential cookies are always required, while optional categories remain opt-in until consent. |
+| `server.privacy.cookies.{category}.description` | string | built-in category description | No | Explains the purpose of the essential, preferences, or analytics cookie category. |
+| `server.privacy.cookies.analytics.description_suffix_not_sold` / `.description_suffix_sold` | string | built-in not-sold / sold disclosure | No | Adds the matching analytics data-sharing notice according to `server.privacy.data.sold`. |
+| `server.privacy.third_party.services[].name` / `.purpose` / `.data_sent` / `.policy_url` | string | empty | No | Names an additional service and documents its purpose, data sent, and policy link. |
+| `server.tracking.type` | string | empty | No | Selects an analytics provider; empty or `none` disables tracking. |
+| `server.tracking.id` | string | empty | No | Provider-specific tracking, site, or beacon identifier. |
+| `server.tracking.url` | string | empty | No | Provider endpoint for self-hosted analytics or providers that accept a custom URL. |
+| `server.branding.title` | string | `usenexus` | No | Application title shown in page chrome and metadata. |
+| `server.branding.tagline` / `.description` | string | empty | No | Optional application tagline and description used in public presentation and metadata. |
+| `server.branding.favicon` / `.logo` | string | empty | No | Favicon and logo references; accepted values include HTTPS URLs, bounded data URIs, or asset filenames. |
+| `server.branding.content.{header,about,privacy,footer,terms}.format` | string | `md` for page content; `html` for header/footer | No | Selects the content format for the corresponding operator-authored page or chrome block. |
+| `server.branding.content.{header,about,privacy,footer,terms}.body` | string or map[string]string | empty | No | Supplies the content body, optionally localized by language with `default` fallback. |
+| `server.contact.{admin,security,abuse,general}.email` | string | empty except security: `security@{fqdn}` | No | Contact mailbox for the corresponding operational or disclosure role. |
+| `server.contact.dpo.name` / `.email` | string | empty | No | Data-protection officer name and contact mailbox. |
+| `server.contact.{role}.webhooks.{telegram,discord,slack,generic}` | URL string | empty | No | Optional role-specific webhook destinations for notification summaries; transports are skipped for Tor and I2P requests. |
+| `server.contact.{role}.webhooks.{telegram,discord,slack,generic}_secret` | secret string | generated when its webhook URL is set | No | Per-destination HMAC-SHA256 signing secret stored in `secrets.yml`; read it there to configure the receiving service. |
+| `server.pages.help.content` | map[string]string | built-in project help | No | Project-specific Markdown content appended to the standard help page, localized by language. |
+| `server.pages.help.mcp` | string | empty | No | Project section appended after the standard MCP help sections; the project must populate it with real tools and their use. |
+| `server.pages.contact.enabled` / `.captcha` / `.captcha_site_key` | boolean / string / string | `true` / `simple` / empty | No | Enables the contact form and selects its CAPTCHA provider and public site key. |
+| `server.pages.contact.success_message` | string | built-in success message | No | Confirmation shown after a contact submission is accepted. |
+| `server.pages.contact.captcha_secret_key` | secret string | empty | No | Private CAPTCHA provider key stored in `secrets.yml`; unused by the built-in simple challenge. |
+| `server.pages.contact.antispam.honeypot` | boolean | `true` | No | Silently drops submissions that fill the hidden honeypot field. |
+| `server.pages.contact.antispam.min_fill_seconds` / `.max_age_seconds` | integer seconds | `3` / `43200` | No | Minimum form-open time and maximum validity of a rendered form. |
+| `server.pages.contact.antispam.per_ip` / `.per_email` / `.global` | integer | `5` / `3` / `60` | No | Accepted submission limits per IP, sender email, and globally in the configured window. |
+| `server.pages.contact.antispam.window` | duration | `1h` | No | Window for contact-form submission limits and strike tracking. |
+| `server.pages.contact.antispam.max_links` | integer | `10` | No | Maximum links allowed in free-text fields; links must target this site. |
+| `server.pages.contact.antispam.reject_markup` | boolean | `true` | No | Rejects markup, encoded angle brackets, and BBCode in plain-text fields. |
+| `server.pages.contact.antispam.blocked_words` / `.blocked_email_domains` | array[string] | `[]` | No | Case-insensitive rejected text fragments and sender email domains. |
+| `server.pages.contact.antispam.strikes` / `.ban_hours` | integer | `3` / `24` | No | Rejection count before a client IP is blocked from the form and the resulting ban duration. |
+| `server.pages.contact.antispam.review_min_seconds` / `.review_max_seconds` | integer seconds | `2` / `900` | No | Minimum display time for the review step and validity of its confirmation token. |
+| `server.pages.contact.antispam.duplicate_window_hours` | integer hours | `24` | No | Drops identical submissions from the same sender during this period. |
+| `server.branding.content.about` / `.privacy` / `.terms` | object | empty | No | Optional entries in the merged configuration; each has a `format` (`md`, `html`, or `txt`) and a `body` string or language map. About and privacy extend built-in content; terms replaces it. Bodies resolve the request language, then `default`, and are sanitized before rendering. |
+| `server.branding.content.header` / `.footer` | object | empty | No | Optional HTML entries in the merged configuration with `format: html` and a string or language-map `body`; header extends the public header and footer controls the optional custom footer block. |
 | `web.ui.theme` / `web.ui.accent` | varies by setting | `dark` / empty | No | Merged configuration settings. Theme is `dark`, `light`, or `auto`. Accent accepts `#RRGGBB`; usenexus derives separate WCAG 4.5:1 primary colors for dark and light backgrounds and generates their tinted backgrounds in `/static/css/runtime.css`. Invalid accent values are ignored with a warning and use the built-in palette. |
 | `nntp.address` | string | `0.0.0.0` | No | Plain NNTP bind address. |
 | `nntp.port` | integer | `119` | No | Set to `0` to disable plain NNTP. |
@@ -580,6 +696,8 @@ The implemented configuration fields are:
 | `server.notifications.database_error.enabled` / `.failures` / `.repeat` | varies by setting | `true` / `3` / `24h` | No | Consecutive failed database probes and repeat interval for alerting. |
 | `server.notifications.disk_low.enabled` / `.threshold_percent` / `.repeat` | varies by setting | `true` / `85` / `24h` | No | Used-space alert policy for the volumes holding data, logs, and backups. |
 | `server.notifications.ssl_expiring` / `.ssl_expiring_days` | varies by setting | `true` / `7` | No | Certificate expiry email policy and reminder threshold (`1`, `3`, or `7` days). |
+| `server.notifications.ssl_renewal_failed` | boolean | `true` | No | Sends a notification when an automatic certificate renewal fails. |
+| `server.notifications.email.events` | map[string]boolean | event-specific defaults | No | Server-wide email event switches; `database_recovered` is enabled by default and personal administrator preferences may further restrict delivery. |
 | `server.notifications.backup_success` / `.backup_failure` / `.security_alerts` / `.update_available` | boolean | `false` / `true` / `true` / `false` | No | Server-wide event email defaults; personal administrator preferences may further restrict delivery. |
 | `server.notifications.retention_days` | integer | `30` | No | Keeps WebUI notification records for 1–3650 days; the daily security cleanup removes expired records. |
 | `server.notifications.email.smtp.port` | integer | `587` | No | Outbound relay port. Detection checks 25, 465, then 587. Port 465 selects implicit TLS in `auto` mode. Invalid numeric/range values fall back to 587 with a warning. |
@@ -592,6 +710,8 @@ The implemented configuration fields are:
 | `server.scheduler.tasks.{task}.enabled` | varies by setting | per-task setting | No | Enables or disables a configurable task. Critical maintenance tasks cannot be disabled. |
 | `server.scheduler.tasks.{task}.retry_on_fail` / `.retry_delay` | varies by setting | false / task-specific | No | Enables bounded retries for supported tasks; retry delay is a positive duration. |
 | `server.scheduler.tasks.article_expiry` | object | `schedule: "0 1 * * *", enabled: true` | No | Daily removal of articles past every associated group's retention period; `retention_days: 0` keeps articles indefinitely. |
+| `server.scheduler.tasks.database_check` | object | `schedule: "@every 1m", enabled: true` | No | Probes the database write and read handles; drives the configured database connection alerts. |
+| `server.scheduler.tasks.disk_check` | object | `schedule: "@every 5m", enabled: true` | No | Checks each distinct volume containing data, logs, or backups and drives disk-space alerts. |
 | `server.features.custom_domains.*` | varies by setting | see defaults above | No | Controls owner limits, supported hostname types, verification TTL, SSL requirement, certificate renewal window, and reserved/blocked domains. See [custom domains](custom-domains.md). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | string | unset | No | Init-only first-run values for `server.notifications.email`; later environment changes do not override saved settings. `SMTP_PASSWORD` is stored in `secrets.yml`. |
 | `server.users.enabled` | boolean | `true` | No | Enables subscriber accounts and `/users/*` self-service routes. |
@@ -607,15 +727,59 @@ The implemented configuration fields are:
 | `auth.partial_session_ttl` | duration | `5m` | No | Lifetime of the hashed, single-use continuation token while login awaits second-factor verification. |
 | `server.database.driver` | string | `sqlite` | Yes | Database driver. The URL scheme selects the driver when `server.database.url` is configured. |
 | `server.database.url` | string | empty | Yes | Database connection URL. `DATABASE_URL` can seed this value on first run. |
+| `server.database.host` | string | empty | Yes | Database host, Unix socket, or SQLite path used with separate connection settings. |
+| `server.database.port` | integer | driver default | Yes | Database server port; defaults to 5432 for PostgreSQL, 3306 for MySQL/MariaDB, and 1433 for SQL Server. |
+| `server.database.name` | string | empty | Yes | Database name used with separate connection settings. |
+| `server.database.username` | string | empty | Yes | Database user name used with separate connection settings. |
+| `server.database.password` | secret string | empty | Yes | Database password, stored in `secrets.yml`. |
+| `server.database.sslmode` | string | empty | Yes | Database TLS mode. `disable`, `prefer`, `require`, `verify-ca`, and `verify-full` are supported where the driver supports them; `allow` is treated as `prefer`. A TLS CA file selects `verify-full` when no mode is set. |
+| `server.database.ssl_ca` / `.ssl_cert` / `.ssl_key` | path | empty | Yes | Paths are relative to `config_dir/ssl`. The CA file selects certificate and host verification by default; client certificate and key must be set together. Referenced files are included in backups. libSQL ignores `ssl_ca` with one warning because its driver cannot use a per-connection trust store. |
+| `server.database.token` | secret string | empty | Yes | libSQL authentication token, stored in `secrets.yml`. |
+| `server.database.cache.path` | path | `{data_dir}/db/cache.db` | Yes | Private SQLite mirror for remote database deployments; the file is mode `0600` in a `0700` directory. A completed snapshot allows degraded reads and journaled writes during a remote outage. |
+| `server.database.cache.sync_interval` | duration | `30s` | Yes | Positive interval for full-table mirror refresh and retrying journal replay after connectivity returns. |
+| `server.database.cache.max_age` | duration | `1h` | Yes | Positive maximum mirror age. A stale mirror is bypassed while the remote database is reachable; it is served during degraded operation. |
+| `server.cache.type` | string | `memory` | Yes | Cache backend (`none`, `memory`, `valkey`, or `redis`). Cluster and mixed deployments require `valkey` or `redis`. |
+| `server.cache.url` | string | empty | Yes | Cache connection URL; credentials in the URL are stored in `secrets.yml`. |
+| `server.cache.host` | string | `localhost` | Yes | Cache host used with separate connection settings. |
+| `server.cache.port` | integer | `6379` | Yes | Cache server port. |
+| `server.cache.db` | integer | `0` | Yes | Cache database index. |
+| `server.cache.username` | string | empty | Yes | Cache ACL user name. |
+| `server.cache.password` | secret string | empty | Yes | Cache password, stored in `secrets.yml`. |
+| `server.cache.tls` | boolean or unset | unset | Yes | Explicitly enables or disables TLS for separate connection settings; `rediss://` and `valkeys://` URLs enable TLS. |
+| `server.cache.tls_skip_verify` | boolean or unset | unset | Yes | Controls TLS certificate verification. TLS skips verification by default; a CA file selects verification unless this setting explicitly selects otherwise. |
+| `server.cache.tls_ca` / `.tls_cert` / `.tls_key` | path | empty | Yes | Cache TLS CA and client certificate/key paths under `config_dir/ssl`; client certificate and key must be set together. A CA file selects verified TLS. |
+| `server.cache.pool_size` / `.min_idle` | integer | `10` / `2` | Yes | Maximum connection pool size and minimum idle connections. |
+| `server.cache.timeout` | duration | `5s` | Yes | Cache connection timeout. |
+| `server.cache.prefix` | string | `usenexus:` | Yes | Prefix applied to cache keys. |
+| `server.cache.ttl` | duration | `1h` | Yes | Default cache entry lifetime. |
+| `server.cache.cluster` / `.cluster_nodes` | boolean / array[string] | false / `[]` | Yes | Enables Redis/Valkey Cluster and lists its seed nodes. |
+| `server.csrf.enabled` / `.secure` / `.exempt_paths` | boolean / `auto\|true\|false` / array[string] | true / `auto` / `[]` | No | Controls frontend CSRF validation, the token cookie Secure attribute, and explicitly exempt frontend paths; `/api/**` is outside CSRF scope. |
 | `web.base_url` | string | empty | No | Public origin used when constructing absolute account verification and password-reset links. |
 | `web.cors` | string | `*` | No | CORS origin policy; deployment and trusted-proxy rules determine effective origins. |
+| `web.hsts.enabled` / `.max_age_seconds` / `.include_subdomains` / `.preload` | boolean / integer / boolean / boolean | true / `63072000` / true / true | No | Emits HSTS only on HTTPS responses; a zero max age disables it, and preload requires the operator to keep every subdomain on HTTPS. |
 | `web.announcements.enabled` / `.messages` | boolean / array[object] | true / `[]` | No | Site-wide timed notices; see the announcement behavior described above. |
+| `web.announcements.messages[].id` | string | required | No | Unique lowercase announcement identifier. |
+| `web.announcements.messages[].type` | string | empty | No | Notice style: `info`, `warning`, `error`, or `success`. |
+| `web.announcements.messages[].title` / `.message` | string | empty | No | Notice heading and plain-text message. |
+| `web.announcements.messages[].start` / `.end` | RFC 3339 UTC timestamp | empty | No | Optional visibility window; empty start means immediately and empty end means no expiry. |
+| `web.announcements.messages[].dismissible` | boolean | `false` | No | Allows a visitor to dismiss the notice. |
 | `web.robots.allow` / `.deny` | array[string] | `[/, /api]` / `[/server/administration]` | No | Paths written to the generated robots policy. |
 | `web.reports.rate_limit_per_minute` / `.rate_limit_per_ip_burst` | integer | `60` / `10` | No | Content Security Policy report ingestion limits. |
 | `web.csp.reports_enabled` / `.reports_sample_rate` | boolean / number | true / `1` | No | Controls CSP report collection and sampling. |
+| `web.csp.mode` | string | automatic | No | Chooses enforcing CSP or report-only mode; development uses report-only unless `enforce` is explicitly selected. |
 | `output.color` / `.emoji` | boolean or unset | unset | No | Per-process console output preferences; environment and terminal capability may affect the effective value. |
 | `mongodb.url` / `.database` / `.replica_set` / `.max_pool_size` / `.min_pool_size` | varies by setting | empty / empty / empty / 0 / 0 | Yes | Optional document database connection settings; `mongodb.url` credentials must use the secret configuration path. |
 | `web.security.policy` | string | empty | No | Operator disclosure policy in Markdown. Blank uses the built-in policy; non-empty values are limited to 65,536 UTF-8 bytes and sanitized before rendering. |
+| `web.security.report_url` | URL | `https://github.com/webappsgo/usenexus/security/advisories/new` | No | Repository vulnerability-reporting URL published first in the security.txt Contact entries. |
+| `web.security.expires` | RFC 3339 timestamp | one year from the current date | No | Expiration timestamp published in security.txt; the value is automatically renewed. |
+| `web.security.keyservers` | array[string] | `[]` | No | Keyserver hostnames to which the generated public security key is published. |
+| `web.headers.nel.enabled` / `.max_age_seconds` / `.include_subdomains` / `.sample_rate` | boolean / integer / boolean / number | true / `2592000` / true / `1.0` | No | Controls the NEL response header and the fraction of failed requests browsers report; sample rate is from 0.0 to 1.0. |
+| `web.headers.clear_site_data.on_logout` / `.on_account_delete` / `.on_consent_withdrawal` / `.execution_contexts` | boolean | true / true / true / false | No | Controls Clear-Site-Data behavior for each lifecycle event; execution-context clearing is opt-in. |
+| `web.headers.coop` / `.coep` / `.corp` | string | `unsafe-none` / `unsafe-none` / `cross-origin` | No | Cross-origin isolation response policies. |
+| `web.headers.origin_agent_cluster` / `.cross_domain_policies` | boolean / string | true / `none` | No | Emits Origin-Agent-Cluster and the legacy cross-domain policy header. |
+| `web.headers.dns_prefetch_control` | string | empty | No | Empty omits the header; `on` or `off` explicitly controls browser DNS prefetching. |
+| `cli.binary_download.dir` | path | `{data_dir}/cli` | No | Directory containing operator-provisioned CLI release binaries and their version and checksum files. |
+| `cli.binary_download.require_auth` | boolean | `false` | No | Requires a bearer token to download CLI binaries. |
 
 #### External identity providers
 

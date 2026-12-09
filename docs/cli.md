@@ -73,7 +73,7 @@ CLI configuration.
 | `moderation unhold GROUP SENDER-PATTERN` | Removes a sender hold. |
 | `import inn spool_dir=DIR active_file=FILE [newsgroups_file=FILE] [peer_config_file=FILE] [group_filter=PATTERN] [--dry-run] [--skip-errors]` | Imports an INN spool and group metadata; optionally imports outbound peers from staged `innfeed.conf` entries. Peer credentials are not imported. |
 | `import mailman2 lists_dir=DIR [list=NAME] [skip_archives=true] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 2 lists, members, and optionally archives. |
-| `import mailman3 database_dsn=DSN [list=NAME] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 3 lists, members, and optionally an archive export. |
+| `import mailman3 database_dsn=DSN [list=NAME] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 3 lists, members, and optionally an archive export; reads optional list/domain/site welcome/goodbye bodies from a staged `mailman3-template-map.json`. |
 | `import mbox mbox_file=FILE group=NAME [create_group=true] [--dry-run] [--skip-errors]` | Imports an mbox archive into a group. |
 | `orgs list` | Lists organizations available to the authenticated account. |
 | `orgs show SLUG` | Shows organization details. |
@@ -94,6 +94,14 @@ CLI configuration.
 | `webhooks logs ID [limit=1..100]` | Shows a bounded recent delivery history. |
 | `webhooks enable|disable|delete ID` | Changes endpoint enabled state or removes its metadata. |
 | `config reload` | Requests a server configuration reload (administrator token required). |
+
+Migration commands require server administrator credentials and run on the
+server. Stage source files under `{data_dir}/imports`; source paths such as
+`spool_dir`, `lists_dir`, and `mbox_file` are relative to that directory.
+Mailman 3 SQLite DSNs must point to a database under the same import directory.
+Mailman 3 lists that normalize to the same target group name are rejected
+before import, including same-named lists hosted on different domains.
+The API returns a final import plan or summary rather than streaming progress.
 
 Token commands require a user token with the corresponding scope. `login`
 reads the password without echoing it and stores the returned session bearer

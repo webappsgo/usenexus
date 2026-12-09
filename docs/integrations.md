@@ -52,6 +52,14 @@
 - Public discovery includes `/robots.txt`, `/sitemap.xml`, and the registered
   `/.well-known/security.txt`, `/.well-known/pgp-key.asc`,
   `/.well-known/change-password`, and `/.well-known/llms.txt` resources.
+  Sitemap URLs are absolute for the current request origin and include only
+  public pages allowed by `robots.txt`, public groups, public organizations,
+  public profiles, and active, unexpired articles in public groups. Article
+  permalinks carry their stored creation date as `lastmod`; private-group and
+  expired article URLs are omitted.
+  Private groups, account settings, authentication pages, administrator pages,
+  and the contact form are excluded. Sites with more than 50,000 URLs receive
+  numbered sitemap files referenced by `/sitemap.xml`.
 - Provider configuration and linked-identity management are available for
   OIDC, LDAP, and SAML. LDAP linked-account login is implemented. Native OIDC
   and SAML authorization exchanges, complete identity mapping, and signed SAML
@@ -103,12 +111,22 @@ the CLI and authenticated import API. INN imports can also read supported
 `innfeed.conf` peer entries and create enabled outbound peers; peer credentials
 are intentionally omitted and must be configured separately. Imports support
 dry runs, progress summaries, bounded error reporting, and skip-errors mode.
+Mailman 3 source lists that normalize to the same target group name are rejected
+before import, including same-named lists hosted on different domains.
 Mailman imports preserve available per-list moderation, reply-to, message-size,
 MIME allowlist, autoresponse, subject-prefix, footer, and membership settings.
 Mailman 2 also imports welcome and goodbye text when those values are present in
-`config.pck`. Mailman 3 stores template bodies behind filesystem URIs and does
-not expose them through the database-only import interface; those templates
-must be configured after import. Per-list retention and announcement-only
+`config.pck`. Mailman 3 list, domain, and site welcome and goodbye URI overrides
+can be imported from `mailman3-template-map.json` in the staged source
+directory. Mailman resolves those scopes in list, domain, then site order. Each
+map entry identifies its `scope`, source `context` (list ID, mail host, or
+empty for the site), template `name`, and lowercase SHA-256 digest of the exact
+source URI's UTF-8 bytes, then names a UTF-8 body file relative to
+`{data_dir}/imports`. The raw URI is not stored in the map. Files are limited
+to 256 KiB, and the server does not fetch HTTP or other template URIs. Unmapped
+custom templates fail the import unless `--skip-errors` is selected; Mailman
+built-in welcome and goodbye templates use target defaults when no custom URI
+is inherited. Per-list retention and announcement-only
 settings have no portable Mailman 2 equivalent and are imported only when the
 source database exposes an explicit supported field.
 Configured autoresponses are sent to non-subscriber posting addresses, use the

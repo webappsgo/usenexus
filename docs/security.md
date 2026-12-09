@@ -28,13 +28,17 @@ been implemented.
   `{config_dir}/secrets.yml` as `server.token`, and printed once. It uses the
   `adm_` prefix and is not stored in the administrator token table.
 
-The HTTP server can terminate TLS on `server.https_port` (443 by default),
-including automatic Let's Encrypt certificates for eligible custom domains.
+The HTTP server can terminate TLS on the HTTPS port in `server.port` dual-port
+configuration, or on port 443 in single-port mode, including automatic Let's
+Encrypt certificates for eligible custom domains.
 Custom-domain DNS-provider credentials and issued certificates are encrypted
-with AES-256-GCM using `installation.secret`; losing that key makes the stored
-secrets unrecoverable. Session cookies receive the `Secure` attribute for
-direct TLS connections and for HTTPS forwarded by a trusted proxy. Plain HTTP
-and plain NNTP do not
+with AES-256-GCM using different keys: DNS credentials use
+`server.security.encryption_key`, and issued certificates use the cluster-wide
+`installation_secret` stored in `app_secrets`. Back up both secrets through
+the application backup process; losing either key makes its corresponding
+stored values unrecoverable. Session cookies receive the `Secure` attribute
+for direct TLS connections and for HTTPS forwarded by a trusted proxy. Plain
+HTTP and plain NNTP do not
 encrypt traffic. NNTPS and STARTTLS start when enabled and a valid certificate
 is available. `AUTHINFO USER/PASS` is accepted only on encrypted NNTP sessions
 and validates verified, unsuspended regular-user records. Regular users can
