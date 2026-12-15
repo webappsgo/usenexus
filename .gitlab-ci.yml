@@ -347,7 +347,7 @@ test:
       for arch in amd64 arm64; do GOOS=windows GOARCH=$arch go test -c -o "$RUN_DIR/runtime-windows-$arch.test.exe" ./src/runtime; done
       COVDIR="$RUN_DIR/coverage"
       mkdir -p "$COVDIR/data"
-      TMPDIR="$RUN_DIR" go test -cover ./... -args -test.gocoverdir="$COVDIR/data"
+      TMPDIR="$RUN_DIR" go test -p 1 -cover -coverpkg=./... ./... -args -test.gocoverdir="$COVDIR/data"
       go tool covdata textfmt -i="$COVDIR/data" -o="$COVDIR/coverage.out"
       PCT=$(go tool cover -func="$COVDIR/coverage.out" | awk '/^total:/ {gsub("%", "", $3); print $3}')
       if [ -z "$PCT" ] || ! awk -v pct="$PCT" 'BEGIN { exit !(pct >= 60) }'; then

@@ -97,7 +97,7 @@ jobs:
           for arch in amd64 arm64; do
             GOOS=windows GOARCH=$arch go test -c -o "$RUN_DIR/runtime-windows-$arch.test.exe" ./src/runtime
           done
-          TMPDIR="$RUN_DIR" go test -v -cover ./... -args -test.gocoverdir="$RUN_DIR/data"
+          TMPDIR="$RUN_DIR" go test -p 1 -v -cover -coverpkg=./... ./... -args -test.gocoverdir="$RUN_DIR/data"
           go tool covdata textfmt -i="$RUN_DIR/data" -o="$RUN_DIR/coverage.out"
           COVERAGE=$(go tool cover -func="$RUN_DIR/coverage.out" | awk '/^total:/ {gsub(/%/, "", $3); print $3}')
           if ! awk -v coverage="$COVERAGE" 'BEGIN { exit !(coverage >= 60) }'; then
