@@ -82,6 +82,7 @@ jobs:
           TMPDIR: ${{ runner.temp }}
         run: |
           RUN_ID="${GITHUB_RUN_ID:-${GITEA_RUN_ID:-${FORGEJO_RUN_ID:-local}}}"
+          mkdir -p "$PROJECT_TMP_DIR/runs"
           RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/${RUN_ID}-XXXXXX")
           trap 'rm -r -- "$RUN_DIR"' EXIT
           mkdir -p "$RUN_DIR/generated-api"

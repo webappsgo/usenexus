@@ -1,2 +1,7 @@
 ^go\.sum$
 ^AI\.md$
+^src/config/config_test\.go$
+^src/config/remote_logs_test\.go$
+^src/logdelivery/delivery_test\.go$
+^src/server/access_log_test\.go$
+^src/server/notification_monitor_test\.go$
