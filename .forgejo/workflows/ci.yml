@@ -1,0 +1,230 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+  pull_request:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+  schedule:
+    - cron: "0 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ forgejo.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    if: forgejo.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /root/.cache/go-build
+            /root/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l ./src)
+          if [ -n "$files" ]; then
+            echo "::error::Go files need gofmt:"
+            echo "$files"
+            exit 1
+          fi
+      - run: go vet ./...
+      - run: staticcheck ./...
+
+  test:
+    if: forgejo.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+      GOFLAGS: -buildvcs=false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: |
+            /root/.cache/go-build
+            /root/go/pkg/mod
+          key: go-${{ runner.os }}-${{ hashFiles('**/go.sum') }}
+          restore-keys: go-${{ runner.os }}-
+      - name: Run test gates with coverage
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          set -eu
+          PROJECT_ORG=$(awk -F: '/^project_org:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          PROJECT_NAME=$(awk -F: '/^project_name:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          INTERNAL_NAME=$(awk -F: '/^internal_name:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          if [ -z "$PROJECT_ORG" ] || [ -z "$PROJECT_NAME" ] || [ -z "$INTERNAL_NAME" ]; then
+            echo "::error::IDEA.md project_name, project_org, and internal_name are required"
+            exit 1
+          fi
+          PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/$PROJECT_ORG/$INTERNAL_NAME"
+          mkdir -p "$PROJECT_TMP_DIR/runs"
+          RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/$INTERNAL_NAME-XXXXXX")
+          trap 'rm -r -- "$RUN_DIR"' EXIT
+          mkdir -p "$RUN_DIR/generated-api" "$RUN_DIR/data"
+          go run ./src/swagger/cmd/generate -output "$RUN_DIR/generated-api/openapi.json"
+          cmp src/swagger/openapi.json "$RUN_DIR/generated-api/openapi.json"
+          go run ./src/graphql/cmd/generate -output "$RUN_DIR/generated-api/schema.graphql"
+          cmp src/graphql/schema.graphql "$RUN_DIR/generated-api/schema.graphql"
+          if ls tests/*.sh >/dev/null 2>&1; then
+            shellcheck tests/*.sh
+            shfmt -d -i 2 -ci tests/*.sh
+          fi
+          for arch in amd64 arm64; do
+            GOOS=windows GOARCH=$arch go test -c -o "$RUN_DIR/runtime-windows-$arch.test.exe" ./src/runtime
+          done
+          TMPDIR="$RUN_DIR" go test -v -cover ./... -args -test.gocoverdir="$RUN_DIR/data"
+          go tool covdata textfmt -i="$RUN_DIR/data" -o="$RUN_DIR/coverage.out"
+          COVERAGE=$(go tool cover -func="$RUN_DIR/coverage.out" | awk '/^total:/ {gsub(/%/, "", $3); print $3}')
+          if ! awk -v coverage="$COVERAGE" 'BEGIN { exit !(coverage >= 60) }'; then
+            echo "::error::Coverage ${COVERAGE}% is below the 60% threshold"
+            exit 1
+          fi
+          echo "Coverage: ${COVERAGE}% (>= 60% required)"
+
+  build:
+    if: forgejo.event_name != 'schedule'
+    needs: [lint, test]
+    runs-on: ubuntu-latest
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: go build -buildvcs=false ./...
+        env:
+          TMPDIR: ${{ runner.temp }}
+
+  vuln-scan:
+    runs-on: ubuntu-latest
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - run: govulncheck ./...
+
+  secret-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Select scan range
+        id: scope
+        run: |
+          ZERO=0000000000000000000000000000000000000000
+          if [ "${{ forgejo.event_name }}" = pull_request ]; then
+            echo "base=${{ forgejo.event.pull_request.base.sha }}" >> "$FORGEJO_OUTPUT"
+            echo "head=${{ forgejo.event.pull_request.head.sha }}" >> "$FORGEJO_OUTPUT"
+            echo "results=verified,unknown" >> "$FORGEJO_OUTPUT"
+          elif [ "${{ forgejo.event_name }}" = push ] && [ "${{ forgejo.event.before }}" != "$ZERO" ]; then
+            echo "base=${{ forgejo.event.before }}" >> "$FORGEJO_OUTPUT"
+            echo "head=${{ forgejo.event.after }}" >> "$FORGEJO_OUTPUT"
+            echo "results=verified,unknown" >> "$FORGEJO_OUTPUT"
+          else
+            echo "base=" >> "$FORGEJO_OUTPUT"
+            echo "head=" >> "$FORGEJO_OUTPUT"
+            echo "results=verified" >> "$FORGEJO_OUTPUT"
+          fi
+      - uses: trufflesecurity/trufflehog@b2b0a92070f206ab7b5a1105d82a7f2f48d92341  # v3.99.0
+        with:
+          base: ${{ steps.scope.outputs.base }}
+          head: ${{ steps.scope.outputs.head }}
+          extra_args: --results=${{ steps.scope.outputs.results }} --exclude-paths=.github/trufflehog-exclude.txt
+
+  workflow-policy:
+    runs-on: ubuntu-latest
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Verify workflow security policy
+        run: |
+          set -eu
+          if grep -RInE '^[[:space:]]*pull_request_target:' .github/workflows .gitea/workflows .forgejo/workflows 2>/dev/null; then
+            echo "::error::pull_request_target is forbidden for untrusted workflow code"
+            exit 1
+          fi
+          bad=0
+          while IFS= read -r line; do
+            ref=$(printf '%s\n' "$line" | sed -E 's/.*uses:[[:space:]]*([^[:space:]#]+).*/\1/')
+            case "$ref" in
+              ./*) continue ;;
+              */*@*) sha=${ref##*@} ;;
+              *) echo "::error::Unpinned action: $line"; bad=1; continue ;;
+            esac
+            if ! printf '%s' "$sha" | grep -qE '^[0-9a-f]{40}$'; then
+              echo "::error::Unpinned action: $line"
+              bad=1
+            fi
+          done < <(grep -RhnE '^[[:space:]]*-?[[:space:]]*uses:' .github/workflows .gitea/workflows .forgejo/workflows 2>/dev/null || true)
+          [ "$bad" -eq 0 ] || exit 1
+
+  image-scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Build image for scanning
+        run: docker build -t local/scan-target:ci -f docker/Dockerfile .
+      - name: Check image command contract and Tor health
+        env:
+          IMAGE: local/scan-target:ci
+        run: |
+          docker run --rm --entrypoint sh "$IMAGE" -c 'for c in bash curl tor i2pd tini; do command -v "$c" || exit 1; done'
+          name="image-contract-$$"
+          timeout=180
+          docker run -d --name "$name" "$IMAGE" >/dev/null
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          status=""
+          elapsed=0
+          while [ "$elapsed" -le "$timeout" ]; do
+            health="$(docker exec "$name" curl -qfsS --max-time 5 -H 'Accept: application/json' http://127.0.0.1/api/v1/server/healthz 2>/dev/null || true)"
+            status="$(printf '%s' "$health" | sed -n 's/.*"tor":{[^}]*"status":"\([^"]*\)".*/\1/p')"
+            case "$status" in
+              healthy) echo 'PASS: Tor health status is healthy'; break ;;
+              starting|unavailable|"") ;;
+              *) echo "ERROR: Unexpected Tor health status: $status"; exit 1 ;;
+            esac
+            sleep 1
+            elapsed=$((elapsed + 1))
+          done
+          if [ "$status" != healthy ]; then
+            if [ "${REQUIRE_OVERLAY:-0}" = 1 ]; then echo "ERROR: Tor did not become healthy within ${timeout}s (status: ${status:-unavailable})"; exit 1; fi
+            case "$status" in
+              starting|unavailable)
+                if docker exec "$name" curl -qfsS --max-time 5 -o /dev/null https://check.torproject.org/ 2>/dev/null; then echo 'ERROR: Tor failed to become healthy although outbound networking is available'; exit 1; fi
+                echo 'SKIP: no outbound network' >&2 ;;
+              *) echo 'ERROR: Image health endpoint did not report a valid Tor status'; exit 1 ;;
+            esac
+          fi
+      - name: Scan image
+        run: |
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.70.0@sha256:be1190afcb28352bfddc4ddeb71470835d16462af68d310f9f4bca710961a41e image --exit-code 1 --severity CRITICAL,HIGH local/scan-target:ci

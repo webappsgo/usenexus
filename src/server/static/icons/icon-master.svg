@@ -1,0 +1,84 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" role="img" aria-labelledby="title desc">
+  <title id="title">usenexus application icon</title>
+  <desc id="desc">A cyan and blue technical badge with a faceted C cube and a spool with routed message lines, labeled CasjaysDev and usenexus.</desc>
+  <defs>
+    <radialGradient id="field" cx="50%" cy="42%" r="62%">
+      <stop offset="0" stop-color="#172c52"/>
+      <stop offset="0.7" stop-color="#071326"/>
+      <stop offset="1" stop-color="#03091c"/>
+    </radialGradient>
+    <linearGradient id="cyan" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#c7fbff"/>
+      <stop offset="0.38" stop-color="#00e5ff"/>
+      <stop offset="1" stop-color="#1264ff"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#58baff"/>
+      <stop offset="1" stop-color="#1233b8"/>
+    </linearGradient>
+    <linearGradient id="amber" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ffe6a1"/>
+      <stop offset="0.55" stop-color="#ff9f43"/>
+      <stop offset="1" stop-color="#e35a31"/>
+    </linearGradient>
+    <filter id="glow" x="-40%" y="-40%" width="180%" height="180%">
+      <feGaussianBlur stdDeviation="9" result="blur"/>
+      <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+  <circle cx="512" cy="512" r="496" fill="#020611"/>
+  <circle cx="512" cy="512" r="480" fill="url(#field)" stroke="#1469a8" stroke-width="8"/>
+  <circle cx="512" cy="512" r="443" fill="none" stroke="#00dfff" stroke-opacity=".75" stroke-width="3"/>
+  <circle cx="512" cy="512" r="372" fill="none" stroke="#ff9f43" stroke-opacity=".9" stroke-width="4" stroke-dasharray="40 18 7 18"/>
+  <g fill="#69edff" filter="url(#glow)">
+    <circle cx="153" cy="512" r="8"/><circle cx="871" cy="512" r="8"/>
+    <circle cx="302" cy="189" r="7"/><circle cx="722" cy="189" r="7"/>
+    <circle cx="303" cy="835" r="7"/><circle cx="721" cy="835" r="7"/>
+  </g>
+  <g fill="#f2fcff" font-family="DejaVu Sans, sans-serif" font-size="42" font-weight="700" text-anchor="middle" dominant-baseline="middle">
+    <text x="351.8" y="134.6" transform="rotate(-23 351.8 134.6)">C</text>
+    <text x="386.1" y="121.8" transform="rotate(-18 386.1 121.8)">a</text>
+    <text x="421.3" y="112.2" transform="rotate(-13 421.3 112.2)">s</text>
+    <text x="457.3" y="105.7" transform="rotate(-8 457.3 105.7)">j</text>
+    <text x="493.7" y="102.4" transform="rotate(-3 493.7 102.4)">a</text>
+    <text x="530.3" y="102.4" transform="rotate(3 530.3 102.4)">y</text>
+    <text x="566.7" y="105.7" transform="rotate(8 566.7 105.7)">s</text>
+    <text x="602.7" y="112.2" transform="rotate(13 602.7 112.2)">D</text>
+    <text x="637.9" y="121.8" transform="rotate(18 637.9 121.8)">e</text>
+    <text x="672.2" y="134.6" transform="rotate(23 672.2 134.6)">v</text>
+  </g>
+  <g fill="#f2fcff" font-family="DejaVu Sans, sans-serif" font-size="42" font-weight="700" text-anchor="middle" dominant-baseline="middle">
+    <text x="345.2" y="886.6" transform="rotate(24 345.2 886.6)">G</text>
+    <text x="399.0" y="906.1" transform="rotate(16 399.0 906.1)">O</text>
+    <text x="454.9" y="918.0" transform="rotate(8 454.9 918.0)">S</text>
+    <text x="512.0" y="922.0">P</text>
+    <text x="569.1" y="918.0" transform="rotate(-8 569.1 918.0)">O</text>
+    <text x="625.0" y="906.1" transform="rotate(-16 625.0 906.1)">O</text>
+    <text x="678.8" y="886.6" transform="rotate(-24 678.8 886.6)">L</text>
+  </g>
+  <g fill="none" stroke="#00c9ed" stroke-width="8" stroke-linecap="round" stroke-linejoin="round" opacity=".8">
+    <path d="M258 485h92l32-34h45"/><path d="M766 485h-92l-32-34h-45"/>
+    <path d="M258 539h92l32 34h45"/><path d="M766 539h-92l-32 34h-45"/>
+  </g>
+  <g fill="#ffb86c" stroke="#ffe6a1" stroke-width="3">
+    <circle cx="258" cy="485" r="8"/><circle cx="766" cy="485" r="8"/>
+    <circle cx="258" cy="539" r="8"/><circle cx="766" cy="539" r="8"/>
+  </g>
+  <g>
+    <path d="M512 278 665 366v292l-153 88-153-88V366z" fill="#08152d" stroke="#00e5ff" stroke-width="12"/>
+    <path d="M512 278v168l153-80z" fill="#c7fbff"/>
+    <path d="m512 446 153-80v176l-153 84z" fill="url(#blue)"/>
+    <path d="m512 446-153-80v176l153 84z" fill="url(#cyan)"/>
+    <path d="M512 626 359 542v116l153 88z" fill="#1264ff"/>
+    <path d="m512 626 153-84v116l-153 88z" fill="#1233b8"/>
+    <path d="M562 472h-42c-27 0-48 21-48 48v22c0 27 21 48 48 48h42" fill="none" stroke="#f2fcff" stroke-width="20" stroke-linecap="square"/>
+  </g>
+  <g transform="translate(512 522)" stroke="#071326" stroke-width="8" stroke-linejoin="round">
+    <path d="M-80-18h160l-20-62h-120z" fill="url(#amber)"/>
+    <path d="M-100-18h200v38H-100z" fill="#ffb86c"/>
+    <path d="M-80 20h160l-20 62h-120z" fill="url(#amber)"/>
+    <path d="M-54-72v142M0-72v142M54-72v142" fill="none" stroke="#7a2d25" stroke-width="9"/>
+    <path d="M-154-4h52M102-4h52" fill="none" stroke="#ffe6a1" stroke-width="12" stroke-linecap="round"/>
+  </g>
+  <circle cx="512" cy="522" r="12" fill="#f2fcff" stroke="#00e5ff" stroke-width="5" filter="url(#glow)"/>
+</svg>

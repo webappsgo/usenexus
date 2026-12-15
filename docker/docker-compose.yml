@@ -1,0 +1,65 @@
+name: usenexus
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "1"
+
+services:
+  usenexus:
+    image: ghcr.io/webappsgo/usenexus:latest
+    container_name: usenexus-app
+    hostname: usenexus
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    environment:
+      PORT: 80
+      TZ: ${TZ:-UTC}
+      CONTAINER_NAME: usenexus-app
+      CACHE_URL: valkey://usenexus-cache:6379
+    volumes:
+      - ./volumes/config:/config:z
+      - ./volumes/data:/data:z
+    ports:
+      - "172.17.0.1:${HTTP_PORT:-64581}:80"
+      - "119:119"
+      - "563:563"
+      - "25:25"
+      - "2525:2525"
+    cap_add:
+      - NET_BIND_SERVICE
+    healthcheck:
+      test: ["CMD", "/usr/local/bin/usenexus", "--status"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 90s
+    depends_on:
+      usenexus-cache:
+        condition: service_healthy
+    networks:
+      - usenexus
+
+  usenexus-cache:
+    image: valkey/valkey:alpine
+    container_name: usenexus-cache
+    restart: always
+    pull_policy: always
+    logging: *default-logging
+    volumes:
+      - ./volumes/data/db/valkey:/data:z
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli ping || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    networks:
+      - usenexus
+
+networks:
+  usenexus:
+    name: usenexus
+    external: false

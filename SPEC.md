@@ -16,7 +16,9 @@ protocol listeners that all start and stop together as one binary:
 | HTTP (web / API / admin) | 80 / 443 | `--port` / `PORT` env var |
 | NNTP plain | 119 | `--nntp-port` / `NNTP_PORT` env var |
 | NNTPS | 563 | `--nntps-port` / `NNTPS_PORT` env var |
-| SMTP inbound (optional) | 25 (fallback: 2525, then OS-assigned) | `--smtp-port` / `SMTP_IN_PORT` env var |
+| SMTP MX | 25 | `--smtp-mx-port` / `SMTP_MX_PORT` env var |
+| SMTP submission (STARTTLS) | 587 | `--smtp-submission-port` / `SMTP_SUBMISSION_PORT` env var |
+| SMTP submission (implicit TLS) | 465 | `--smtps-port` / `SMTPS_PORT` env var |
 
 The server does not exit when a non-HTTP listener fails to bind — it logs
 the error, disables that protocol path, and continues. The HTTP listener
@@ -43,7 +45,8 @@ reverse proxy. That model does not apply to protocol ports:
 - The `172.17.0.1:` bridge-only prefix breaks direct client connections —
   NNTP and SMTP clients connect to the server without a proxy.
 - The `{randomport}` host-side mapping breaks protocol clients that expect a
-  fixed well-known port — newsreaders hard-code 119/563; MTA relays hard-code 25.
+  fixed well-known port — newsreaders hard-code 119/563; MTAs and mail clients
+  use SMTP ports 25/465/587.
 
 Protocol ports use their fixed standard port on both sides, bound to all
 interfaces:
@@ -53,25 +56,15 @@ interfaces:
 | HTTP | `172.17.0.1:{randomport}:80` | Behind reverse proxy — bridge only (AI.md default) |
 | NNTP plain | `119:119` | Fixed well-known port, direct client access |
 | NNTPS | `563:563` | Fixed well-known port, direct client access |
-| SMTP inbound | `25:25` (see fallback below) | Fixed well-known port, direct MTA access |
+| SMTP MX | `25:25` | Fixed well-known port, direct MTA access |
+| SMTP submission (STARTTLS) | `587:587` | Fixed well-known port, authenticated client submission |
+| SMTP submission (implicit TLS) | `465:465` | Fixed well-known port, encrypted client submission |
 
-The Dockerfile must `EXPOSE 80 119 563 25 2525` (2525 for the SMTP fallback
-port so compose and tooling can see it even when the container binds the
-fallback).
-
-## SMTP inbound port fallback
-
-On startup, if the configured inbound SMTP port is already in use, usenexus tries
-the following sequence before giving up:
-
-```
-configured port (default 25) → 2525 → random OS-assigned port
-```
-
-The resolved port is logged at INFO level and written to the admin dashboard.
-If all three attempts fail the inbound SMTP listener is disabled (non-fatal),
-the same way a failed NNTP bind is handled. Operators can lock the port with
-`SMTP_IN_PORT` to suppress fallback when an exact port is required.
+The Dockerfile must `EXPOSE 80 119 563 25 465 587`. Each SMTP listener binds
+its configured standard port exactly; bind failures are logged and handled
+according to the non-HTTP listener failure rule above. There is no fallback to
+2525 or an OS-assigned port because remote MTAs and configured mail clients
+connect to the standard ports.
 
 ## SMTP inbound / outbound isolation
 
@@ -86,7 +79,10 @@ are independent and must never interfere:
   through the PART 18 outbound retry queue.
 - `SMTP_*` env vars (HOST, PORT, USERNAME, PASSWORD, FROM_NAME, FROM_EMAIL, TLS)
   control outbound relay only, exactly as PART 18 specifies; they have no effect
-  on the inbound listener.
+  on the inbound listener. Outbound delivery may use direct MX delivery or a
+  configured relay. Relay authentication is optional: omitted credentials mean
+  unauthenticated relay access, while a configured username and password enable
+  SMTP AUTH using a mechanism permitted by the selected transport security.
 
 ## TLS cert reload scope
 
@@ -147,17 +143,20 @@ AI.md's GeoIP enforcement runs inside the HTTP middleware pipeline. usenexus
 extends country blocking to the NNTP and SMTP inbound listeners: the GeoIP
 check must run at accept time (immediately after the TCP handshake, before
 the NNTP/SMTP greeting is sent). A connecting IP that would be blocked on
-the HTTP side is also blocked on NNTP and SMTP. Allowlisted IPs bypass
-country blocking on all three listeners, matching AI.md PART 20 behavior.
-Private/internal IPs (RFC 1918) are never country-blocked on any listener.
+the HTTP side is also blocked on NNTP and SMTP. Allowlisted clearnet IPs
+bypass country blocking on all three listeners, matching AI.md PART 20
+behavior. Private/internal IPs (RFC 1918) are never country-blocked on any
+clearnet listener. Tor and I2P ingress does not expose the original client IP
+to the local SMTP listener, so do not apply clearnet GeoIP or IP allowlist
+decisions to its proxy peer; apply the overlay-specific limits and policy
+described below instead.
 
 ## Tor hidden service scope
 
-AI.md PART 32 maps `.onion:80` → `localhost:{server_port}` (the HTTP port).
-usenexus does not extend the hidden service to NNTP or SMTP. The virtual port
-remains 80; only the HTTP listener is reachable via the .onion address. NNTP
-and SMTP over Tor (e.g., SOCKS proxy to port 119) are not supported and are
-not in scope.
+AI.md PART 32's HTTP mapping remains `.onion:80` →
+`localhost:{server_port}`. The product-specific Tor and I2P SMTP-ingress
+extension, including virtual-port and SAM forwarding rules, is defined in the
+SMTP feature requirements in `IDEA.md`.
 
 ## Protocol access logging
 
@@ -224,15 +223,102 @@ usenexus-specific for the inbound listener:
 | Area | Description |
 |------|-------------|
 | Listen address | Address for inbound SMTP listener; default `0.0.0.0` |
-| Port | Default 25; fallback sequence 25 → 2525 → random; `SMTP_IN_PORT` env var locks the port |
+| Ports | MX listener 25 (`SMTP_MX_PORT`); STARTTLS submission 587 (`SMTP_SUBMISSION_PORT`); implicit-TLS submission 465 (`SMTPS_PORT`); each defaults to its standard port and does not fall back to another port |
 | HELO/EHLO hostname | Hostname announced in SMTP greeting; defaults to server FQDN |
 | TLS cert / key | Paths for STARTTLS on the inbound listener; shared with HTTPS cert by default |
-| Require STARTTLS | Whether plaintext SMTP sessions are accepted after EHLO; default false (log warning if not used) |
+| Transport security | Port 25 supports STARTTLS; port 587 requires STARTTLS before authenticated submission; port 465 uses implicit TLS |
 | Max message size | Maximum bytes per inbound message; default 10 MiB |
 | Max recipients | Maximum `RCPT TO` addresses per transaction; default 50 |
-| Auth | SMTP AUTH on inbound; disabled by default (MX-style, no auth from remote MTAs); can be enabled for submission-port deployments |
+| Auth | Public MX reception on port 25 does not use SMTP AUTH; human submission on 465/587 requires TLS and SMTP AUTH. On explicitly enabled listeners, a trusted source may bypass SMTP AUTH only for list-addressed ingress. Trusted sources never gain outbound relay permission |
+| MX recipient access | Public-MX mode accepts Internet sources only for configured list posting addresses. Trusted-upstream-only mode accepts those addresses only from an explicit trusted ingress network |
+| Trusted ingress networks | Postfix `mynetworks`-inspired explicit IPv4/IPv6 addresses and CIDRs for upstream MTAs forwarding to hosted lists; no remote networks are trusted by default. A matching source authenticates ingress to configured list recipient domains only and never grants arbitrary relay. This setting is separate from the general server IP allowlist |
+| Authenticated user identity | On 465/587, validate SMTP AUTH against the usenexus user account; posting authorization uses that account and its verified addresses/group permissions, never the `From` header alone |
+| Source IP access | Evaluate allow/deny and trusted-ingress policy using the actual network peer address, not client-supplied forwarding headers. Trusted ingress replaces SMTP AUTH only for list-addressed inbound delivery; message validation, SPF/DKIM/DMARC, spam/malware screening, moderation, and configured source controls still apply |
 | SPF / DKIM / DMARC check | Whether to validate sender domain authentication on inbound; default true |
-| RBL checks | Whether to query configured DNS blocklists on the connecting IP; default true |
+| RBL checks | Whether to query configured DNS blocklists on the connecting IP; default false until an operator selects a provider and confirms its usage terms and resolver requirements |
+
+Outbound delivery follows PART 18 and supports direct MX delivery or a
+configured relay. Relay username and password are optional; the relay may
+accept unauthenticated delivery or require SMTP AUTH. The configured transport
+security must protect credentials in transit.
+
+## Built-in SMTP authentication and spam scanning
+
+SMTP authentication and spam screening are built into the usenexus process;
+they do not require an external MTA, spam-scanning daemon, or filtering
+service. The implementation may use Go modules that build with `CGO_ENABLED=0`.
+
+- Verify inbound SPF, DKIM, and DMARC results and apply the documented local
+  acceptance/scoring policy. A DNS timeout or missing authentication result
+  is never treated as a successful authentication result.
+- Apply all list-specific message transformations before outbound DKIM
+  signing. Use a domain aligned with the visible author domain where configured;
+  support generated or imported private keys, custom selectors per domain/FQDN,
+  and assigning a key to one domain or explicitly sharing it across several
+  domains. Recommend separate per-domain keys by default; show exact selector
+  DNS records and permit overlapping old/new selectors during key rotation.
+- Evaluate SMTP trusted-ingress rules against the actual network peer address
+  for the selected listener. A matching IPv4/IPv6 address or CIDR authenticates
+  an upstream MTA or approved source to post without SMTP AUTH to configured
+  hosted list addresses, inspired by Postfix `mynetworks`. Human SMTP users
+  authenticate with usenexus credentials, and posting authorization follows
+  the account's verified addresses and group permissions. Trusted IPs never
+  authorize delivery to arbitrary recipient domains or outbound relay. Public-
+  MX and trusted-upstream-only modes control whether unlisted Internet sources
+  may post to local lists. Do not trust remote networks by default; keep
+  submission TLS requirements and the general server IP allowlist separate.
+  Do not bypass message validation, SPF/DKIM/DMARC, spam/malware screening,
+  moderation, or configured source controls. Audit trust-list changes and
+  matched ingress decisions; never infer trust from HELO, reverse DNS, or
+  client-supplied forwarding headers.
+- Implement DMARC aggregate and optional failure report behavior from the
+  current RFC 9989/9990/9991 family. Bound and validate report input/output;
+  keep report contents and authentication details under the sensitivity rules
+  in IDEA.md.
+- Use the official Apache SpamAssassin rule-update data as an open rule source
+  for the built-in scorer. Verify the upstream checksums and OpenPGP signature
+  before activation. Treat rule files as data: downloaded plugin code is never
+  loaded or executed.
+- The Go evaluator must support the active official rule syntax selected for
+  this release. A rule set containing unsupported required syntax cannot
+  replace the last-known-good set; report its version, failed rules, and
+  reason to the operator. Record the active rule-set version with each
+  decision. Local rules remain separately identifiable and operator-managed.
+- Keep built-in scoring enabled for list-addressed inbound mail, with
+  operator-configurable per-group score thresholds and authorized moderator
+  spam/ham feedback. DNSBL checks remain disabled until a provider is selected
+  and its terms and resolver requirements are confirmed. DNS lookup failures
+  are indeterminate and do not create a block decision.
+- Optional Milter-compatible integrations may contribute a configured
+  score/hold/reject result. Their timeout or malformed response follows the
+  operator's explicit failure policy and cannot bypass article validation or
+  required moderation.
+
+## SMTP activity graphs and daily summary
+
+AI.md PART 21 defines the metrics endpoints and admin metrics page. Extend the
+server-rendered `/server/{admin_path}/metrics` page with mail and service graphs;
+do not require an external Mailgraph, Munin, Prometheus, or Grafana deployment to
+view these built-in charts.
+
+- Show received/submitted, delivered, deferred, permanently failed, rejected, spam, and
+  malware counts/rates, plus outbound queue depth and SMTP connection activity.
+  Include the applicable AI.md system and service health metrics.
+- Provide day, week, month, and year ranges. Persist bounded aggregate time
+  buckets long enough to render at least the preceding 365 days. Store counts
+  and durations, not message bodies or sender/recipient addresses, in the graph
+  aggregates. Render accessible HTML/SVG charts usable without JavaScript.
+- Generate a native pflogsumm-style SMTP activity report from Usenexus's own
+  structured mail events; do not parse Postfix logs or invoke `pflogsumm`.
+  Summarize the previous local calendar day at 01:00 in `scheduler.timezone`;
+  enable it by default and send it to the server admin's configured notification
+  address. Include received/submitted, delivered, deferred, permanently failed, rejected,
+  spam/malware, queue, and operational warning/error totals. Do not include
+  message bodies, credentials, or individual addresses by default.
+- Let server admins change recipients and schedule or disable the report through
+  the existing email settings page. Deliver through the configured outbound
+  SMTP path and expose generation/delivery status in the admin UI; retries must
+  not send duplicate reports for the same report date.
 
 ## Email command addressing and confirmation
 

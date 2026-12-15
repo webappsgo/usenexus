@@ -1,0 +1,382 @@
+type ApiAutodiscoverResult {
+  apiVersion: String
+  cliVersions: ApiAutodiscoverResultCliVersions
+  origins: [ApiAutodiscoverResultOriginsItem]
+  overlays: [ApiAutodiscoverResultOverlaysItem]
+}
+
+type ApiAutodiscoverResultCliVersions {
+  preview: String
+  stable: String
+}
+
+type ApiAutodiscoverResultOriginsItem {
+  name: String
+  url: String
+}
+
+type ApiAutodiscoverResultOverlaysItem {
+  address: String
+  name: String
+}
+
+type ArticlesByMessageIdResult {
+  date: String
+  from: String
+  group: String
+  messageId: String!
+  number: Int
+  origin: String
+  state: String
+  subject: String
+}
+
+type ArticlesSearchResultItem {
+  createdAt: String
+  messageId: String
+  origin: String
+  sender: String
+  state: String
+  subject: String
+}
+
+type GetResult {
+  apiVersion: String
+  endpoints: [String]
+  name: String
+  version: String
+}
+
+type GroupsByGroupArticlesResultItem {
+  date: String
+  from: String
+  group: String
+  messageId: String!
+  number: Int
+  subject: String
+}
+
+type GroupsByGroupResult {
+  allowedMimeTypes: [String]
+  announcementOnly: Boolean
+  articleHigh: Int
+  articleLow: Int
+  autoresponseTemplate: String
+  createdAt: String
+  defaultDeliveryMode: String
+  description: String
+  digestSettings: GroupsByGroupResultDigestSettings
+  footerText: String
+  goodbyeTemplate: String
+  headerPrefix: String
+  id: String
+  maxMessageBytes: Int
+  membershipModerated: Boolean
+  moderated: Boolean
+  name: String!
+  nonMemberPolicy: String
+  notifyRejections: Boolean
+  orgId: String
+  peeringEnabled: Boolean
+  postingPolicy: String
+  replyTo: String
+  retentionDays: Int
+  visibility: String
+  welcomeTemplate: String
+}
+
+type GroupsByGroupResultDigestSettings {
+  countThreshold: Int
+  sizeThresholdBytes: Int
+  window: String
+}
+
+type GroupsResultItem {
+  allowedMimeTypes: [String]
+  announcementOnly: Boolean
+  articleHigh: Int
+  articleLow: Int
+  autoresponseTemplate: String
+  createdAt: String
+  defaultDeliveryMode: String
+  description: String
+  digestSettings: GroupsResultItemDigestSettings
+  footerText: String
+  goodbyeTemplate: String
+  headerPrefix: String
+  id: String
+  maxMessageBytes: Int
+  membershipModerated: Boolean
+  moderated: Boolean
+  name: String!
+  nonMemberPolicy: String
+  notifyRejections: Boolean
+  orgId: String
+  peeringEnabled: Boolean
+  postingPolicy: String
+  replyTo: String
+  retentionDays: Int
+  visibility: String
+  welcomeTemplate: String
+}
+
+type GroupsResultItemDigestSettings {
+  countThreshold: Int
+  sizeThresholdBytes: Int
+  window: String
+}
+
+type HealthResult {
+  build: HealthResultBuild
+  checks: [HealthResultChecksItem]
+  cluster: HealthResultCluster
+  degradedReasons: [String]
+  features: HealthResultFeatures
+  goVersion: String
+  mode: String
+  pendingRestart: Boolean
+  project: HealthResultProject
+  restartReason: [String]
+  stats: [HealthResultStatsItem]
+  status: String
+  timestamp: String
+  uptime: String
+  version: String
+}
+
+type HealthResultBuild {
+  commit: String
+  date: String
+}
+
+type HealthResultChecksItem {
+  message: String
+  name: String!
+  status: String!
+}
+
+type HealthResultCluster {
+  enabled: Boolean
+  nodeCount: Int
+  nodes: [String]
+  primary: String
+  role: String
+  status: String
+}
+
+type HealthResultFeatures {
+  customDomains: Boolean
+  geoip: Boolean
+  i2p: HealthResultFeaturesI2p
+  multiUser: Boolean
+  organizations: Boolean
+  tor: HealthResultFeaturesTor
+}
+
+type HealthResultFeaturesI2p {
+  enabled: Boolean
+  hostname: String
+  provider: String
+  running: Boolean
+  state: String
+  status: String
+}
+
+type HealthResultFeaturesTor {
+  enabled: Boolean
+  hostname: String
+  provider: String
+  running: Boolean
+  state: String
+  status: String
+}
+
+type HealthResultProject {
+  description: String
+  name: String
+  tagline: String
+}
+
+type HealthResultStatsItem {
+  name: String!
+  value: Int!
+}
+
+type OrgsBySlugMembersResultItem {
+  displayName: String
+  joinedAt: String
+  profileVisibility: String
+  role: String
+  userId: String
+  username: String
+}
+
+type OrgsBySlugReposResultItem {
+  description: String
+  name: String
+  stars: Int
+  url: String
+}
+
+type OrgsBySlugResult {
+  createdAt: String
+  defaultMemberRole: String
+  description: String
+  id: String
+  location: String
+  memberCount: Int
+  name: String!
+  require2fa: Boolean
+  slug: String!
+  visibility: String
+  website: String
+}
+
+type OrgsResultItem {
+  createdAt: String
+  defaultMemberRole: String
+  description: String
+  id: String
+  location: String
+  memberCount: Int
+  name: String!
+  require2fa: Boolean
+  slug: String!
+  visibility: String
+  website: String
+}
+
+type Query {
+  apiAutodiscover: ApiAutodiscoverResult
+  articlesByMessageId(messageId: String!): ArticlesByMessageIdResult
+  articlesSearch(from: String, group: String, limit: Int, sender: String, subject: String, to: String): [ArticlesSearchResultItem]
+  get: GetResult
+  groups: [GroupsResultItem]
+  groupsByGroup(group: String!): GroupsByGroupResult
+  groupsByGroupArticles(group: String!): [GroupsByGroupArticlesResultItem]
+  health: HealthResult
+  orgs: [OrgsResultItem]
+  orgsBySlug(slug: String!): OrgsBySlugResult
+  orgsBySlugMembers(slug: String!): [OrgsBySlugMembersResultItem]
+  orgsBySlugRepos(slug: String!): [OrgsBySlugReposResultItem]
+  serverAbout: ServerAboutResult
+  serverAuthLdap: [ServerAuthLdapResultItem]
+  serverDpo: ServerDpoResult
+  serverHelp: ServerHelpResult
+  serverHelpMcp: ServerHelpMcpResult
+  serverPrivacy: ServerPrivacyResult
+  serverSecurity: ServerSecurityResult
+  serverSecurityPolicy: ServerSecurityPolicyResult
+  serverSecurityThanks: [ServerSecurityThanksResultItem]
+  serverTerms: ServerTermsResult
+  usersByUsername(username: String!): UsersByUsernameResult
+  usersByUsernameFollowers(username: String!): [UsersByUsernameFollowersResultItem]
+  usersByUsernameFollowing(username: String!): [UsersByUsernameFollowingResultItem]
+  usersByUsernameRepos(username: String!): [UsersByUsernameReposResultItem]
+}
+
+type ServerAboutResult {
+  content: String
+  format: String
+  title: String
+}
+
+type ServerAuthLdapResultItem {
+  id: String!
+  name: String!
+}
+
+type ServerDpoResult {
+  email: String
+  name: String
+  privacyUrl: String
+}
+
+type ServerHelpMcpResult {
+  aliases: [String]
+  content: String
+  projectName: String
+  title: String
+  tools: [String]
+}
+
+type ServerHelpResult {
+  content: String
+  pages: [ServerHelpResultPagesItem]
+  title: String
+}
+
+type ServerHelpResultPagesItem {
+  title: String
+  url: String
+}
+
+type ServerPrivacyResult {
+  content: String
+  format: String
+  title: String
+}
+
+type ServerSecurityPolicyResult {
+  content: String
+  format: String
+  title: String
+}
+
+type ServerSecurityResult {
+  contact: String
+  key: String
+  policyUrl: String
+  reportUrl: String
+}
+
+type ServerSecurityThanksResultItem {
+  date: String
+  name: String
+}
+
+type ServerTermsResult {
+  content: String
+  format: String
+  title: String
+}
+
+type UsersByUsernameFollowersResultItem {
+  displayName: String
+  username: String
+}
+
+type UsersByUsernameFollowingResultItem {
+  displayName: String
+  username: String
+}
+
+type UsersByUsernameReposResultItem {
+  description: String
+  name: String
+  stars: Int
+  url: String
+}
+
+type UsersByUsernameResult {
+  avatar: UsersByUsernameResultAvatar
+  bio: String
+  createdAt: String
+  displayName: String
+  email: String
+  location: String
+  username: String!
+  verified: Boolean
+  visibility: String
+  website: String
+}
+
+type UsersByUsernameResultAvatar {
+  type: String
+  urls: [UsersByUsernameResultAvatarUrlsEntry]
+}
+
+type UsersByUsernameResultAvatarUrlsEntry {
+  key: String!
+  value: String
+}

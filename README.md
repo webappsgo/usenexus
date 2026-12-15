@@ -8,10 +8,18 @@
 This is the source repository: [github.com/webappsgo/usenexus](https://github.com/webappsgo/usenexus).
 There is currently no official product website.
 
-usenexus is a self-hosted Usenet and mailing-list bridge. NNTP/NNTPS access,
-inbound email-to-group delivery, a shared web archive, subscriber accounts,
-scoped user API tokens, double-opt-in subscriptions, and durable real-time
-subscriber email delivery are available. Configured NNTP peers support
+usenexus is a free and open-source Usenet server and discussion mailing-list
+product with built-in SMTP list ingestion and delivery. It removes the need
+for a separate SMTP-to-list bridge. Its SMTP service is never a general-purpose
+relay: it accepts hosted list destinations and delivers list traffic plus
+server-admin notices to managed users. Community peering prospects for text
+feeds are documented in IDEA.md; operators must verify terms and arrange and
+enable each peer themselves.
+
+The current implementation includes NNTP/NNTPS access, inbound
+email-to-group delivery, a shared web archive, subscriber accounts, scoped user
+API tokens, double-opt-in subscriptions, and durable real-time subscriber email
+delivery. Configured NNTP peers support
 authenticated TLS inbound feeds, NEWNEWS-based passive pull, queued outbound
 push with retry, wildmat filters, per-group peering controls, article age
 cutoff, and per-connection article/byte rate holds. Peer control messages are
@@ -59,8 +67,10 @@ connected peers, peer articles in/out, and queued peer deliveries.
 - Inbound SMTP list posting at `list+group@domain`, plus confirmed email
   commands at group request and global command addresses. The listener limits
   message size, recipients, and connections and supports optional STARTTLS and
-  TLS-only SMTP AUTH. It tries ports 25, 2525, then an OS-assigned port unless
-  `SMTP_IN_PORT` explicitly locks the port.
+  TLS-only SMTP AUTH. Refused transactions receive an SMTP error; the server
+  never relays arbitrary mail or generates a bounce or follow-up rejection
+  email. It tries ports 25, 2525, then an OS-assigned port unless `SMTP_IN_PORT`
+  explicitly locks the port.
 - SQLite by default, with PostgreSQL support.
 - Scheduled and manual backups, archive verification, and an offline
   administrator-authorized CLI restore command. Browser/API restore, complete

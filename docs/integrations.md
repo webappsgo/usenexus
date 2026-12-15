@@ -21,6 +21,12 @@
   verified primary email of an active account. It defaults to port 25 and tries
   2525 then an OS-assigned port when the configured port cannot bind, unless
   `SMTP_IN_PORT` explicitly locks the port.
+- Inbound SMTP is list-ingestion only; SMTP AUTH and trusted source networks
+  authorize list posting, never arbitrary recipients, user-to-user mail, or
+  outbound relaying. Outbound list delivery and server-admin notices use the
+  configured direct-MX or relay path, with relay authentication optional.
+  Refused SMTP transactions receive an in-transaction error; the server never
+  generates a bounce, NDR, or follow-up rejection email.
 - Outbound SMTP can deliver registration verification and password-reset
   messages through `server.notifications.email.smtp`. The relay is tested at startup;
   account-email delivery is disabled if the handshake fails. The sender applies
@@ -82,9 +88,11 @@ Regular users can register (when mode is `open`), sign in, and manage their
 profile, password, sessions, and API tokens. Unauthenticated `POST` receives
 `480 authentication required` by default. With posting authentication disabled,
 non-member posts follow each public group's policy, which defaults to `hold`;
-groups can hold, reject, silently discard, or accept them. Authenticated
-confirmed subscribers and verified allowlisted sender addresses can bypass the
-ordinary hold, while emergency moderation always queues posts. The implemented command set includes
+groups can hold, reject, silently discard, or accept them. A rejected SMTP
+transaction receives an in-transaction error and never generates a bounce or
+follow-up email. Authenticated confirmed subscribers and verified allowlisted
+sender addresses can bypass the ordinary hold, while emergency moderation
+always queues posts. The implemented command set includes
 IHAVE, STREAMING, CHECK, TAKETHIS, NEWNEWS, NEWGROUPS, XPAT, and LIST variants.
 Peer configuration is available in the server-rendered `/server/{admin_path}/peers`
 page and authenticated `/api/v1/peers` endpoints. Authenticated TLS peers can

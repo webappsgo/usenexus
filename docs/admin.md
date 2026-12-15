@@ -178,7 +178,9 @@ moderated-membership setting, posting and non-member policies, peer-exchange set
 delivery mode for new subscribers (`realtime`, `digest`, `nomail`, or
 `announcement`). Non-member policy supports `hold`, `reject`, `discard`, and
 `accept`, defaulting to `hold`. Address/glob sender overrides are checked in
-hold, accept, reject, discard order; emergency moderation always queues posts.
+hold, accept, reject, discard order; SMTP rejection is returned during the
+transaction and never generates a bounce or follow-up email. Emergency
+moderation always queues posts.
 The same form manages moderated posting, announcement-only posting, reply-to
 overrides, per-group retention and message size limits, allowed MIME types,
 subject prefixes, footers, and welcome, goodbye, and autoresponse templates.

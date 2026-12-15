@@ -151,6 +151,9 @@ Session.vim
 *.pfx
 
 ### Build artifacts ###
+binaries/
+releases/
+volumes/
 build/
 dist/
 out/
@@ -239,4 +242,3 @@ htmlcov/
 **/*.local.conf
 **/*.local.yaml
 **/*.local.yml
-

@@ -1,9 +1,11 @@
 # usenexus
 
-usenexus is a self-hosted Usenet and mailing-list bridge. Each hosted newsgroup
-has one canonical article archive that is available through NNTP, email
-delivery, and the web interface. Operators can run private communities or
-exchange selected groups with other news servers.
+usenexus is a self-hosted Usenet server and discussion mailing-list product
+with built-in SMTP list ingestion and delivery. It replaces the separate
+news-server, list-manager, and SMTP-to-list bridge setup with one service. Each
+hosted newsgroup has one canonical article archive available through NNTP,
+email delivery, and the web interface. Operators can run private communities
+or exchange selected groups with other news servers.
 
 ## Available features
 

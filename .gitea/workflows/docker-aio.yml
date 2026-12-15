@@ -1,0 +1,195 @@
+name: Docker All-in-One Image
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'docs/**'
+      - '.claude/**'
+    tags:
+      - "v*"
+      - "*.*.*"
+      - "*-beta"
+  workflow_dispatch:
+
+concurrency:
+  group: docker-aio-${{ gitea.ref }}
+  cancel-in-progress: ${{ gitea.ref == 'refs/heads/main' }}
+
+env:
+  REGISTRY: ghcr.io
+
+jobs:
+  verify-api-snapshots:
+    runs-on: ubuntu-latest
+    container:
+      image: casjaysdev/go:latest
+      options: "--user 0:0"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - name: Generate and compare committed API snapshots
+        env:
+          TMPDIR: ${{ runner.temp }}
+        run: |
+          PROJECT_NAME=$(awk -F: '/^project_name:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          PROJECT_ORG=$(awk -F: '/^project_org:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          INTERNAL_NAME=$(awk -F: '/^internal_name:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          if [ -z "$PROJECT_NAME" ] || [ -z "$PROJECT_ORG" ] || [ -z "$INTERNAL_NAME" ]; then
+            echo "::error::IDEA.md project_name, project_org, and internal_name are required"
+            exit 1
+          fi
+          PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
+          mkdir -p "$PROJECT_TMP_DIR/runs"
+          RUN_ID="${GITEA_RUN_ID:-local}"
+          RUN_DIR=$(mktemp -d "$PROJECT_TMP_DIR/runs/${RUN_ID}-XXXXXX")
+          trap 'rm -r -- "$RUN_DIR"' EXIT
+          mkdir -p "$RUN_DIR/generated-api"
+          go run ./src/swagger/cmd/generate -output "$RUN_DIR/generated-api/openapi.json"
+          cmp src/swagger/openapi.json "$RUN_DIR/generated-api/openapi.json"
+          go run ./src/graphql/cmd/generate -output "$RUN_DIR/generated-api/schema.graphql"
+          cmp src/graphql/schema.graphql "$RUN_DIR/generated-api/schema.graphql"
+  build-aio:
+    needs: verify-api-snapshots
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1  # v4.4.0
+        if: hashFiles('docker/Dockerfile.aio') != ''
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069  # v4.4.1
+        if: hashFiles('docker/Dockerfile.aio') != ''
+      - uses: docker/login-action@dbcb813823bdd20940b903addbd779551569679f  # v4.6.0
+        if: hashFiles('docker/Dockerfile.aio') != ''
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ gitea.actor }}
+          password: ${{ secrets.GITEA_TOKEN }}
+      - name: Compute all-in-one image tags and metadata
+        id: metadata
+        if: hashFiles('docker/Dockerfile.aio') != ''
+        run: |
+          PROJECT_NAME=$(awk -F: '/^project_name:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          PROJECT_ORG=$(awk -F: '/^project_org:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          INTERNAL_NAME=$(awk -F: '/^internal_name:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' IDEA.md)
+          MAINTAINER_NAME=$(awk -F: '/^maintainer_name:/ {sub(/^[[:space:]]*/, "", $2); print $2; exit}' IDEA.md)
+          MAINTAINER_EMAIL=$(awk -F: '/^maintainer_email:/ {sub(/^[[:space:]]*/, "", $2); print $2; exit}' IDEA.md)
+          if [ -z "$PROJECT_NAME" ] || [ -z "$PROJECT_ORG" ] || [ -z "$INTERNAL_NAME" ] || [ -z "$MAINTAINER_NAME" ]; then echo "::error::IDEA.md project variables are required"; exit 1; fi
+          MAINTAINER="$MAINTAINER_NAME"
+          if [ -n "$MAINTAINER_EMAIL" ]; then MAINTAINER="$MAINTAINER_NAME <$MAINTAINER_EMAIL>"; fi
+          IMAGE="${REGISTRY}/${GITHUB_REPOSITORY,,}"
+          COMMIT_ID=$(git rev-parse --short=7 HEAD)
+          VERSION=$COMMIT_ID
+          TAGS="${IMAGE}:${COMMIT_ID}-aio"
+          if [[ "$GITHUB_REF" == refs/tags/* && "$GITHUB_REF" != refs/tags/*-beta ]]; then
+            VERSION=${GITHUB_REF_NAME#v}
+            TAGS+=$'\n'"${IMAGE}:${VERSION}-aio"$'\n'"${IMAGE}:latest-aio"$'\n'"${IMAGE}:$(date -u +%y%m)-aio"
+          elif [[ "$GITHUB_REF" == refs/tags/*-beta ]]; then
+            TAGS+=$'\n'"${IMAGE}:beta-aio"
+          fi
+          BUILD_EPOCH=$(date -u +%s)
+          BUILD_DATE=$(date -u -d "@$BUILD_EPOCH" +"%Y-%m-%dT%H:%M:%SZ")
+          if [ -f site.txt ]; then OFFICIAL_SITE=$(cat site.txt); else OFFICIAL_SITE="${{ secrets.OFFICIAL_SITE }}"; fi
+          {
+            echo "tags<<EOF"
+            printf '%s\n' "$TAGS"
+            echo EOF
+            echo "project_name=$PROJECT_NAME"
+            echo "project_org=$PROJECT_ORG"
+            echo "internal_name=$INTERNAL_NAME"
+            echo "maintainer=$MAINTAINER"
+            echo "image=$IMAGE"
+            echo "version=$VERSION"
+            echo "commit_id=$COMMIT_ID"
+            echo "build_epoch=$BUILD_EPOCH"
+            echo "build_date=$BUILD_DATE"
+            echo "official_site=$OFFICIAL_SITE"
+          } >> "$GITEA_OUTPUT"
+      - name: Build and push all-in-one image when its Dockerfile is present
+        if: hashFiles('docker/Dockerfile.aio') != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc  # v7.4.0
+        with:
+          context: .
+          file: docker/Dockerfile.aio
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: false
+          tags: ${{ steps.metadata.outputs.tags }}
+          build-args: |
+            VERSION=${{ steps.metadata.outputs.version }}
+            COMMIT_ID=${{ steps.metadata.outputs.commit_id }}
+            BUILD_EPOCH=${{ steps.metadata.outputs.build_epoch }}
+            BUILD_DATE=${{ steps.metadata.outputs.build_date }}
+            OFFICIAL_SITE=${{ steps.metadata.outputs.official_site }}
+          labels: |
+            maintainer=${{ steps.metadata.outputs.maintainer }}
+            org.opencontainers.image.vendor=${{ steps.metadata.outputs.project_org }}
+            org.opencontainers.image.authors=${{ steps.metadata.outputs.project_org }}
+            org.opencontainers.image.base.name=${{ steps.metadata.outputs.project_name }}
+            org.opencontainers.image.title=${{ steps.metadata.outputs.project_name }}-aio
+            org.opencontainers.image.description=${{ steps.metadata.outputs.project_name }} all-in-one (Debian, PostgreSQL, Valkey, and Tor)
+            org.opencontainers.image.version=${{ steps.metadata.outputs.version }}
+            org.opencontainers.image.schema-version=${{ steps.metadata.outputs.version }}
+            org.opencontainers.image.created=${{ steps.metadata.outputs.build_date }}
+            org.opencontainers.image.revision=${{ steps.metadata.outputs.commit_id }}
+            org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
+            org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
+            org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            org.opencontainers.image.vcs-type=Git
+            org.opencontainers.image.licenses=MIT
+            com.github.containers.toolbox=false
+          annotations: |
+            manifest:maintainer=${{ steps.metadata.outputs.maintainer }}
+            manifest:org.opencontainers.image.vendor=${{ steps.metadata.outputs.project_org }}
+            manifest:org.opencontainers.image.authors=${{ steps.metadata.outputs.project_org }}
+            manifest:org.opencontainers.image.base.name=${{ steps.metadata.outputs.project_name }}
+            manifest:org.opencontainers.image.title=${{ steps.metadata.outputs.project_name }}-aio
+            manifest:org.opencontainers.image.description=${{ steps.metadata.outputs.project_name }} all-in-one (Debian, PostgreSQL, Valkey, and Tor)
+            manifest:org.opencontainers.image.version=${{ steps.metadata.outputs.version }}
+            manifest:org.opencontainers.image.schema-version=${{ steps.metadata.outputs.version }}
+            manifest:org.opencontainers.image.created=${{ steps.metadata.outputs.build_date }}
+            manifest:org.opencontainers.image.revision=${{ steps.metadata.outputs.commit_id }}
+            manifest:org.opencontainers.image.url=${{ gitea.server_url }}/${{ gitea.repository }}
+            manifest:org.opencontainers.image.source=${{ gitea.server_url }}/${{ gitea.repository }}
+            manifest:org.opencontainers.image.documentation=${{ gitea.server_url }}/${{ gitea.repository }}
+            manifest:org.opencontainers.image.licenses=MIT
+            manifest:org.opencontainers.image.vcs-type=Git
+            manifest:com.github.containers.toolbox=false
+      - name: Check all-in-one image command contract
+        if: hashFiles('docker/Dockerfile.aio') != ''
+        env:
+          IMAGE: ${{ steps.metadata.outputs.image }}:${{ steps.metadata.outputs.commit_id }}-aio
+        run: |
+          docker pull "$IMAGE"
+          docker run --rm --entrypoint sh "$IMAGE" -c 'for c in bash curl tor i2pd tini; do command -v "$c" || exit 1; done'
+          set -eu
+          name="image-contract-$$"
+          timeout=180
+          docker run -d --name "$name" "$IMAGE" >/dev/null
+          trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
+          status=""
+          elapsed=0
+          while [ "$elapsed" -le "$timeout" ]; do
+            health="$(docker exec "$name" curl -qfsS --max-time 5 -H 'Accept: application/json' http://127.0.0.1/api/v1/server/healthz 2>/dev/null || true)"
+            status="$(printf '%s' "$health" | sed -n 's/.*"tor":{[^}]*"status":"\([^"]*\)".*/\1/p')"
+            case "$status" in
+              healthy) echo "PASS: Tor health status is healthy"; exit 0 ;;
+              starting|unavailable|"") ;;
+              *) echo "::error::Unexpected Tor health status: $status"; exit 1 ;;
+            esac
+            sleep 1
+            elapsed=$((elapsed + 1))
+          done
+          if [ "${REQUIRE_OVERLAY:-0}" = 1 ]; then
+            echo "::error::Tor did not become healthy within ${timeout}s (status: ${status:-unavailable})"
+            exit 1
+          fi
+          case "$status" in
+            starting|unavailable) if docker exec "$name" curl -qfsS --max-time 5 -o /dev/null https://check.torproject.org/ 2>/dev/null; then echo "::error::Tor failed to become healthy although outbound networking is available" >&2; exit 1; fi; echo "SKIP: no outbound network" >&2 ;;
+            *) echo "::error::Image health endpoint did not report a valid Tor status"; exit 1 ;;
+          esac
+      - name: Explain skipped all-in-one image
+        if: hashFiles('docker/Dockerfile.aio') == ''
+        run: echo "Skipping AIO image build because docker/Dockerfile.aio is not part of this project yet."

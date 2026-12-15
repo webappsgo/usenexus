@@ -1,32 +1,50 @@
 ## Project description
 
-usenexus is a single self-contained binary that bridges the Usenet world and modern mailing-list
-workflows. It speaks both NNTP (RFC 3977) and NNTPS (RFC 4642), making it a fully standards-compliant
-news server, while simultaneously treating every newsgroup it hosts as a mailing list.
+usenexus is a free and open-source, self-hosted product intended to replace a complete Usenet server
+and discussion mailing-list deployment with one integrated service. It implements Netnews article
+exchange and NNTP (RFC 3977), with TLS governed by RFC 4642 and its updates. Hosted newsgroups can
+also operate as discussion mailing lists. INN and Mailman are capability references, not required
+dependencies or separate services.
 
-When a message arrives — whether posted by an NNTP client or sent via email — it is stored once in a
-canonical article store and becomes available through both protocols immediately. There is no separate
-"list archive" and "newsgroup": they are the same data viewed two ways. Posts fan out as email to
-subscribers; inbound emails are injected back as newsgroup articles. NNTP clients see a normal
-newsgroup with complete history and threading; email subscribers get standard mailing-list delivery.
+When a message arrives — whether posted by an NNTP client or sent via email — it becomes one canonical
+article after acceptance and is available through both protocols subject to group visibility and
+retention. There is no separate "list archive" and "newsgroup": they are the same articles viewed two
+ways. Accepted posts fan out as email to eligible subscribers; inbound emails become newsgroup
+articles. NNTP clients see standards-based groups with article history retained under group policy
+and consistent threading; email subscribers get mailing-list delivery.
+List-specific email headers, footers, and subject tags apply only to delivery copies; they never
+rewrite the canonical stored article. Articles carrying `Archive: no` are excluded from publicly
+accessible long-term or permanent web archives, while normal NNTP serving and retention follow the
+group's policy.
 
-Subscribers manage their membership and delivery preferences (real-time vs. digest) the way they would
-with a Mailman list — via a web interface or email commands. Moderation, cross-posting, and threading
-via `References` / `In-Reply-To` work uniformly regardless of how a message entered the system.
+The product covers the discussion-list use cases of Mailman and the news serving and peering use
+cases of INN and Diablo. Its built-in SMTP service accepts mail for lists directly and sends list
+mail either directly via MX or
+through an optional relay, with or without relay authentication. This replaces the Postfix/Sendmail
+SMTP-to-list bridge topology; it does not claim to replace every general-purpose MTA integration.
+The integrated product must be straightforward to install and operate without requiring a separate
+mail transport agent, news server, or list manager; optional relays and peers are operator-selected.
+
+Subscribers manage membership and delivery preferences (real-time, digest, or no mail) through a
+built-in web interface or verified email commands. The built-in SMTP server accepts list mail directly
+and injects it into the canonical article store; no separate Mailman service or SMTP-to-list bridge is
+required.
+Moderation, cross-posting, and threading via `References` / `In-Reply-To` work uniformly regardless
+of how a message entered the system.
 
 usenexus also supports standard Usenet peering, so hosted groups can propagate to and from the wider
 network via server-to-server feeds — groups are not siloed unless the operator chooses isolation.
 
-Target users are self-hosters, community operators, and organizations that want a bridge between the
-classic Usenet/newsreader workflow and email-list culture, without running two separate systems that
-drift out of sync.
+Target users are self-hosters, community operators, and organizations that want a complete Usenet
+server and mailing-list product in one service, without running separate news, list, or mail-ingestion
+systems that drift out of sync.
 
 ## Project variables
 
 project_name:     usenexus
 project_org:      webappsgo
 repository_url:   https://github.com/webappsgo/usenexus
-# FROZEN — set once at first-time setup, never edit
+**Frozen internal identifiers:** set once at first-time setup and never edit during ordinary product operation.
 internal_name:    usenexus
 internal_org:     webappsgo
 app_name:         usenexus
@@ -40,88 +58,113 @@ currently no official product website.
 
 ### Homepage
 
-- Title: usenexus
-- Tagline: Bridge Usenet and mailing-list workflows.
-- Section `groups` (Public groups): description “Browse public groups at /groups.” Link each publicly visible group to `/groups/{name}`, using its name as the label and its description as supporting text. The list is populated from the current public group catalog; private groups are never shown.
+- Title: Public groups
+- Description: A complete Usenet server and mailing-list system.
+- Section `groups` (Public groups): “Browse public groups at /groups.” Render the `Public group directory` component with each public group's name, description, and link to `/groups/{name}`. Never include private groups.
+
+### UI components
+
+| Name | Block and elements | Variants | States |
+|------|-------------------|----------|--------|
+| Public group directory | Group list; each entry shows the group name, description, and group-page link | Public catalog; organization-filtered catalog | Populated, empty, and unavailable; never includes private groups |
+
+### JavaScript features
+
+No project-defined JavaScript. Core reading, posting, subscription, moderation, administration, and
+peer-management flows remain usable with server-rendered pages and standard forms.
 
 ### Product scope & non-goals
 
 **In scope:**
-- NNTP server (plain + TLS) — full RFC 3977 / RFC 4642 compliance; full command set including all mandatory RFC 3977 commands: `CAPABILITIES`, `HELP`, `QUIT`, `ARTICLE`, `HEAD`, `BODY`, `STAT`, `GROUP`, `LISTGROUP`, `LAST`, `NEXT`, `POST`, `IHAVE`, `OVER`, `HDR`, `LIST`, `NEWNEWS`, `NEWGROUPS`, `MODE READER`, `DATE`, `STARTTLS`; RFC 4644 streaming extension (`STREAMING`, `CHECK`, `TAKETHIS`); RFC 2980 legacy aliases `XOVER`, `XHDR`, and `XPAT` served alongside their RFC 3977 canonical equivalents for backward compatibility with older clients (Thunderbird, slrn, tin)
-- NNTP-to-email fanout: every newsgroup post is delivered to email subscribers
+- Full NNTP server and client-to-server reader service conforming to RFC 3977, including every command, response, state transition, access rule, article transfer rule, and capability defined there: `CAPABILITIES`, `MODE READER`, `DATE`, `HELP`, `QUIT`, `ARTICLE`, `HEAD`, `BODY`, `STAT`, `GROUP`, `LISTGROUP`, `LAST`, `NEXT`, `POST`, `IHAVE`, `OVER`, `HDR`, `LIST`, `NEWNEWS`, and `NEWGROUPS`; implement conditional behavior according to session state and access policy, and advertise only capabilities actually supported
+- NNTP encrypted transport conforms to RFC 4642 as updated by RFC 8143: implicit TLS on port 563 is preferred; STARTTLS is supported on port 119; TLS version, cipher, certificate validation, hostname verification, SNI, compression, and STARTTLS command-buffer handling follow the current RFC security requirements
+- NNTP authentication conforms to RFC 4643, including `AUTHINFO USER/PASS` and `AUTHINFO SASL`, response semantics, and authorization state; support PLAIN only over TLS and SCRAM-SHA-256, and never accept cleartext password authentication before TLS
+- NNTP streaming feeds conform to RFC 4644, including `MODE STREAM`, `CHECK`, `TAKETHIS`, `IHAVE` interoperability, pipelining, per-article transfer results, and capability advertisement
+- NNTP LIST extensions conform to RFC 3977 and RFC 6048, including all specified variants: `ACTIVE`, `ACTIVE.TIMES`, `COUNTS`, `DISTRIBUTIONS`, `DISTRIB.PATS`, `MODERATORS`, `MOTD`, `NEWSGROUPS`, `OVERVIEW.FMT`, and `SUBSCRIPTIONS`; accept wildmat only for variants whose RFC syntax defines it, and advertise supported variants accurately
+- Legacy NNTP extensions documented in RFC 2980 are compatibility features, not substitutes for the current standards: support `XOVER`, `XHDR`, and `XPAT` aliases where applicable, preserve their specified legacy behavior, and advertise/implement the RFC 3977 equivalents as the primary interface
+- Netnews article syntax and semantics conform to RFC 5536: validate mandatory and singleton fields, Message-ID syntax and uniqueness, `Newsgroups`, `Path`, threading fields, control fields, injection fields, MIME, and cross-posting; accept valid articles without rewriting unrelated fields and generate required server-injected fields correctly
+- Netnews architecture and article handling conform to RFC 5537: implement poster, injecting-agent, serving-agent, relaying-agent, and reader roles; preserve the distinction between proto-articles and injected articles; apply moderation, control-message, cancel, supersede, and feed-propagation rules at the appropriate role boundaries
+- NNTP TLS also follows current BCP 195 guidance: RFC 9325 and its updates, including RFC 10015; prefer TLS 1.3, and when TLS 1.2 is enabled, reject deprecated protocol versions, key exchanges, and cipher suites
+- NNTP-to-email fanout: every accepted newsgroup article is delivered to email subscribers according to the group’s policy
 - Email-to-NNTP injection: inbound list email is stored as a newsgroup article
-- Single canonical article store — article body on filesystem (hash-sharded by `Message-ID`); headers, metadata, and threading data in the database
+- Single canonical article identity and history shared by NNTP, email delivery, and the web archive; honor the `Archive: no` intent in publicly accessible long-term archives
 - Live Message-ID deduplication: server maintains a running history of every ingested `Message-ID`; inbound NNTP POST, inbound email inject, and all peer feed paths reject already-seen IDs before storing; prevents feed loops, duplicate delivery to subscribers, and duplicate articles in the archive; history is persistent across restarts
 - Mailing-list subscriber management: join, leave, digest vs. real-time, held messages
+- Discussion mailing lists: subscriber membership and delivery preferences, real-time or digest delivery, moderated or unmoderated posting, and list-specific archives
 - Mailman-style web interface: subscriber self-service (public routes) + full admin panel (at `/server/{admin_path}/`)
-- Project-specific admin section `/server/{admin_path}/groups`: server-rendered group lifecycle forms for creating, renaming, configuring, and deleting groups; requires the server-admin session and CSRF validation
-- Project-specific admin section `/server/{admin_path}/peers`: manage NNTP peer endpoints, encrypted credentials, wildmat filters, and connection tests; requires the server-admin session and CSRF validation
-- Project-specific admin section `/server/{admin_path}/peer-controls`: review held peer control messages and explicitly approve, reject, or ignore them; requires the server-admin session and CSRF validation
-- Project-specific admin section `/server/{admin_path}/nodes`: inspect cluster nodes and manage node identity and join tokens through server-rendered pages; requires the server-admin session and CSRF validation
-- Project-specific admin section `/server/{admin_path}/announcements`: manage scheduled site-wide notices, their visibility window, type, and dismissal behavior through server-rendered forms; requires the server-admin session and CSRF validation
+- Project-specific admin section `/server/{admin_path}/groups`: create, rename, configure, and delete groups
+- Project-specific admin section `/server/{admin_path}/peers`: manage NNTP peer relationships, feed scope, and connection status
+- Project-specific admin section `/server/{admin_path}/peer-controls`: review held peer control messages and explicitly approve, reject, or ignore them
+- Project-specific admin section `/server/{admin_path}/nodes`: inspect cluster nodes and manage node identity and join tokens
+- Project-specific admin section `/server/{admin_path}/announcements`: manage scheduled site-wide notices, their visibility window, type, and dismissal behavior
 - Email-command interface for subscription management (`SUBSCRIBE`, `UNSUBSCRIBE`, `DIGEST`, `HELP`) with confirmation token flow
-- Moderation: post approval queue (web + email-based approve/reject), moderator promotion/demotion, rejection with reason; per-origin trust bypass — known subscribers posting via authenticated NNTP or from a whitelisted address skip the hold queue even on moderated groups; other non-members follow the per-group posting policy (default `hold`), with explicit sender overrides; emergency moderation flag forces all posts to queue regardless of trust
+- Moderation: post approval queue (web + email-based approve/reject), moderator promotion/demotion, rejection with reason; trusted origins may bypass non-member or spam holds only where group policy permits, but never bypass the approval requirement for an RFC-moderated group; other non-members follow the per-group posting policy (default `hold`), with explicit sender overrides; emergency moderation flag forces all posts to queue
 - Cross-posting: article appears in all target groups, duplicate delivery suppressed per-subscriber
 - Threading: `References` and `In-Reply-To` headers honoured and propagated from both inbound paths
 - NNTP operating mode: configurable at server level — `reader` (serve NNTP clients only, no peer feeds), `feeder` (peer feed exchange only, no direct client reading), `both` (default, all connections)
-- Usenet peering: active feed (IHAVE/TAKETHIS push, RFC 4644 streaming) + passive pull (NEWNEWS-based); per-peer group filter uses INN-compatible wildmat pattern syntax (e.g. `comp.*,!comp.binaries.*`) for fine-grained feed control
-- Control message handling: `newgroup`, `rmgroup`, and `checkgroups` control messages arriving via peer feeds are logged and held for admin review; never auto-applied regardless of source; PGP-signed control messages still require explicit admin approval before taking effect; admins can approve, reject, or ignore each held control message from the admin UI
-- Batched feed injection: `usenexus inject` subcommand (part of the server binary) accepts RFC 4155 `rnews` batch files for UUCP/batched-feed operators; same Message-ID dedup and age-cutoff rules apply as live feeds
+- Usenet peering: complete standards-based relaying via RFC 3977 `IHAVE` and RFC 4644 streaming (`CHECK`/`TAKETHIS`); configurable inbound and outbound peer relationships, article selection, `Path` loop prevention, distribution and wildmat filtering, duplicate suppression, rejection handling, and retry; no hierarchy or peering feature limit (capacity is an operational sizing concern, not a protocol-scope limit)
+- Control messages: recognize, parse, validate, store, and propagate RFC 5536/5537 control articles according to Netnews semantics; support `cancel` and `supersedes` processing subject to RFC 8315 Cancel-Lock/Cancel-Key validation and local authorization; `newgroup`, `rmgroup`, and `checkgroups` never change server configuration automatically and require explicit administrator approval before local application
+- Batched feed injection: `usenexus inject` accepts historical `rnews` batches using the framing documented by RFC 1036 and RFC 1849, as a compatibility feature for UUCP and other batched-feed operators; generic email archives use RFC 4155 mbox import; both paths apply Message-ID deduplication and bounded-input rules
 - Group lifecycle: create/delete/rename via `/server/{admin_path}/groups`, CLI, and API; high/low water marks tracked for NNTP `LIST ACTIVE` compliance
 - Per-group configuration: public/private, moderated/unmoderated, announcement-only, peering on/off, reply-to mode, message header/footer, retention days, posting policy, default delivery mode for new subscribers
 - Article expiry: per-group retention rules; scheduled expiry job purges expired articles from DB and FS
-- Cancel / Supersedes: handled on inbound from both NNTP and peer feeds; restricted to original sender or group moderator
-- Cancel-Lock (RFC 8315): server generates a Cancel-Lock header on all locally-posted articles; cancel and supersedes requests validated against the lock before applying; prevents forged cancels from peers or unauthenticated senders
+- Cancel / Supersedes: process RFC 5537 control articles and `Supersedes` fields received through NNTP or peers; authorize the request according to Netnews rules and local policy, and preserve propagation semantics
+- Cancel-Lock / Cancel-Key (RFC 8315): generate and validate fields according to the RFC, including supported hash schemes, key handling, multiple locks, and verification against the target article; do not treat a matching lock as article-integrity protection or as a replacement for authorization
 - `Path:` header management: server's path component added to all locally-posted articles; inbound articles checked for the server's path component before peer-forwarding to prevent feed loops
-- `Injection-Info` header: generated on all articles posted via this server — includes injection date, obfuscated posting host, and cancel-lock reference
+- Injection trace fields: generate `Injection-Info` and `Injection-Date` separately according to RFC 5536/5537; apply posting-host privacy policy to `Injection-Info`; keep `Cancel-Lock` and `Cancel-Key` as separate RFC 8315 fields
 - Crosspost limit: configurable max number of groups in `Newsgroups:` header; articles exceeding the limit rejected at ingest with a descriptive error
 - Article age cutoff: configurable max age for accepting articles from peer feeds; articles older than the cutoff rejected silently; prevents stale-article floods from misbehaving peers
-- Feed filtering hooks: pre-ingest pipe hook (external process) for spam/virus scanning; replaces INN filter_innd with a clean modern interface
+- Pre-ingest filtering: operators can apply spam and malware screening policies before peer-fed or locally submitted articles are accepted
 - Tag-based topic filtering: admin defines tags per group; subscribers opt in to specific tags via preferences UI — delivery filtered to matching articles only; replaces Mailman topics with a simpler checkbox model
-- Subscriber delivery modes: `realtime`, `digest`, `nomail` (stay subscribed, receive nothing — reads via NNTP), `announcement` (receive only moderator/admin posts); per-group configurable default for new subscribers (default: `realtime`)
+- Subscriber delivery modes: `realtime`, MIME or plain-text `digest`, `nomail` (stay subscribed, receive nothing — reads via NNTP), and `announcement` (receive only moderator/admin posts); per-group configurable default for new subscribers (default: `realtime`). Members can pause delivery without leaving, choose whether to receive their own posts, set digest frequency, and select which verified account addresses receive each group's mail
 - Announcement-only list type: per-group flag; non-admin posts auto-rejected with configurable response
 - Per-list message header/footer: plain text appended/prepended to every outbound email per group; configurable in admin UI
 - Reply-to munging: per-group, three modes — `none` (do not alter Reply-To), `list` (replace or add Reply-To with list posting address), `first_strip` (strip any existing Reply-To, then set list posting address); default `list`
-- DMARC mitigation: detect strict DMARC domains on inbound `From:`; munge to `display name via list@domain` format to prevent rejection
-- Ban list: block specific addresses at group or server level; banned sender posts silently discarded or bounced (configurable)
+- DMARC list-delivery mitigation: when per-list transformations would break authentication alignment, apply the configured mitigation to the email delivery copy only; preserve the original author and canonical Netnews article
+- Ban list: block specific addresses at group or server level; reject the SMTP transaction with an error and discard the unaccepted message; never send a separate bounce or notification to the claimed sender
 - Double opt-in: confirmation token emailed on subscribe; address not activated until confirmed
 - Mass subscribe/unsubscribe: admin bulk operation via CSV upload or paste in admin UI
 - Invitation flow: admin invites an address; invitee receives confirmation link; no action until accepted
-- Built-in SMTP engine: inbound listener (configurable port, high-port default) + outbound delivery with optional smarthost relay; DKIM signing per domain; VERP bounce tracking; bounce classification — hard bounce (5xx permanent) triggers immediate unsubscribe; soft bounce (4xx temporary) increments a per-address counter, unsubscribe after N consecutive soft bounces (configurable); DSN messages (RFC 3461/3464) parsed for bounce classification
-- Outbound smarthost relay: optional; when configured, all outbound list email routes through it; configured via YAML or standard `SMTP_*` env vars (see PART 5); when not configured, usenexus delivers directly via MX lookup; account/admin notification emails (password reset, welcome, etc.) follow PART 18 SMTP rules — disabled and hidden if no working outbound path
-- DKIM key management: keys stored in DB encrypted at rest (envelope encryption, same pattern as peer credentials); managed via admin UI (upload existing PEM, generate new pair, activate/deactivate per domain); config accepts optional filesystem path as one-time import on first startup
+- Built-in SMTP service: accepts inbound list mail on standard ports 25 (MX), 465 (implicit-TLS submission), and 587 (submission with STARTTLS); no external bridge is required. This is a list-ingestion and list-delivery service, never a general mail relay. SMTP AUTH on 465/587 validates the user's usenexus account; posting rights come from that account and its verified addresses/group permissions, not the `From` header alone. A configured IPv4/IPv6 address or CIDR may bypass SMTP AUTH for list-addressed ingress only, including an upstream Postfix/Sendmail server forwarding to an internal VM or separate VPS. Public-MX mode accepts messages only for configured list addresses; trusted-upstream-only mode additionally rejects unlisted sources. Authenticated users and trusted sources are always restricted to list recipients; user-to-user and arbitrary external-recipient delivery is rejected. The sole non-list exception is server-admin-originated notices to one or more managed users. No remote trusted IPs are configured by default. SMTP rejection returns an appropriate 4xx/5xx during the transaction and discards the unaccepted message; Usenexus never generates a bounce, NDR, or follow-up rejection email. Failures after list acceptance update internal delivery status and retry/suppress according to policy without notifying the original poster. Ports 465 and 587 require TLS; trusted-IP AUTH bypass never disables TLS. Trusted ingress matches the actual socket peer, not forwarding headers, and is separate from the general server `security.allowlist`. SPF/DKIM/DMARC, spam/malware checks, and moderation still apply. Inbound SMTP can also be exposed through configured Tor and I2P services; these are list-ingress endpoints, not relays. Outbound list delivery remains a separate path: direct MX or a configured relay, with relay authentication optional. No open relay or user-to-user SMTP delivery is permitted
+- Outbound SMTP delivery: operators choose direct delivery to recipient-domain mail exchangers or a relay. Relay authentication is optional, supporting both unauthenticated and authenticated relays. Egress is limited to list fanout and server-admin-originated notices to managed users; authenticated SMTP users cannot send user-to-user or arbitrary-recipient mail
+- SMTP failure handling: before durable acceptance, return an appropriate SMTP 4xx or 5xx during the transaction and discard its unaccepted data. Never generate DSNs, NDRs, bounce messages, or follow-up rejection email. After list acceptance, retry transient egress failures and record permanent failures internally; apply explicit delivery suppression policy where configured, expose status to administrators, and never notify the original poster about downstream failures. Moderation rejection is internal and sends no rejection email. Safely correlate inbound delivery-status notifications using recipient-bound VERP tokens and parse RFC 3462/3464 and RFC 6533 reports only to update per-address/list delivery health and suppression; never generate a reply to a DSN
+- Tor/I2P SMTP ingress: optional, explicitly configured list-ingestion endpoints alongside the required overlay HTTP service. Follow AI.md PART 32's dedicated-backend model: Tor maps each configured virtual SMTP port to a dedicated random-unused loopback backend, never to the clearnet SMTP port; I2P uses persistent destinations and SAM `STREAM FORWARD`, with a separate destination/backend per SMTP transport profile because a forward targets one local host/port. Each endpoint accepts configured list recipients only. Submission ports retain TLS and SMTP AUTH; port 25 remains list-only. Overlay connections do not receive clearnet trusted-IP AUTH bypass, GeoIP, or source-IP allowlist treatment because the local proxy peer is not the original client. Apply overlay-specific connection and message limits; never grant relay or user-to-user delivery
+- DKIM key management: operators can upload an existing private key or generate a key pair, assign a key to one domain/FQDN or explicitly share it across multiple domains, and choose a custom selector per domain. Signing can be activated or deactivated per domain; selector rotation supports an overlap period, and the UI shows the exact DNS records required for each domain/selector. Separate per-domain keys are the recommended default; shared-key use is an explicit operator choice
+- SMTP sender authentication: verify SPF (RFC 7208), DKIM (RFC 6376 with current updates), and DMARC (RFC 9989) on inbound mail; apply DMARC policy and local spam policy separately, and provide aggregate reporting (RFC 9990) for configured managed domains. Failure reports (RFC 9991) are configurable and privacy-aware
+- Domain deliverability setup: provide per-domain MX, SPF, DKIM, DMARC, and reverse-DNS guidance with observable verification state; never claim a record is published or aligned until DNS checks confirm it
+- Spam rules and scoring: built-in scoring uses official open Apache SpamAssassin rule data; verify updates, retain the last valid version on failure, reject unsupported rule sets with clear status, and never execute downloaded plugin code
 - Digest delivery: MIME `multipart/digest` (RFC 2046); per-group configurable window (daily default, weekly option, threshold-based trigger)
 - Inbound email addressed via `list+groupname@domain` subaddressing (single MX record)
 - Per-group Atom/RSS feed for public groups (read-only, no auth)
 - Private groups suppressed from unauthenticated listing: private groups do not appear in NNTP `LIST ACTIVE` responses for unauthenticated connections, the public web group index, or the public Atom/RSS group list; they are only visible to authenticated subscribers and admins
 - Member roster visibility: per-group configurable; default `private` — only moderators and admins can view the member list; `members` option allows subscribed members to see each other; unauthenticated users never see any roster
-- Public read-only web archive for public groups (Pipermail-style, no auth)
+- Public read-only web archive for public groups (Pipermail-style, no auth), excluding articles marked `Archive: no` from publicly accessible long-term or permanent archives
 - Private group archive: members-only web archive for private groups; requires login; non-members see the group info page but not article content
 - Archive address obfuscation: in web archive HTML, email addresses in headers are obfuscated by replacing `@` with ` at ` (or a configurable pattern); per-group toggle; default on for all groups to reduce address harvesting by crawlers
 - Per-group info page: public landing page for each group showing description, posting address, subscribe/unsubscribe form, link to archive, moderator contact, and recent activity count; serves as the canonical URL for the group
-- Prometheus metrics endpoint: peers connected, articles/sec in/out, delivery queue depth, bounce rate
-- Companion CLI binary (`usenexus-cli`): group management, subscriber management, moderation queue, peer config, article inspection
-- Built-in scheduler for: digest delivery, article expiry, email retry queue, peer feed retry, TLS cert renewal, GeoIP update, backup
-- Full NNTP `LIST` command variants: `LIST ACTIVE [wildmat]`, `LIST ACTIVE.TIMES [wildmat]`, `LIST NEWSGROUPS [wildmat]`, `LIST OVERVIEW.FMT`, `LIST DISTRIBUTIONS`, `LIST DISTRIB.PATS`, `LIST MODERATORS`, `LIST SUBSCRIPTIONS` — all INN-standard variants with wildmat pattern support
+- Admin monitoring graphs at `/server/{admin_path}/metrics`: server health and service metrics plus SMTP/list mail rates and totals for received, sent, delivered, deferred, permanently failed, rejected, spam, and malware outcomes; selectable day, week, month, and year views; server-rendered accessible charts work without JavaScript
+- Prometheus metrics endpoint: peers connected, articles/sec in/out, delivery queue depth, and permanent delivery failure rate
+- Companion command-line interface (`usenexus-cli`): group and subscriber management, moderation, peer relationships, and article inspection
+- Built-in scheduler for: digest delivery, article expiry, email retry queue, peer feed retry, TLS cert renewal, GeoIP update, backup, and the daily SMTP activity summary at 01:00
+- Full RFC-defined NNTP `LIST` variants: `ACTIVE [wildmat]`, `ACTIVE.TIMES [wildmat]`, `COUNTS [wildmat]`, `DISTRIBUTIONS`, `DISTRIB.PATS`, `MODERATORS [wildmat]`, `MOTD`, `NEWSGROUPS [wildmat]`, `OVERVIEW.FMT`, and `SUBSCRIPTIONS [wildmat]`; only variants marked with `[wildmat]` accept that argument, and return formats, status codes, other arguments, and capability declarations follow RFC 3977 and RFC 6048
 - NNTP `DATE` command (RFC 3977 §7.1): returns current server time in UTC for client clock sync
 - NNTP `AUTHINFO USER/PASS` (RFC 4643 legacy): supported in addition to SASL; TLS required before accepting plaintext credentials; maps to the same credential store as SASL
 - Per-peer flood control: configurable inbound article rate limit per peer connection (articles/minute + bytes/minute); excess triggers a temporary hold and peer notification; protects against runaway feeders without dropping the connection
 - SASL auth on NNTP listener: `PLAIN` (TLS-only) + `SCRAM-SHA-256`
-- Built-in spam engine: Bayesian classifier trained implicitly by moderator approve/reject actions; SPF/DKIM/DMARC inbound scoring; RBL DNS blacklist checks (default: Spamhaus ZEN + SORBS, configurable); configurable header/body scoring rules; per-group score thresholds — below = deliver, above = hold, high = reject
-- Built-in AV: hash-based detection against ClamAV `.hdb` signature databases; scheduler refreshes databases daily (same pattern as GeoIP); catches all known malware hashes on attachments without a daemon
+- Built-in spam engine: score messages using official open Apache SpamAssassin rule data, SPF/DKIM/DMARC evaluation, configurable header/body rules, explicit moderator spam/ham training, and per-group thresholds — low = deliver, medium = hold, high = reject. Rule updates are signature- and checksum-verified; downloaded data is parsed as rules and never executed as plugin code. Provider-configurable DNSBL checks are disabled until an operator selects a provider and confirms its terms and resolver requirements
+- Built-in AV: exact-hash detection against operator-configured ClamAV signature databases; signature updates are verified and freshness is visible; hash matches detect only files represented in the current database and do not guarantee detection of unknown or modified malware
 - Milter hook interface for operators who want full rspamd/ClamAV daemon integration instead of or in addition to built-in engines
 - RFC 2369 mailing list headers on all outbound email: `List-Id`, `List-Unsubscribe`, `List-Subscribe`, `List-Post`, `List-Archive`, `List-Help`, `List-Owner` — populated per-group; `List-Unsubscribe-Post` (RFC 8058 one-click unsubscribe) included when HTTPS public URL is configured
 - Welcome email: configurable per-group plain-text message sent to new subscribers on confirmed join; template supports `{display_name}`, `{group_name}`, `{list_address}`, `{unsubscribe_url}`
 - Goodbye email: configurable per-group plain-text message sent on unsubscribe; same template vars
-- Autoresponse: per-group auto-reply to any posting address that is not a subscriber; configurable plain-text body, subject prefix, and enable/disable toggle; suppressed if `Precedence: bulk/list/junk` to prevent bounce loops
-- Per-list message size limit: configurable maximum bytes per message (headers + body), separate from global SMTP limit; oversized messages auto-rejected with notification to sender
-- Per-list MIME type policy: configurable allowed/blocked MIME content types per group; e.g. block `application/*` on announcement lists, allow `text/plain` only; rejected messages bounced with reason
-- Moderator hold notification: when a message is held for moderation, an email is sent to all group moderators with a summary (From, Subject, date, short excerpt) and direct approve/reject links — no login required for one-click moderation via signed tokens
-- Rejection notification to sender: when a held post is rejected by a moderator, the original sender receives an email with the rejection reason; configurable per group (enabled by default)
+- Per-list message size limit: configurable maximum bytes per message (headers + body), separate from global SMTP limit; oversized submissions receive an SMTP error and the unaccepted message is discarded without a follow-up email
+- Per-list MIME type policy: configurable allowed/blocked MIME content types per group; e.g. block `application/*` on announcement lists, allow `text/plain` only; rejected submissions receive an SMTP error and no bounce is generated
+- Moderator hold notification: when a message is held for moderation, an email is sent to group moderators with a summary (From, Subject, date, short excerpt) and direct approve/reject links — no login required for one-click moderation via signed tokens
+- Moderator-rejected posts remain recorded in the authenticated sender's submission history when available; no rejection or bounce email is sent to the claimed sender
 - Subscription request comment: a public group can enable moderated membership (`membership_moderated`, default false); the subscriber can include an optional plain-text reason up to 500 characters. Email confirmation leaves the request pending until a group moderator or administrator approves or rejects it, and the reason is shown during review. Private groups remain invite-only and do not accept membership requests.
-- Non-member posting policy: per-group, four options — `hold` (send to moderation queue), `reject` (bounce with reason to sender), `discard` (silent drop, no notification), `accept` (non-members may post freely without moderation); default is `hold`
-- Per-sender non-member override lists: per-group address/glob lists that override the blanket non-member policy for specific senders — `hold_senders`, `accept_senders`, `reject_senders`, `discard_senders`; matched in that order; supports exact addresses and shell-style glob patterns (e.g. `*@trusted-org.example`)
-- Per-group header/content filter rules: ordered list of regex rules per group, each matching any header field (Subject, From, X-Mailer, body excerpt, etc.) with a configured action — `hold`, `reject`, or `discard`; rules evaluated before the non-member policy; allows blocking spam patterns, off-topic subjects, or abusive senders without banning them server-wide
+- Non-member posting policy: per-group, four options — `hold` (accept into the moderation queue), `reject` (return a protocol error before accepting the post), `discard` (explicitly accept and silently suppress the article), and `accept` (non-members may post without moderation); default is `hold`. A rejected SMTP transaction returns an appropriate 4xx or 5xx and discards its unaccepted data; it never causes a bounce, NDR, or follow-up email
+- Per-sender non-member override lists: per-group address/glob lists that override the blanket non-member policy for specific senders — `hold_senders`, `accept_senders`, `reject_senders`, and `discard_senders`; matched in that order; supports exact addresses and shell-style glob patterns (e.g. `*@trusted-org.example`). Reject is a synchronous protocol error, never a bounce email; discard is an explicit silent suppression rule
+- Per-group header/content filter rules: ordered list of regex rules per group, each matching any header field (Subject, From, X-Mailer, body excerpt, etc.) with a configured action — `hold`, `reject`, or `discard`; rules evaluated before the non-member policy; allows blocking spam patterns, off-topic subjects, or abusive senders without banning them server-wide. Rejecting SMTP input refuses it during the transaction and never creates a follow-up message
 - Max To/Cc recipients: configurable global and per-group limit on the total number of addresses in `To:` + `Cc:` headers on inbound messages; articles exceeding the limit rejected with an explanation to prevent exploder-style relay abuse
 - Periodic membership reminder: configurable scheduled email to all subscribers listing their active subscriptions with unsubscribe instructions; default interval monthly; can be disabled per group or server-wide
 - Password reset flow: "Forgot password" link on login page; token emailed to registered address; token valid for 1 hour; entire flow disabled and link hidden when no outbound email path is configured — follows PART 18 SMTP rules
@@ -129,7 +172,8 @@ currently no official product website.
 - Group moderator web interface: focused web queue view for group moderators — shows held articles with approve/reject controls, sender history, and spam score; no access to server admin or org management; accessible via the same web server under `/groups/{name}/queue/`; also reachable via signed token in moderator hold notification emails
 - Webhooks: admin-configurable HTTP callbacks for server events; per-event subscription — new article posted, article held for moderation, article approved/rejected, subscriber joined/left, peer connection state change, TLS cert renewed/expiring; payload is a signed JSON envelope; delivery retried on failure with exponential backoff; webhook log viewable in admin UI; webhook target URLs validated at save-time and delivery-time — private, loopback, and link-local address ranges (RFC 1918, 127.0.0.0/8, 169.254.0.0/16) rejected by default to prevent SSRF; override configurable for self-hosted setups where internal webhooks are intentional
 - Audit log: append-only log of admin and moderation actions — group create/delete/config change, subscriber add/remove/suspend, moderator assignment change, peer add/remove, user account change, server config change; stored in DB; queryable by actor, resource type, and date range via admin UI and API; never purged automatically
-- Admin email alerts: server admin receives email notifications for operational events — moderation queue depth exceeds threshold, per-group bounce rate exceeds threshold, TLS cert expiring within N days, peer offline for longer than threshold, disk space below threshold; follows PART 18 template system; disabled when no outbound email path is configured
+- Admin email alerts: server admin receives email notifications for operational events — moderation queue depth exceeds threshold, per-group permanent delivery failure rate exceeds threshold, TLS cert expiring within N days, peer offline for longer than threshold, disk space below threshold; follows PART 18 template system; disabled when no outbound email path is configured
+- Daily SMTP log summary: a native pflogsumm-style report generated from Usenexus SMTP and delivery events for the previous local calendar day; enabled by default, sent at 01:00 in `scheduler.timezone` to the server admin's configured notification address. It summarizes accepted/received, delivered, deferred, permanently failed, rejected, spam/malware, and operational warning/error counts; it contains no message bodies or credentials. Operators can change recipients and schedule or disable it; delivery uses the configured outbound SMTP path
 - Graceful shutdown: on SIGTERM, server stops accepting new connections, drains the in-flight SMTP/NNTP handler pool, flushes the outbound email retry queue to DB, and then exits cleanly; scheduler jobs are checkpointed so they resume on next startup without data loss; configurable drain timeout (default 30 s) after which the process exits forcibly
 - Multi-user support (PART 34): subscriber accounts with login, delivery prefs, token-based API auth; registration mode configurable as `open` or `private` per AI.md; default `open`; MFA via TOTP (see PART 11/34); active session listing and per-session revocation from subscriber account settings (see PART 34)
 - Organizations (PART 35): an organization owns a set of newsgroups and has a shared moderator team; operators group related lists under a named org for delegation and billing separation
@@ -137,7 +181,7 @@ currently no official product website.
 
 **Non-goals (v1):**
 - Web-based newsreader UI (NNTP clients and standard email clients are the UI)
-- Full Usenet hierarchy propagation at INN/Diablo scale (peering yes; backbone carrier no)
+- Backbone-carrier capacity guarantees at INN/Diablo scale (complete Usenet protocol behavior and configurable NNTP peering remain in scope)
 - IMAP or POP3 access
 - OAuth / SSO identity providers (local accounts only in v1)
 - `usenexus-cli` as a newsreader/NNTP client (group/admin management only)
@@ -147,31 +191,49 @@ currently no official product website.
 usenexus implements the following RFC-defined protocols. Full compliance is mandatory — see PART 1.
 
 **NNTP**
-- RFC 3977 — Network News Transfer Protocol (core command set)
-- RFC 4642 — Using TLS with NNTP (STARTTLS + NNTPS)
-- RFC 4643 — NNTP Authentication (AUTHINFO)
-- RFC 4644 — NNTP Extension for Streaming Feeds (CHECK / TAKETHIS)
-- RFC 8315 — Cancel-Locks for Usenet Articles
+- RFC 3977 — Network News Transfer Protocol (NNTP), including complete command, response, state, capability, and article-transfer behavior
+- RFC 4642 — Using Transport Layer Security (TLS) with NNTP; updated by RFC 8143
+- RFC 8143 — Current TLS security recommendations for NNTP
+- RFC 9325 and RFC 10015 — current BCP 195 TLS security recommendations applied to NNTP transport
+- RFC 4643 — NNTP Authentication (AUTHINFO USER/PASS and SASL)
+- RFC 4644 — NNTP Extension for Streaming Feeds
+- RFC 6048 — NNTP Additions to the LIST Command (updates RFC 2980 and RFC 3977)
+- RFC 8054 — NNTP Extension for Compression (`COMPRESS DEFLATE`)
+- RFC 5538 — The `news` and `nntp` URI Schemes
+- RFC 5536 — Netnews Article Format
+- RFC 5537 — Netnews Architecture and Protocols
+- RFC 8315 — Cancel-Locks in Netnews Articles (updates RFC 5537)
+- RFC 2119 and RFC 8174 — interpretation of normative requirement keywords used by the Netnews RFCs
 
 **SMTP / email**
 - RFC 5321 — Simple Mail Transfer Protocol
 - RFC 5322 — Internet Message Format
+- RFC 6409 — Message Submission
+- RFC 3207 — SMTP Service Extension for Secure SMTP over TLS
+- RFC 8314 — Cleartext Considered Obsolete: Use of TLS for Email Submission and Access
+- RFC 7504 — SMTP 521 and 556 Reply Codes
 - RFC 6531 — SMTP Extension for Internationalized Email
+- RFC 6532 — Internationalized Email Headers
+- RFC 6152 — SMTP Service Extension for 8-bit MIME Transport
 - RFC 4422 — SASL (Simple Authentication and Security Layer)
 - RFC 4616 — PLAIN SASL mechanism (TLS-only on NNTP listener)
-- RFC 5802 — SCRAM-SHA-256 (SASL mechanism)
+- RFC 7677 — SCRAM-SHA-256 SASL mechanism
 - RFC 4954 — SMTP AUTH extension
-- RFC 6376 — DKIM Signatures
+- RFC 6376 — DKIM Signatures, updated by RFC 8301 and RFC 8463
 - RFC 7208 — SPF (Sender Policy Framework)
-- RFC 7489 — DMARC
-- RFC 3461 — SMTP Service Extension for Delivery Status Notifications
-- RFC 3462 — The Multipart/Report Content Type for Message Processing
-- RFC 3464 — An Extensible Message Format for Delivery Status Notifications (DSN)
+- RFC 9989 — DMARC, obsoleting RFC 7489 and RFC 9091
+- RFC 9990 — DMARC Aggregate Reporting
+- RFC 9991 — DMARC Failure Reporting
+- RFC 3462 and RFC 3464 — multipart/report and Delivery Status Notifications, parsed only for safe internal delivery-health tracking
+- RFC 6533 — Internationalized Delivery Status Notifications
 
 **MIME**
 - RFC 2045 — MIME Part One: Format of Internet Message Bodies
 - RFC 2046 — MIME Part Two: Media Types (including `multipart/digest` for digests)
 - RFC 2047 — MIME Part Three: Message Header Extensions
+- RFC 2183 — Content-Disposition MIME Header Field
+- RFC 2231 — MIME Parameter Value and Encoded Word Extensions
+- RFC 3282 — Content Language Headers
 - RFC 2049 — MIME Part Five: Conformance Criteria
 
 **Mailing list**
@@ -186,37 +248,62 @@ usenexus implements the following RFC-defined protocols. Full compliance is mand
 **Other**
 - RFC 2142 — Mailbox Names for Common Services (well-known role addresses: `postmaster@`, `abuse@`, `usenet@`)
 - RFC 4155 — The `application/mbox` Media Type (mbox archive format, used by migration tool)
+- RFC 1036 and RFC 1849 — historical `rnews` batch framing retained only for bounded compatibility import; RFC 1849 is Historic
 - RFC 4287 — Atom Syndication Format (per-group Atom feeds)
 - RFC 9116 — `security.txt` (see PART 15)
 
-### Configuration areas
+### Free Usenet peering defaults
 
-YAML config file (see PART 5). Configurable areas:
+usenexus includes an optional directory of publicly documented free or
+community peering opportunities. A public NNTP reader account is not a peer
+agreement: directory entries are prospects, and peering stays disabled until
+the operator confirms acceptance with the remote operator and configures the
+agreed feed scope. No credentials, feed permission, full-hierarchy access, or
+zero-cost agreement may be assumed from a public reader service.
 
-- **Server**: listen address, ports, TLS cert paths, admin path, privilege-drop user (default `usenexus`) — see PART 24
-- **NNTP**: plain/TLS ports, auth requirements, max connections, operating mode (reader / feeder / both)
-- **SMTP**: inbound port, outbound smarthost relay, DKIM key import path, VERP bounce tracking
-- **Peering**: per-peer hostname, direction, auth, group filter, inbound rate limits
-- **Storage**: database path, article store path, per-group retention defaults — see PART 10
-- **Scheduler**: digest delivery window, retry intervals, expiry scan frequency — see PART 19
-- **Web**: public base URL, admin path, session secret — see PART 16/17
-- **Logging**: level, format, output path — see PART 11
-- **Multi-user**: enabled flag, registration mode — see PART 34
-- **Organizations**: enabled flag — see PART 35
-- **Custom domains**: enabled flag, per-domain TLS — see PART 36
-- **Spam engine**: RBL server list, per-group score thresholds, enable flags
-- **AV engine**: signature database path, update URL, enable flag
-- **Env var overrides**: all runtime config values can be overridden via environment variables without editing YAML — see PART 5 for the full runtime and init-only variable table; `SMTP_*` vars (HOST, PORT, USERNAME, PASSWORD, FROM_NAME, FROM_EMAIL, TLS) override the outbound relay settings
-- **Database**: SQLite (single-node default) or PostgreSQL (cluster) — see PART 10 for engine selection, idempotent schema-on-startup approach, and driver aliases; usenexus-specific additions: article body store path alongside the DB path; article metadata tables follow the same `CREATE/ALTER TABLE IF NOT EXISTS` pattern
-- **Backup / restore**: `usenexus --maintenance backup [filename]` — see PART 22 for format (`.tar.gz[.enc]`), manifest, encryption, and restore procedure; usenexus-specific additions to backup contents: article store directory and DKIM key blobs
-- **Config hot-reload**: SIGHUP is ignored (per PART 8); config file is watched automatically and hot-reloaded on change; settings that cannot reload without a restart set a `pending_restart` flag visible in the admin dashboard (see PART 13)
-- **Security headers, CSP, HSTS, rate limiting**: see PART 11 (mandatory all projects)
-- **Health endpoints**: `GET /server/healthz` (HTML/JSON) + `GET /api/{api_version}/server/healthz` (JSON) — see PART 13; usenexus-specific health stats: articles total, delivery queue depth, peer count, bounce rate 24h
-- **API versioning and OpenAPI spec**: all API routes under `/api/{api_version}/`; OpenAPI spec served at `/api/{api_version}/server/swagger` — see PART 14
-- **Internationalisation**: all human-readable strings (web, admin panel, CLI, emails) are translatable — see PART 31; server-default language: English; supports EN, ES, ZH, FR, AR, DE, JA
-- **Service files**: systemd unit, OpenRC init script — see PART 25; generated / installed by `usenexus --service install`
-- **robots.txt and sitemap**: served at `/robots.txt`; private group paths and archive routes for private groups disallowed for unauthenticated crawlers — see PART 16
-- **Prometheus metrics**: mandatory `/metrics` endpoint in Prometheus exposition format — see PART 21; usenexus-specific gauges: articles total, delivery queue depth, peer connection count, bounce rate 24h, spam hold rate
+| Peer/community | Publicly documented peering information | Default directory scope |
+|----------------|------------------------------------------|--------------------------|
+| [Eternal September](https://www.eternal-september.org/index.php?showpage=peering) | Publishes `feeder.eternal-september.org:433`; asks for a static IP, 24/7 availability, Cleanfeed, and preferably TOP1000 path information. Contact the operator to arrange a feed. | Text-focused/community feed prospect; exact groups, direction, costs, and approval must be confirmed. |
+| [CSIPH](https://csiph.com/info) | Invites peering requests and publishes a sample INN peering card; asks for a full text-only feed and allows filtering. Contact the listed operator. | Text-only feed prospect; endpoint, scope, direction, and costs must be confirmed. |
+| [PhreakNet](https://phreaknet.org/news) | Publishes peering guidelines and details for `news.phreaknet.org:433`; welcomes peers that can provide static IP, reliable feeds, spam filtering, distribution controls, and text-only traffic. It warns that its own feed is filtered and not a full feed. | Filtered text-only prospect; preserve its stated group, size, distribution, and TLS requirements. |
+| [news.samoylyk.net](https://news.samoylyk.net/) | Publishes “peering requests are welcome,” contact details, and a text-only feed excluding binaries. Contact the operator to agree on endpoint and feed policy. | Text-only feed prospect; endpoint, direction, and costs must be confirmed. |
+| [Open-News-Network](https://www.open-news-network.org/doc/faq) | A non-commercial text Usenet community that welcomes maintained, standards-compliant peers; it directs prospective peers to its `opennews.admin` group. | Community/network prospect; join its coordination process and confirm membership, feed scope, and costs. |
+
+The directory records the source URL, last verification date, published
+requirements, operator contact, and confirmation state for each entry. It
+does not activate peers automatically. Initial local reader and posting
+service defaults remain useful without a peer; an operator opts into each
+remote feed and accepts that peer's scope and terms.
+
+### Operator-facing controls
+
+Operators decide which groups are public, private, moderated, announcement-only, or available for
+peering; which users and organizations may manage them; how long articles are retained; and which
+subscribers receive real-time, digest, announcement-only, or no email delivery. They also control
+whether public NNTP reading is available and which article and membership policies apply to each
+group.
+
+Operators choose whether outgoing email is sent directly to recipient-domain mail exchangers or
+through a relay. A relay may require authentication or allow unauthenticated delivery. Human users
+submitting list posts authenticate with their usenexus username and password. Operators can also
+configure public-MX or trusted-upstream-only ingress and explicit trusted IPv4/IPv6 addresses and
+CIDRs so an upstream MTA can forward list-addressed mail without SMTP AUTH, inspired by Postfix
+`mynetworks`. Trusted-upstream-only mode rejects unlisted sources; trusted IPs authenticate ingress
+only and never grant arbitrary outbound relay. Remote trusted entries are empty by default. This
+list is separate from the general server `security.allowlist`. Incoming list mail is accepted
+directly by usenexus on SMTP ports 25, 465, and 587; SMTP-to-list bridge software is not required.
+NNTP clients and peers use the standard NNTP service and its TLS options.
+
+Operators control peer relationships individually, including feed direction, group scope, filters,
+authentication, and the terms accepted from each remote operator. Public peering-directory entries
+are suggestions only; no external peer is active until the operator has arranged and approved the
+relationship.
+
+Other operator choices include moderation and spam policies, subscriber registration, organization
+delegation, custom domains, article retention, and delivery retry behavior. Project-wide runtime,
+security, service, health, metrics, localization, backup, and
+configuration behavior follow the corresponding AI.md PARTs and SPEC.md overrides; this document
+does not redefine those implementation contracts.
 
 ### API routes
 
@@ -295,6 +382,7 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | GET | `/server/{admin_path}/reports` | Server admin session | Search sanitized browser reports | Optional type, date, and source filters; returns up to 500 sanitized entries | - (Authenticated) |
 | GET | `/server/{admin_path}/reports/{type}` | Server admin session | Filter sanitized reports by type | Optional date and source filters; returns up to 500 matching entries | - (Authenticated) |
 | POST | `/server/{admin_path}/moderation/users/{id}/sessions/revoke` | Server admin bearer token | Revoke a user's active sessions | No body; returns the number of revoked sessions | - (write only) |
+| POST | `/server/{admin_path}/moderation/users/{id}/2fa/disable` | Server admin bearer token | Disable a user's authenticator app after the required out-of-band identity check | Requires `confirm: true`, the exact username, and a 10–500 character audit reason; removes TOTP and recovery keys, preserves passkeys, revokes sessions, and returns the remaining MFA state | - (write only) |
 | POST | `/server/{admin_path}/security/auth/oidc/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an OIDC identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
 | POST | `/server/{admin_path}/security/auth/ldap/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an LDAP identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
 | POST | `/server/{admin_path}/security/auth/saml/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to a SAML identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
@@ -306,8 +394,9 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | DELETE | `/webhooks/{webhook}` | Server admin | Remove a webhook | Returns deletion result | - (write only) |
 | GET | `/audit-logs` | Server admin | Search audit events | Actor, resource, time, and pagination filters; returns events | - (Authenticated) |
 | GET | `/audit-logs/export` | Server admin | Export audit events | Date/filter query; returns CSV or JSON download | - (Authenticated) |
-| GET | `/server/status` | Server admin | Read operational status | Returns listener, queue, storage, peer, and bounce summaries | - (Authenticated) |
+| GET | `/server/status` | Server admin | Read operational status | Returns listener, queue, storage, peer, and permanent delivery-failure summaries | - (Authenticated) |
 | POST | `/server/config/reload` | Server admin | Request config reload | No body; returns reload result and pending-restart settings | - (write only) |
+| GET, PATCH | `/server/{admin_path}/email` | Server admin session or bearer token | Read or update SMTP and daily-report settings | Includes public-MX/trusted-upstream-only mode, trusted IPv4/IPv6/CIDR entries, account AUTH policy, summary enablement/time/recipients; trusted ingress is list-recipient-only and does not change outbound relay settings | - (Authenticated) |
 | GET, PUT, DELETE | `/server/{admin_path}/security/policy` | Server admin session or bearer token | Read, replace, or reset the operator disclosure policy | JSON response contains the effective Markdown and `is_default`; PUT accepts a policy up to 65,536 UTF-8 bytes | - (Authenticated) |
 | GET, POST | `/server/{admin_path}/compliance/breaches` | Server admin | List or report breaches | POST accepts the complete breach model and returns the recorded breach | - (Authenticated) |
 | GET, PATCH | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server admin | Read or update a breach | PATCH accepts only the next lifecycle status and containment notes | - (Authenticated) |
@@ -330,13 +419,17 @@ These explicit-method rows inventory server-rendered pages and form actions that
 |--------|------|--------|----------|
 | GET | `/server/{admin_path}/` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/admins/invite` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/admins/{param}/delete` | Server administrator session; CSRF required | Delete the selected administrator after typed confirmation; primary administrator deletion is rejected |
+| POST | `/server/{admin_path}/admins/manage` | Server administrator session; CSRF required | Disable, enable, or delete an administrator identified by username; disable/enable require a reason and deletion requires repeated username confirmation |
 | GET | `/server/{admin_path}/announcements` | Server administrator session | Manage site-wide announcements and render the add/edit form |
 | GET | `/server/{admin_path}/compliance` | Server administrator session | Compliance dashboard with no-JavaScript standard toggles and report form |
 | GET | `/server/{admin_path}/compliance/breaches` | Server administrator session | Breach list and report form |
 | GET | `/server/{admin_path}/compliance/breaches/{breach_id}` | Server administrator session | Breach detail, timeline, status, and containment form |
 | GET | `/server/{admin_path}/compliance/breaches/{breach_id}/investigate` | Server administrator session | Breach investigation page |
 | GET | `/server/{admin_path}/groups` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/email` | Server administrator session | Configure SMTP ingress modes and trusted source addresses; configure the daily mail summary and recipients |
 | GET | `/server/{admin_path}/logs/download` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| GET | `/server/{admin_path}/metrics` | Server administrator session | Admin-only metrics status and accessible day/week/month/year graphs for mail flow and server/service metrics; rendered without JavaScript |
 | GET | `/server/{admin_path}/nodes/remove` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/orgs/invites` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | GET | `/server/{admin_path}/pages` | Server administrator session | Edit About, Privacy, Contact, and Terms content; links to the Help editor |
@@ -381,12 +474,13 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/compliance/breaches/{breach_id}/notify` | Server administrator session; CSRF required | Send breach notifications |
 | POST | `/server/{admin_path}/compliance/breaches/{breach_id}/resolve` | Server administrator session; CSRF required | Resolve the breach |
 | POST | `/server/{admin_path}/domains/{param}/delete` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
-| POST | `/server/{admin_path}/email` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/email` | Server administrator session; CSRF required | Configure SMTP public-MX/trusted-upstream-only mode, trusted-network AUTH bypass for list-addressed ingress, SMTP user-auth settings, and daily report schedule/recipients; trusted CIDRs are separate from the general server allowlist and outbound relay settings |
 | POST | `/server/{admin_path}/email/templates` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/email/templates/{name}/test` | Server administrator session; CSRF required | Send the selected template to one address with sample data |
 | POST | `/server/{admin_path}/groups` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/logs` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/moderation/users/{param}` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
+| POST | `/server/{admin_path}/moderation/users/{param}/2fa/disable` | Server administrator session; CSRF required | After the required out-of-band identity check, typed username and audit reason confirm disabling TOTP and recovery keys; passkeys remain and all sessions are revoked |
 | POST | `/server/{admin_path}/network/blocklists` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/network/geoip` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/network/i2p` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
@@ -459,6 +553,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | **Server admin** | Global | Full control — manage groups, users, orgs, peering, server config, TLS certs |
 | **Org owner** | Org | Full control of their org's groups, members, and moderators; cannot change server config |
 | **Org admin** | Org | Manage org's groups and members; cannot add/remove org owners |
+| **Group owner** | Group | Manage the assigned group's configuration, membership, and moderator assignments; cannot change organization or server settings |
 | **Group moderator** | Group | Approve/reject held articles for assigned groups; accessible via email one-click or web queue |
 | **Subscriber** | Group | Read via NNTP or email; post to subscribed or open-posting groups; manage own delivery prefs |
 | **Peer server** | Global | Machine identity for NNTP feed exchange; limited to feed-in / feed-out operations |
@@ -466,73 +561,69 @@ These explicit-method rows inventory server-rendered pages and form actions that
 
 ### Data model & sensitivity
 
-**Article** *(metadata in SQLite; body bytes on filesystem)*
-- `message_id` — globally unique; `<local-part@domain>` RFC 5322 format; immutable; used as shard key for body file path
-- `newsgroups[]` — one or more groups this article belongs to
-- `from`, `subject`, `date`, `references[]`, `in_reply_to`
-- `body_path` — path to raw MIME body file on filesystem (hash-sharded, e.g. `store/ab/cd/abcd…`)
-- `headers` — full original header block preserved verbatim in DB
-- `origin` — `nntp` | `email` | `peer`
-- `state` — `active` | `pending_moderation` | `rejected` | `cancelled`
-- `expires_at` — optional expiry date from `Expires:` header or group default
+**Articles and threads:** An article has a globally unique Message-ID, its original
+Netnews/MIME content, the groups in which it appears, its source (NNTP, email, or a peer), its
+moderation and lifecycle state, and any expiry policy. Thread relationships use the article's
+standard references. The same article identity is used in NNTP, group archives, and email delivery.
 
-**Newsgroup**
-- `name` — dotted hierarchy name (`comp.lang.go`)
-- `description`, `created_at`
-- `org_id` — optional FK to owning Organization; null = server-global group
-- `moderated` — bool; if true, unapproved posts held for moderator
-- `membership_moderated` — bool; default false; public-group subscription requests require moderator approval when enabled
-- `posting_policy` — `open` | `subscribers_only` | `moderated`
-- `reply_to` — override `Reply-To` header on outbound email (list address or original)
-- `peering_enabled` — bool
-- `retention_days` — article retention window; 0 = indefinite
-- `max_message_bytes` — per-group size limit; 0 = use global default
-- `allowed_mime_types[]` — empty = allow all; non-empty = allowlist
-- `welcome_template`, `goodbye_template`, `autoresponse_template` — per-group email text; null = disabled
-- `announcement_only` — bool; non-moderator posts auto-rejected
-- `header_prefix`, `footer_text` — prepended/appended to outbound email body
+**Groups:** A group has a unique Netnews name, a description, public or private visibility, an
+optional owning organization, assigned owner, posting and membership policies, moderators, peer-feed scope, article
+retention, message and MIME policies, and subscriber delivery defaults. Group-specific welcome,
+goodbye, autoresponse, header, and footer content belongs to that group. Membership and posting
+moderation are independent policies.
 
-**Subscriber** *(maps to `users` table — see PART 34)*
-- `email`, `display_name`
-- `username` — login identity for web interface
-- `groups[]` — per-group: delivery mode (`realtime` | `digest` | `nomail` | `announcement`), posting allowed, held (awaiting approval)
-- `password_hash` — hashed; used for web interface login (see PART 11)
-- `api_token_hash` — for `usenexus-cli` and API auth; hashed at rest (see PART 11)
-- `created_at`, `last_active_at`
-- `suspended` — bool; suspended users cannot post or log in
+**People and memberships:** A person may have multiple verified email addresses, one preferred
+address, a display name, login identity, account state, and API credentials. A group membership
+records its state, posting permission, and list preferences. Members choose which verified address
+or addresses receive each group's mail; delivery mode and enabled/paused state are tracked per
+address and membership, so pausing or removing one address does not delete the account or its other
+memberships. The person may also hold moderator assignments scoped to groups or organizations.
 
-**Organization** *(PART 35)*
-- `name` — URL-safe slug; unique server-wide
-- `display_name`, `description`
-- `custom_domain` — optional; null = use server domain (PART 36)
-- `created_at`, `created_by`
-- Members: join table `org_members(org_id, user_id, role)` — role: `owner` | `admin` | `moderator`
+**Organizations:** An organization has a name, display name, description, members with owner, admin,
+or moderator roles, groups it owns, and optionally a custom domain. A group belongs to at most one
+organization. Server administrators retain server-wide authority; organization roles do not grant
+server configuration access.
 
-**Moderator assignment**
-- `subscriber_id`, `group_name`, `granted_by`, `granted_at`
+**Peer relationships:** A peer has a remote identity and endpoint, an agreed inbound/outbound feed
+direction, authentication details, selected groups or distribution filters, and an operator-confirmed
+relationship state. Public reader-service credentials are not treated as peering credentials.
 
-**PeerServer**
-- `hostname`, `port`, `tls` — bool
-- `direction` — `in` | `out` | `both`
-- `auth_user`, `auth_pass_hash`
-- `groups[]` — group filter for this peer; empty = all groups
+**Mail identities and filtering:** Each managed sending domain has its verified identity, DKIM
+selectors and key-rotation state, SPF/DMARC DNS status, and aggregate-report preferences. Private
+DKIM keys are secret material. Each received or delivered message can record authentication results,
+spam score, matched rule identifiers and rule-set version, moderator disposition, and delivery
+outcome, including permanent failure state. DMARC reports and spam-training evidence are
+operationally sensitive.
 
 **Sensitivity:**
-- Subscriber email addresses are PII; never logged in plaintext, never exposed via NNTP `LIST` or article headers beyond what the original message contained
-- All password and credential hash fields: never stored or logged as plaintext; see PART 11
-- Peer credentials: stored encrypted at rest; see PART 11
+- Subscriber email addresses are private personal information; access to membership data is restricted by role, and subscriber addresses are not exposed by NNTP group listings
+- Article authorship and content can contain personal data; public visibility is controlled by group
+  policy, and private-group content is limited to authorized members and administrators.
+- Membership state, moderation history, peer identity, and delivery outcomes are sensitive
+  operational data and are available only to the roles that need them.
+- Authentication credentials, API tokens, and peer secrets are sensitive and must receive the
+  protection required by AI.md; plaintext credentials are never exposed in logs or public views.
 
 ### Trust boundaries & external services
 
 | Integration | Trust level | Failure mode |
 |-------------|-------------|--------------|
-| Inbound SMTP (email → article) | Untrusted — all inbound email is adversarial input | Reject message; bounce with 5xx; never crash server |
+| Inbound SMTP (email → article) | Public-MX mode accepts Internet sources only for configured list posting addresses; trusted-upstream-only mode authenticates configured MTA source IPs for those addresses. Message content and headers remain untrusted and adversarial | Enforce list-recipient restrictions and, in trusted-only mode, source matching against the actual peer address. Always run message validation, SPF/DKIM/DMARC, spam/malware screening, and moderation. Never allow this trust to relay arbitrary recipients. Return an appropriate 4xx for temporary failure or 5xx for permanent rejection; never acknowledge a message before durable acceptance or crash on input |
 | Inbound NNTP POST | Untrusted unless authenticated | Reject with 480/502; article not stored |
-| Outbound SMTP (article → subscriber email) | Trusted delivery channel; remote MTA is untrusted relay | Retry queue with exponential backoff; dead-letter after N attempts |
+| Outbound SMTP (article → subscriber email) | External delivery channel; remote MTA is untrusted | Retry transient failures with bounded exponential backoff; expose permanent failures and preserve delivery status |
+| SPF, DKIM, DMARC, and DNSBL lookups | DNS responses and sender-controlled authentication data are untrusted | Apply bounded DNS timeouts and RFC validation; record temporary lookup failures separately; use configured local policy without treating a timeout as a pass |
+| Apache SpamAssassin official rule updates | External rule data is trusted only after upstream signature and checksum verification | Keep the last valid ruleset on update/verification failure; expose version and staleness; reject rulesets with unsupported requirements; never load executable plugin updates |
+| ClamAV signature updates | External signature data is trusted only after authenticity and integrity checks | Keep the last valid database on failure; report stale/unavailable scans and follow the operator's configured hold/reject policy |
+| Optional Milter-compatible filter | External filter sees private message content and its verdict is untrusted policy input | Enforce configured timeout and failure policy; validate responses; apply only configured actions and never bypass article validation or required moderation |
+| Configured DNSBL provider | External provider data and usage terms are provider-controlled | DNS errors produce an indeterminate result, not an automatic block; provider is disabled until configured and terms reviewed |
+| Configured SMTP relay | Remote relay is outside the operator's control; credentials are sensitive | Validate TLS/auth policy; queue retryable failures and expose permanent failures without losing accepted mail |
+| Configured webhooks | Target endpoint and response are untrusted | Validate targets against SSRF and redirect attacks; bound time, response, and retries; retain a bounded delivery log |
+| GeoIP database update source | External location data is advisory and may be stale or wrong | Keep last valid database and report update age; no access-control decision depends solely on GeoIP |
+| DNS records for managed domains | DNS is external and may be stale, misconfigured, or controlled by another party | Show unverified/temporary-error states distinctly; do not activate a domain or claim sender authentication until the required checks pass |
 | Outbound NNTP feed to peer | Trusted by mutual pre-configuration; peer MTA is untrusted | Feed stalls; backlog retained; retry on reconnect |
 | Inbound NNTP feed from peer | Trusted to the extent of its credential; content still untrusted | Malformed articles rejected; peer not allowed to inject admin commands |
 | ACME / Let's Encrypt (TLS cert renewal) | Trusted CA infrastructure | Fall back to existing cert until renewal succeeds; alert admin |
-| Local filesystem (article store, DB) | Trusted | Startup failure with clear error if paths missing or permissions wrong |
+| Server-managed durable storage | Trusted boundary under the operator's control | If unavailable, article, account, or queue data may be unavailable; the service reports the failure and does not accept work it cannot preserve |
 
 ### Threat model & abuse cases
 
@@ -549,7 +640,8 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | Local admin API / web interface (authenticated admin) | Trusted |
 | NNTP POST from authenticated subscriber | Semi-trusted (content untrusted; identity verified) |
 | NNTP POST from unauthenticated client | Untrusted |
-| Inbound SMTP from any sender | Untrusted |
+| Inbound SMTP from an unlisted source | May deliver only to configured list posting addresses in public-MX mode; rejected in trusted-upstream-only mode |
+| Inbound SMTP from a trusted network | Network identity authenticates an upstream MTA for list-addressed ingress only; message content remains untrusted and arbitrary relay is denied |
 | Inbound NNTP feed from credentialed peer | Semi-trusted (content untrusted; feed auth verified) |
 | Web subscription management (authenticated subscriber) | Semi-trusted |
 | Email management commands (SUBSCRIBE / UNSUBSCRIBE in email body) | Untrusted — must verify against known subscriber addresses |
@@ -559,7 +651,9 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | Threat | Defense |
 |--------|---------|
 | Article spam via NNTP POST | Require authentication for posting; rate-limit per-credential; moderation queue for flagged content |
-| Article spam via inbound email | SPF/DKIM/DMARC validation on inbound; reject unsigned or failing messages; moderation queue |
+| Article spam via inbound email | Validate SPF, DKIM, and DMARC; apply sender policy and configured scoring/moderation. Missing authentication alone is not an automatic rejection rule |
+| Tampered or malicious spam rules | Verify signed rule updates and checksums; reject unsupported executable/plugin directives; retain last-known-good data and expose parser/update errors |
+| DKIM key compromise or rotation error | Restrict private-key access, audit key operations, allow overlap during rotation, and show signing/DNS status per domain |
 | Email address harvesting via NNTP `OVER`/`HDR` | Suppress or munge `From:` headers in NNTP responses for non-public groups; operator config option |
 | Subscriber list enumeration | List membership endpoints require authentication; no unauthenticated roster dump |
 | Mail loop (list → subscriber → list) | Loop detection via `X-Loop` header; `Precedence: list` header; reject messages with own `Message-ID` in `References` |
@@ -573,10 +667,10 @@ These explicit-method rows inventory server-rendered pages and form actions that
 ### Security decisions & exceptions
 
 - **Unauthenticated read access** is a deliberate feature for public groups (Usenet tradition); operators must explicitly enable it. When enabled, `From:` header visibility is configurable.
-- **Inbound SMTP on port 25** requires the binary to bind a privileged port; the recommended deployment is behind a MTA proxy (Postfix/Exim relay) that forwards to a high port. Running as root is explicitly a non-goal; document the proxy setup path.
-- **Plaintext NNTP (port 119)** is supported for legacy clients and LAN deployments; operators are warned in the startup banner and docs that NNTPS is strongly preferred.
-- **Email-command subscription management** (e.g. `SUBSCRIBE` in email body) is intentionally supported for compatibility with classic list workflows; verification is done against the `From:` address in the subscriber database, with a confirmation token sent back — no action taken on the first email alone.
-- **Built-in Bayesian spam engine** is trained implicitly by moderator actions (approve = ham, reject = spam); operators who want a heavier-weight classifier can replace or supplement it via the milter hook without changing this binary.
+- **Direct email ingestion** is a core product capability: list operators can receive SMTP mail without installing a separate SMTP-to-list bridge. SMTP service is available on ports 25, 465, and 587; outgoing mail can use direct MX delivery or an optional relay, with or without relay authentication.
+- **Plaintext NNTP compatibility** is supported for clients and peers that require it. Operators should prefer encrypted NNTP connections when available.
+- **Email commands** are retained for classic list compatibility, but commands must be authorized and confirmed before changing account or membership state.
+- **Peer acceptance is explicit.** Public documentation of a peer reader endpoint does not imply free peering, a full feed, or permission to connect. Each feed requires a confirmed agreement and scope.
 
 ### NNTP operating modes
 
@@ -715,21 +809,20 @@ Generic RFC 4155 mbox import into a named group. Accepts: mbox file path, target
 
 ### Email templates
 
-usenexus uses the PART 18 standard template system. Required standard templates (see PART 18): `welcome`, `password_reset`, `password_reset_admin`, `email_verify`, `login_alert`, `security_alert`, `mfa_reminder`, `2fa_enabled`, `2fa_disabled`, `password_changed`, `backup_complete`, `backup_failed`, `ssl_expiring`, `ssl_renewed`, `scheduler_error`, `maintenance_recovered`, `breach_notification`, `test`.
-
-usenexus-specific additional templates (beyond the PART 18 standard set):
+In addition to the account and operational notices required by AI.md PART 18, usenexus provides
+these product-specific messages:
 
 | Template | Trigger |
 |----------|---------|
 | `list_welcome` | Subscriber confirmed join to a group; uses per-group welcome text if configured, else server default |
 | `list_goodbye` | Subscriber leaves a group (unsubscribe or admin removal); uses per-group goodbye text if configured |
 | `moderation_hold` | Article held for moderation; sent to all group moderators with summary and approve/reject links |
-| `moderation_rejection` | Held article rejected by moderator; sent to original poster with rejection reason |
 | `subscription_request` | Membership request submitted to a moderated-membership group; sent to moderators for approval |
 | `subscription_request_confirm` | Confirmation to the requester that their membership request was received and is pending review |
 | `membership_reminder` | Periodic reminder to subscriber listing their active group subscriptions with unsubscribe instructions |
-| `admin_queue_alert` | Moderation queue depth or bounce rate exceeds admin-configured threshold |
+| `admin_queue_alert` | Moderation queue depth or permanent delivery-failure rate exceeds admin-configured threshold |
 | `admin_peer_alert` | Peer server offline or TLS cert expiring; sent to server admin |
 | `admin_disk_alert` | Disk space below configured threshold; sent to server admin |
 
-All templates: plain-text + HTML variants; per-group override for list_welcome and list_goodbye; all others are server-level defaults. When no outbound email path is configured (PART 18 SMTP rules), all templates are disabled and not rendered.
+List welcome and goodbye content can be customized per group; moderation, membership, reminder, and
+operational messages are managed as server-level notices. Delivery follows AI.md PART 18.
