@@ -14,6 +14,9 @@
 - Search for existing code and documentation before adding new artifacts.
 - Return to the original section after following a cross-reference.
 - Keep user-facing documentation consistent with current behavior.
+- Read each requested AI.md PART in bounded sections; do not assume code, docs, or tracking files are authoritative.
+- Record unresolved project work in TODO.AI.md; record only AI.md contradictions in the organization-level TODO.SERVER.md.
+- Keep server-rendered pages fully usable without JavaScript and make the web UI responsive.
 
 ## Key rules summary
 - CGO stays disabled; new password hashes use Argon2id; the server renders pages with Go templates.

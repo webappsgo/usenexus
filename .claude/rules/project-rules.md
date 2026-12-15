@@ -6,15 +6,19 @@
 - Add unlisted root files or alter license/attribution without the required authority.
 - Store runtime data, credentials, or generated build/test artifacts as source files.
 - Hardcode host-specific filesystem paths.
+- Override an unknown dependency license by guess; replace or remove dependencies with unestablished terms.
 
 ## CRITICAL - ALWAYS DO
 - Follow the project structure and required file inventory in AI.md.
 - Use the path resolver and OS-specific locations defined by the specification.
 - Keep LICENSE.md, README attribution, and dependency licenses consistent.
+- Build and test Go code with the unpinned `casjaysdev/go:latest` image and `CGO_ENABLED=0`.
+- Keep Linux system config, data, cache, logs, and backups in their distinct specified roots; honor native paths on other supported operating systems.
 
 ## Key rules summary
 - Project source and documentation stay in their prescribed locations.
 - Runtime, cache, config, data, and log paths are distinct and platform-aware.
+- Attribute every shipped dependency; reviewed license overrides require a maintainer note and an identified upstream license file.
 - Keep project-specific product definition in IDEA.md.
 
 For complete details, see AI.md PART 2, 3, 4.

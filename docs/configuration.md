@@ -2,11 +2,25 @@
 
 ## Files
 
-By default, the configuration directory is `%APPDATA%\webappsgo\usenexus` on
-Windows, `~/Library/Application Support/webappsgo/usenexus` on macOS,
-`~/.config/webappsgo/usenexus` for a non-root Unix user, and
-`/etc/webappsgo/usenexus` for a system installation. The container image uses
-`/config/usenexus`. `--config` or `CONFIG_DIR` selects another directory.
+Default directories follow the operating system and privilege level:
+
+| Platform and account | Configuration | Data | Cache | Logs | Backups |
+| --- | --- | --- | --- | --- | --- |
+| Linux system service | `/etc/webappsgo/usenexus` | `/var/lib/webappsgo/usenexus` | `/var/cache/webappsgo/usenexus` | `/var/log/webappsgo/usenexus` | `/mnt/Backups/webappsgo/usenexus` |
+| Linux user | `~/.config/webappsgo/usenexus` | `~/.local/share/webappsgo/usenexus` | `~/.cache/webappsgo/usenexus` | `~/.local/log/webappsgo/usenexus` | `~/.local/share/Backups/webappsgo/usenexus` |
+| macOS system service | `/Library/Application Support/webappsgo/usenexus` | `/Library/Application Support/webappsgo/usenexus/data` | `/Library/Caches/webappsgo/usenexus` | `/Library/Logs/webappsgo/usenexus` | `/Library/Backups/webappsgo/usenexus` |
+| macOS user | `~/Library/Application Support/webappsgo/usenexus` | same as configuration | `~/Library/Caches/webappsgo/usenexus` | `~/Library/Logs/webappsgo/usenexus` | `~/Library/Backups/webappsgo/usenexus` |
+| FreeBSD, OpenBSD, or NetBSD system service | `/usr/local/etc/webappsgo/usenexus` | `/var/db/webappsgo/usenexus` | `/var/cache/webappsgo/usenexus` | `/var/log/webappsgo/usenexus` | `/var/backups/webappsgo/usenexus` |
+| FreeBSD, OpenBSD, or NetBSD user | `~/.config/webappsgo/usenexus` | `~/.local/share/webappsgo/usenexus` | `~/.cache/webappsgo/usenexus` | `~/.local/log/webappsgo/usenexus` | `~/.local/share/Backups/webappsgo/usenexus` |
+| Windows service | `%ProgramData%\webappsgo\usenexus` | `%ProgramData%\webappsgo\usenexus\data` | `%ProgramData%\webappsgo\usenexus\cache` | `%ProgramData%\webappsgo\usenexus\logs` | `%ProgramData%\Backups\webappsgo\usenexus` |
+| Windows user | `%AppData%\webappsgo\usenexus` | `%LocalAppData%\webappsgo\usenexus` | `%LocalAppData%\webappsgo\usenexus\cache` | `%LocalAppData%\webappsgo\usenexus\logs` | `%LocalAppData%\Backups\webappsgo\usenexus` |
+| Container | `/config/usenexus` | `/data/usenexus` | `/data/usenexus/cache` | `/data/log/usenexus` | `/data/backups/usenexus` |
+
+SQLite files use `{data_dir}/db/` natively. The container image sets
+`DATABASE_DIR=/data/db/sqlite`. The container's article spool is
+`/data/usenexus/spool`. `--config`, `--data`, `--db-dir`, `--spool-dir`,
+`--cache`, `--log`, and `--backup` override their corresponding directories;
+the matching directory environment variables apply at every start.
 
 | File | Purpose |
 | --- | --- |
