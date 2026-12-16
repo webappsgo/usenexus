@@ -7,8 +7,12 @@ On first run, open `/server/{server.admin_path}/setup` (default:
 interactive operator terminal. The server-rendered wizard creates the primary administrator, API
 token, configuration, and security settings, then starts an administrator
 session. The token digest is stored in `{config_dir}/setup_token.txt`; that
-file is removed after setup succeeds. The installation encryption key is
-stored in `{config_dir}/installation.secret` with owner-only permissions.
+file is removed after setup succeeds. The installation secret is stored in the
+primary database's `app_secrets` table and is never written to a key file.
+Existing single-instance installations migrate the legacy
+`{config_dir}/installation.secret` value into the database before removing the
+file. Cluster startup stops if a node-local legacy key conflicts with the
+shared database key, preserving encrypted data for operator recovery.
 
 The setup wizard works without JavaScript. If startup has no interactive
 terminal, root can run `usenexus --maintenance setup-token` from an interactive

@@ -19,9 +19,9 @@ been implemented.
 - After five failed login attempts from one client IP, further attempts are
   limited for the current fifteen-minute in-memory window. This limiter is
   process-local and does not persist across restarts.
-- TOTP secrets are encrypted with AES-256-GCM using the owner-only
-  `installation.secret` file in the configuration directory. Enrollment
-  produces ten one-time recovery keys; the database stores only their hashes.
+- TOTP secrets are encrypted with AES-256-GCM using the database-backed
+  `app_secrets.installation_secret` key. Enrollment produces ten one-time
+  recovery keys; the database stores only their hashes.
 - First-run setup prints a 128-bit random token once. Only its SHA-256 digest
   is stored in `setup_token.txt`, which is removed after setup completes.
 - The built-in operator bearer token is generated on first startup, stored in
