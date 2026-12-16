@@ -249,6 +249,18 @@ server:
 These are example values; built-in defaults apply when a value is omitted:
 
 ```yaml
+user:
+  enabled: true
+  registration:
+    mode: open
+    require_email_verification: true
+    allowed_domains: []
+    blocked_domains: []
+    invite_expiration_days: 7
+  roles:
+    available: [admin, moderator, user]
+    default: user
+    permissions: {}
 server:
   address: "[::]"
   port: 80
@@ -268,18 +280,6 @@ server:
   admin_path: administration
   api_version: v1
   mode: production
-  users:
-    enabled: true
-    registration:
-      mode: open
-      require_email_verification: true
-      allowed_domains: []
-      blocked_domains: []
-      invite_expiration_days: 7
-    roles:
-      available: [admin, moderator, user]
-      default: user
-      permissions: {}
   database:
     driver: sqlite
   session:
@@ -728,15 +728,15 @@ The implemented configuration fields are:
 | `server.scheduler.tasks.disk_check` | object | `schedule: "@every 5m", enabled: true` | No | Checks each distinct volume containing data, logs, or backups and drives disk-space alerts. |
 | `server.features.custom_domains.*` | varies by setting | see defaults above | No | Controls owner limits, supported hostname types, verification TTL, SSL requirement, certificate renewal window, and reserved/blocked domains. See [custom domains](custom-domains.md). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | string | unset | No | Init-only first-run values for `server.notifications.email`; later environment changes do not override saved settings. `SMTP_PASSWORD` is stored in `secrets.yml`. |
-| `server.users.enabled` | boolean | `true` | No | Enables subscriber accounts and `/users/*` self-service routes. |
-| `server.users.registration.mode` | string | `open` | No | `open` allows self-registration; `private` hides public registration while retaining admin-issued invites. |
-| `server.users.registration.require_email_verification` | boolean | `true` | No | Requires one-time email verification when outbound SMTP is configured and passes its startup handshake. Without working SMTP, email is disabled and registration skips verification. |
-| `server.users.registration.allowed_domains` | array[string] | `[]` | No | Optional exact or parent domains allowed during public registration and admin invitations. |
-| `server.users.registration.blocked_domains` | array[string] | `[]` | No | Domains rejected during public registration and admin invitations. |
-| `server.users.registration.invite_expiration_days` | integer | `7` | No | Lifetime of admin-issued user invitations. |
-| `server.users.roles.available` | array[string] | `[admin, moderator, user]` | No | Built-in regular-user roles plus any configured custom role slugs. All three built-ins are required. |
-| `server.users.roles.default` | string | `user` | No | Role assigned to new regular-user accounts; it must appear in `available`. |
-| `server.users.roles.permissions` | map | `{}` | No | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
+| `user.enabled` | boolean | `true` | No | Enables subscriber accounts and `/users/*` self-service routes. |
+| `user.registration.mode` | string | `open` | No | `open` allows self-registration; `private` hides public registration while retaining admin-issued invites. |
+| `user.registration.require_email_verification` | boolean | `true` | No | Requires one-time email verification when outbound SMTP is configured and passes its startup handshake. Without working SMTP, email is disabled and registration skips verification. |
+| `user.registration.allowed_domains` | array[string] | `[]` | No | Optional exact or parent domains allowed during public registration and admin invitations. |
+| `user.registration.blocked_domains` | array[string] | `[]` | No | Domains rejected during public registration and admin invitations. |
+| `user.registration.invite_expiration_days` | integer | `7` | No | Lifetime of admin-issued user invitations. |
+| `user.roles.available` | array[string] | `[admin, moderator, user]` | No | Built-in regular-user roles plus any configured custom role slugs. All three built-ins are required. |
+| `user.roles.default` | string | `user` | No | Role assigned to new regular-user accounts; it must appear in `available`. |
+| `user.roles.permissions` | map | `{}` | No | Permission arrays for custom roles only; accepted permissions are `read`, `write`, `delete`, and `moderate`. |
 | `auth.password_reset_ttl` | duration | `1h` | No | Lifetime of one-time password reset links. |
 | `auth.partial_session_ttl` | duration | `5m` | No | Lifetime of the hashed, single-use continuation token while login awaits second-factor verification. |
 | `server.database.driver` | string | `sqlite` | Yes | Database driver. The URL scheme selects the driver when `server.database.url` is configured. |
