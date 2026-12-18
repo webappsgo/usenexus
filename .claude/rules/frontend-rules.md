@@ -7,6 +7,7 @@
 - Add inline styles, event handlers, executable inline scripts, or page-specific stylesheet files.
 - Expose admin links on public routes or render public chrome inside the isolated admin tree.
 - Skip accessible landmarks, labels, focus states, or mobile layout requirements.
+- Put page-specific behavior in the global JavaScript file or an undeclared shared grab-bag; declare scoped page/component scripts in IDEA.md.
 
 ## CRITICAL - ALWAYS DO
 - Render pages on the server and make forms work without JavaScript.
@@ -14,6 +15,7 @@
 - Give every `/server/*` page the required shared chrome, shell, heading, and cards.
 - Give admin pages their isolated header, navigation, main landmark, footer, and skip links.
 - Keep interactive API tools self-hosted and provide a no-JavaScript fallback.
+- Submit theme changes through the server-rendered form; JavaScript may enhance that same POST without changing the no-JavaScript flow.
 
 ## Key rules summary
 - Public and admin page shells are distinct and consistent across their route families.
@@ -33,6 +35,8 @@
 | No-JavaScript fallback | Server-rendered navigation and forms that work without client scripting |
 
 ## QUICK REFERENCE
-Use semantic shared tokens, accessible landmarks and focus states, logical CSS properties, and responsive layouts.
+Use semantic shared tokens, accessible landmarks and focus states, logical CSS properties, and responsive layouts. Long hostnames, IPv6, tokens, and hashes may wrap; `.onion` and `.i2p` addresses use the specified scroll box.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 16, 17.

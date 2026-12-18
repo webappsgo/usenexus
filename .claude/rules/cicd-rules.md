@@ -12,6 +12,7 @@
 - Pin actions and external tools to verified immutable revisions.
 - Run tests, linters, security scans, builds, and release jobs in isolated containers.
 - Restrict release and publish jobs to the prescribed trusted events and branches.
+- Verify pinned action maintenance, runner runtime support, and upstream changes whenever a pinned SHA changes.
 
 ## Key rules summary
 - CI workflows are provider-native and do not add Makefile targets.
@@ -30,5 +31,7 @@
 
 ## QUICK REFERENCE
 Keep provider workflows consistent, isolated, and secret-safe; publish only from trusted events.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 28.

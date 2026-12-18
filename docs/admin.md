@@ -21,6 +21,15 @@ invalidates the old token, and displays the new token once. Rotation is refused
 after setup completes. Keep the token private and complete setup before
 exposing the service.
 
+For installed-server recovery, run `usenexus --maintenance setup` as root from
+an interactive terminal. Select `credentials` to issue a setup token for
+changing the primary administrator password and profile token together, or
+select `mfa` to remove that administrator's second factors and revoke their
+sessions. Each choice requires typed confirmation. MFA recovery is recorded as
+`admin.mfa_disabled`; credential recovery is recorded after the web flow
+successfully changes credentials. If the credential token is lost, run the
+command again to rotate the pending recovery token.
+
 ## Sign-in and MFA
 
 - Sign in at `/server/auth/login` with the primary administrator's username or
@@ -325,8 +334,13 @@ and test-email controls are available on the browser page at
 `/server/{server.admin_path}/email` and through the corresponding email API
 routes. SMTP changes are saved before the relay handshake; a failed handshake
 keeps the settings and disables email delivery until a later successful check.
-Environment variables in the `SMTP_*` family take precedence and are not
-written into `server.yml` by the settings page.
+The same server-rendered page configures inbound MX, trusted upstream IPv4/IPv6
+networks, public-MX or trusted-only mode, STARTTLS and AUTH policy, message
+limits, and both authenticated submission profiles. Inbound listener changes
+are persisted under `smtp.mx`, `smtp.submission`, and `smtp.smtps` and require a
+server restart. Trusted networks match the connection's TCP peer and only
+authorize list ingestion; they do not grant relay access. SMTP listener port
+environment variables override configured ports at process startup.
 Sanitized browser security and network reports are available at
 `/server/{server.admin_path}/reports`, with filters for report type, date range,
 and source hash or origin. The equivalent JSON API accepts administrator

@@ -99,7 +99,7 @@ Every-start variables are read on each process start and are never saved:
 | --- | --- |
 | `PORT` | HTTP listener port, including the dual-port form. |
 | `LISTEN` | HTTP listener address. |
-| `NNTP_PORT`, `NNTPS_PORT`, `SMTP_MX_PORT`, `SMTP_IN_PORT`, `SMTP_SUBMISSION_PORT`, `SMTPS_PORT` | Every-start listener-port overrides. `SMTP_IN_PORT` is a compatibility alias for `SMTP_MX_PORT`; when both are set, `SMTP_MX_PORT` takes precedence. SMTP ports can also be overridden with `--smtp-mx-port`, `--smtp-submission-port`, and `--smtps-port`; `--smtp-port` is the MX compatibility alias. |
+| `NNTP_PORT`, `NNTPS_PORT`, `SMTP_MX_PORT`, `SMTP_IN_PORT`, `SMTP_SUBMISSION_PORT`, `SMTP_SMTPS_PORT`, `SMTPS_PORT` | Every-start listener-port overrides. `SMTP_IN_PORT` is a compatibility alias for `SMTP_MX_PORT`; `SMTPS_PORT` is a compatibility alias for `SMTP_SMTPS_PORT`; canonical names take precedence. SMTP ports can also be overridden with `--smtp-mx-port`, `--smtp-submission-port`, and `--smtps-port`; `--smtp-port` is the MX compatibility alias. |
 | `DOMAIN` | Comma-separated hostnames. Entries normalize scheme, path, query, fragment, port, case, and trailing dot before validation; duplicates collapse. Invalid values and overlay addresses are skipped with one startup warning. |
 | `MODE`, `DEBUG` | Run mode and debug flag. |
 | `PID_FILE` | PID file path. |
@@ -159,9 +159,8 @@ their targets and are never modified by the server. Operators may split
 settings into drop-ins; for example, a maintenance drop-in can contain:
 
 ```yaml
-server:
-  scheduler:
-    timezone: America/New_York
+scheduler:
+  timezone: America/New_York
 ```
 
 An absent `server.yml` uses built-in defaults and still loads available drop-ins.
@@ -345,34 +344,6 @@ server:
       terms: ""
   webhooks:
     allow_private_targets: false
-  scheduler:
-    timezone: America/New_York
-    catch_up_window: 1h
-    tasks:
-      ssl_renewal: {schedule: "0 3 * * *", enabled: true}
-      geoip_update: {schedule: "0 3 * * 0", enabled: true}
-      blocklist_update: {schedule: "0 4 * * *", enabled: true, retry_on_fail: true, retry_delay: 1h}
-      ip_block_cleanup: {schedule: "@every 1m", enabled: true}
-      security_cleanup: {schedule: "0 3 * * *", enabled: true}
-      keyserver_retry: {schedule: "@every 15m", enabled: true}
-      peer_feed_retry: {schedule: "@every 1m", enabled: true, retry_on_fail: true, retry_delay: 1m}
-      webhook_delivery: {schedule: "@every 1m", enabled: true, retry_on_fail: true, retry_delay: 1m}
-      digest_delivery: {schedule: "@every 15m", enabled: true, retry_on_fail: true, retry_delay: 15m}
-      cve_update: {schedule: "0 5 * * *", enabled: true, retry_on_fail: true, retry_delay: 5m}
-      update_check: {schedule: "0 6 * * *", enabled: true}
-      public_ip_refresh: {schedule: "@every 12h", enabled: true}
-      session_cleanup: {schedule: "@every 15m", enabled: true}
-      token_cleanup: {schedule: "@every 15m", enabled: true}
-      log_rotation: {schedule: "0 0 * * *", enabled: true}
-      backup_daily: {schedule: "0 2 * * *", enabled: true}
-      backup_hourly: {schedule: "@hourly", enabled: false}
-      healthcheck_self: {schedule: "@every 5m", enabled: true}
-      tor_health: {schedule: "@every 10m", enabled: true}
-      i2p_health: {schedule: "@every 10m", enabled: true}
-      cluster_heartbeat: {schedule: "@every 30s", enabled: true}
-      custom_domain_verification: {schedule: "*/15 * * * *", enabled: true}
-      custom_domain_ssl_renewal: {schedule: "0 4 * * *", enabled: true}
-      custom_domain_cleanup: {schedule: "0 5 * * *", enabled: true}
   metrics:
     enabled: true
     root:
@@ -390,6 +361,33 @@ server:
       max_age: 1h
     duration_buckets: [0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10]
     size_buckets: [100, 1000, 10000, 100000, 1000000, 10000000]
+scheduler:
+  timezone: America/New_York
+  catch_up_window: 1h
+  ssl_renewal: {schedule: "0 3 * * *", enabled: true}
+  geoip_update: {schedule: "0 3 * * 0", enabled: true}
+  blocklist_update: {schedule: "0 4 * * *", enabled: true, retry_on_fail: true, retry_delay: 1h}
+  ip_block_cleanup: {schedule: "@every 1m", enabled: true}
+  security_cleanup: {schedule: "0 3 * * *", enabled: true}
+  keyserver_retry: {schedule: "@every 15m", enabled: true}
+  peer_feed_retry: {schedule: "@every 1m", enabled: true, retry_on_fail: true, retry_delay: 1m}
+  webhook_delivery: {schedule: "@every 1m", enabled: true, retry_on_fail: true, retry_delay: 1m}
+  digest_delivery: {schedule: "@every 15m", enabled: true, retry_on_fail: true, retry_delay: 15m}
+  cve_update: {schedule: "0 5 * * *", enabled: true, retry_on_fail: true, retry_delay: 5m}
+  update_check: {schedule: "0 6 * * *", enabled: true}
+  public_ip_refresh: {schedule: "@every 12h", enabled: true}
+  session_cleanup: {schedule: "@every 15m", enabled: true}
+  token_cleanup: {schedule: "@every 15m", enabled: true}
+  log_rotation: {schedule: "0 0 * * *", enabled: true}
+  backup_daily: {schedule: "0 2 * * *", enabled: true}
+  backup_hourly: {schedule: "@hourly", enabled: false}
+  healthcheck_self: {schedule: "@every 5m", enabled: true}
+  tor_health: {schedule: "@every 10m", enabled: true}
+  i2p_health: {schedule: "@every 10m", enabled: true}
+  cluster_heartbeat: {schedule: "@every 30s", enabled: true}
+  custom_domain_verification: {schedule: "*/15 * * * *", enabled: true}
+  custom_domain_ssl_renewal: {schedule: "0 4 * * *", enabled: true}
+  custom_domain_cleanup: {schedule: "0 5 * * *", enabled: true}
 nntp:
   address: 0.0.0.0
   port: 119
@@ -402,15 +400,27 @@ nntp:
   max_connections_per_ip: 10
   auth_required_for_post: true
   auth_required_for_read: false
-smtp_in:
-  address: 0.0.0.0
-  port: 25
-  require_starttls: false
-  auth_enabled: false
-  require_auth: false
-  max_message_size: 10485760
-  max_recipients: 50
-  max_connections: 256
+smtp:
+  mx:
+    enabled: true
+    address: 0.0.0.0
+    port: 25
+    mode: public_mx
+    trusted_networks: []
+    require_starttls: false
+    auth_enabled: false
+    require_auth: false
+    max_message_size: 10485760
+    max_recipients: 50
+    max_connections: 256
+  submission:
+    enabled: true
+    address: 0.0.0.0
+    port: 587
+  smtps:
+    enabled: true
+    address: 0.0.0.0
+    port: 465
 user:
   password_reset_ttl: 1h
   registration:
@@ -715,17 +725,19 @@ The implemented configuration fields are:
 | `nntp.max_connections_per_ip` | integer | `10` | No | Per-source connection limit. |
 | `nntp.auth_required_for_post` | boolean | `true` | No | Unauthenticated POST is refused. AUTHINFO USER/PASS works on encrypted NNTP sessions (STARTTLS or NNTPS) and checks verified, unsuspended regular-user records. Create accounts through the web registration and invitation flows. |
 | `nntp.auth_required_for_read` | boolean | `false` | No | When enabled, NNTP content commands require authentication. Authenticate after STARTTLS or over NNTPS; plaintext NNTP cannot authenticate. |
-| `smtp_in.address` | string | `0.0.0.0` | Yes | Inbound SMTP bind address. |
-| `smtp_in.enabled` | boolean | `true` | Yes | Enables the SMTP MX and list-ingestion listener on its configured port. |
-| `smtp_in.port` | integer | `25` | Yes | Uses only the configured port; bind failure disables this listener without selecting an alternate port. Set to `0` to disable. |
-| `smtp_in.require_starttls` | boolean | `false` | Yes | Refuses mail transactions until STARTTLS has completed; requires `ssl.enabled: true` and a valid configured certificate. |
-| `smtp_in.auth_enabled` | boolean | `false` | Yes | Enables SMTP AUTH PLAIN for verified regular users, only after TLS. Requires `ssl.enabled: true` and a valid configured certificate. |
-| `smtp_in.require_auth` | boolean | `false` | Yes | Requires successful SMTP AUTH before accepting MAIL FROM; requires `auth_enabled`. |
-| `smtp_in.max_message_size` | integer | `10485760` | Yes | Maximum complete inbound message size in bytes (10 MiB). |
-| `smtp_in.max_recipients` | integer | `50` | Yes | Maximum accepted list recipients per SMTP transaction. |
-| `smtp_in.max_connections` | integer | `256` | Yes | Maximum concurrent inbound SMTP connections. |
-| `smtp_submission.enabled` / `.address` / `.port` | boolean / address / integer | `true` / `0.0.0.0` / `587` | Yes | SMTP message submission using STARTTLS and mandatory SMTP AUTH. Requires a valid configured TLS certificate; port binding remains fixed to the configured value. |
-| `smtps.enabled` / `.address` / `.port` | boolean / address / integer | `true` / `0.0.0.0` / `465` | Yes | SMTP message submission using implicit TLS from the first byte and mandatory SMTP AUTH. Requires a valid configured TLS certificate; port binding remains fixed to the configured value. |
+| `smtp.mx.address` | string | `0.0.0.0` | Yes | Inbound SMTP bind address. |
+| `smtp.mx.enabled` | boolean | `true` | Yes | Enables the SMTP MX and list-ingestion listener on its configured port. |
+| `smtp.mx.port` | integer | `25` | Yes | Uses only the configured port; bind failure disables this listener without selecting an alternate port. Set to `0` to disable. |
+| `smtp.mx.mode` | string | `public_mx` | Yes | `public_mx` accepts public Internet posts to configured local list addresses. `trusted_upstream_only` rejects connections whose TCP peer does not match `trusted_networks`. |
+| `smtp.mx.trusted_networks` | list of IP addresses or CIDRs | empty | Yes | Explicit IPv4/IPv6 upstream peers allowed to submit to hosted lists. Matching uses the socket peer and never enables arbitrary relay. |
+| `smtp.mx.require_starttls` | boolean | `false` | Yes | Refuses mail transactions until STARTTLS has completed; requires `ssl.enabled: true` and a valid configured certificate. |
+| `smtp.mx.auth_enabled` | boolean | `false` | Yes | Enables SMTP AUTH PLAIN for verified regular users, only after TLS. Requires `ssl.enabled: true` and a valid configured certificate. |
+| `smtp.mx.require_auth` | boolean | `false` | Yes | Requires SMTP AUTH before accepting MAIL FROM except from explicitly trusted ingress networks; requires `auth_enabled`. Trust does not bypass TLS or list-only recipient rules. |
+| `smtp.mx.max_message_size` | integer | `10485760` | Yes | Maximum complete inbound message size in bytes (10 MiB). |
+| `smtp.mx.max_recipients` | integer | `50` | Yes | Maximum accepted list recipients per SMTP transaction. |
+| `smtp.mx.max_connections` | integer | `256` | Yes | Maximum concurrent inbound SMTP connections. |
+| `smtp.submission.enabled` / `.address` / `.port` | boolean / address / integer | `true` / `0.0.0.0` / `587` | Yes | SMTP message submission using STARTTLS and mandatory SMTP AUTH. Requires a valid configured TLS certificate; port binding remains fixed to the configured value. |
+| `smtp.smtps.enabled` / `.address` / `.port` | boolean / address / integer | `true` / `0.0.0.0` / `465` | Yes | SMTP message submission using implicit TLS from the first byte and mandatory SMTP AUTH. Requires a valid configured TLS certificate; port binding remains fixed to the configured value. |
 | `notify.email.smtp_host` | string | empty | No | Outbound relay hostname. Empty triggers first-run detection across loopback, Docker gateway, default gateway, FQDN, global IPv4, `mail.{fqdn}`, and `smtp.{fqdn}` candidates. |
 | `notify.email.smtp_port` | integer | `587` | No | Outbound relay port. Detection checks 25, 465, then 587. Port 465 selects implicit TLS in `auto` mode. Invalid numeric/range values fall back to 587 with a warning. |
 | `notify.email.smtp_username` / `.smtp_password` | varies by setting | empty | No | Optional relay credentials; the SMTP password is stored in `secrets.yml`, and authentication is sent only after TLS is established. |
@@ -740,12 +752,12 @@ The implemented configuration fields are:
 | `notify.email.ssl_expiring_days` | integer | `7` | No | Certificate reminder threshold (`1`, `3`, or `7` days). |
 | `scheduler.timezone` | string | `America/New_York` | No | IANA time zone used for cron schedules. The scheduler embeds zone data for minimal containers. |
 | `scheduler.catch_up_window` | duration | `1h` | No | Runs a missed task at startup when it is no more than this old. Must be a positive duration. |
-| `scheduler.tasks.{task}.schedule` | varies by setting | per-task schedule | No | Five-field cron (Sunday is `0` or `7`), `@hourly`, `@daily`, `@weekly`, `@monthly`, or `@every` seconds, minutes, or hours. |
-| `scheduler.tasks.{task}.enabled` | varies by setting | per-task setting | No | Enables or disables a configurable task. Critical maintenance tasks cannot be disabled. |
-| `scheduler.tasks.{task}.retry_on_fail` / `.retry_delay` | varies by setting | false / task-specific | No | Enables bounded retries for supported tasks; retry delay is a positive duration. |
-| `scheduler.tasks.article_expiry` | object | `schedule: "0 1 * * *", enabled: true` | No | Daily removal of articles past every associated group's retention period; `retention_days: 0` keeps articles indefinitely. |
-| `scheduler.tasks.database_check` | object | `schedule: "@every 1m", enabled: true` | No | Probes the database write and read handles; drives the configured database connection alerts. |
-| `scheduler.tasks.disk_check` | object | `schedule: "@every 5m", enabled: true` | No | Checks each distinct volume containing data, logs, or backups and drives disk-space alerts. |
+| `scheduler.{task}.schedule` | varies by setting | per-task schedule | No | Five-field cron (Sunday is `0` or `7`), `@hourly`, `@daily`, `@weekly`, `@monthly`, or `@every` seconds, minutes, or hours. |
+| `scheduler.{task}.enabled` | varies by setting | per-task setting | No | Enables or disables a configurable task. Critical maintenance tasks cannot be disabled. |
+| `scheduler.{task}.retry_on_fail` / `.retry_delay` | varies by setting | false / task-specific | No | Enables bounded retries for supported tasks; retry delay is a positive duration. |
+| `scheduler.article_expiry` | object | `schedule: "0 1 * * *", enabled: true` | No | Daily removal of articles past every associated group's retention period; `retention_days: 0` keeps articles indefinitely. |
+| `scheduler.database_check` | object | `schedule: "@every 1m", enabled: true` | No | Probes the database write and read handles; drives the configured database connection alerts. |
+| `scheduler.disk_check` | object | `schedule: "@every 5m", enabled: true` | No | Checks each distinct volume containing data, logs, or backups and drives disk-space alerts. |
 | `features.custom_domains.*` | varies by setting | see defaults above | No | Controls owner limits, supported hostname types, verification TTL, SSL requirement, certificate renewal window, and reserved/blocked domains. See [custom domains](custom-domains.md). |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_TLS`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | string | unset | No | Init-only first-run values for `notify.email`; later environment changes do not override saved settings. `SMTP_PASSWORD` is stored in `secrets.yml`. |
 | `user.enabled` | boolean | `true` | No | Enables subscriber accounts and `/users/*` self-service routes. |

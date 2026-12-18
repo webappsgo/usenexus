@@ -20,6 +20,7 @@
 - Runtime, cache, config, data, and log paths are distinct and platform-aware.
 - Attribute every shipped dependency; reviewed license overrides require a maintainer note and an identified upstream license file.
 - Keep project-specific product definition in IDEA.md.
+- Keep implementation rules in the read-only AI.md copy and project-specific overrides or optional PART activations in SPEC.md.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |
@@ -35,5 +36,7 @@
 
 ## QUICK REFERENCE
 Trim ordinary text inputs before processing. Validate secret-tagged password inputs without altering them; reject surrounding whitespace.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 2, 3, 4.

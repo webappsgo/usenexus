@@ -18,7 +18,7 @@ protocol listeners that all start and stop together as one binary:
 | NNTPS | 563 | `--nntps-port` / `NNTPS_PORT` env var |
 | SMTP MX | 25 | `--smtp-mx-port` / `SMTP_MX_PORT` env var (`--smtp-port` / `SMTP_IN_PORT` remain aliases) |
 | SMTP submission (STARTTLS) | 587 | `--smtp-submission-port` / `SMTP_SUBMISSION_PORT` env var |
-| SMTP submission (implicit TLS) | 465 | `--smtps-port` / `SMTPS_PORT` env var |
+| SMTP submission (implicit TLS) | 465 | `--smtps-port` / `SMTP_SMTPS_PORT` env var (`SMTPS_PORT` compatibility alias) |
 
 The server does not exit when a non-HTTP listener fails to bind — it logs
 the error, disables that protocol path, and continues. The HTTP listener
@@ -224,7 +224,7 @@ usenexus-specific for the inbound listener:
 | Area | Description |
 |------|-------------|
 | Listen address | Address for inbound SMTP listener; default `0.0.0.0` |
-| Ports | MX listener 25 (`SMTP_MX_PORT`); STARTTLS submission 587 (`SMTP_SUBMISSION_PORT`); implicit-TLS submission 465 (`SMTPS_PORT`); each defaults to its standard port and does not fall back to another port |
+| Ports | MX listener 25 (`SMTP_MX_PORT`); STARTTLS submission 587 (`SMTP_SUBMISSION_PORT`); implicit-TLS submission 465 (`SMTP_SMTPS_PORT`); each defaults to its standard port and does not fall back to another port |
 | HELO/EHLO hostname | Hostname announced in SMTP greeting; defaults to server FQDN |
 | TLS cert / key | Paths for STARTTLS on the inbound listener; shared with HTTPS cert by default |
 | Transport security | Port 25 supports STARTTLS; port 587 requires STARTTLS before authenticated submission; port 465 uses implicit TLS |
@@ -342,6 +342,16 @@ expiring confirmation link to that account address, and applies the requested
 operation only after the link is submitted. Unknown senders receive no response
 that reveals account or subscription existence. The reply-to address is the
 configured server notification sender.
+
+## Primary administrator recovery retry journal
+
+`admin_credential_recovery_steps` is owned by the primary Server Admin whose
+credential recovery it records. It lives in `users.db` (and uses the `usr_`
+prefix in a remote database), alongside the `admins` account row. Each row
+stores only the SHA-256 hash of the one-time setup/recovery token, the admin
+ID, and the application time. The row is committed in the same transaction as
+the password and API-token changes so a retried recovery request cannot add
+duplicate password history or apply credentials to a different admin.
 
 ## Optional parts
 - PART 34: REQUIRED

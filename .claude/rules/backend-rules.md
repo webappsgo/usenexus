@@ -17,6 +17,7 @@
 
 ## Key rules summary
 - Database operations follow ownership boundaries, migration rules, and cluster guarantees.
+- Keep `srv_secrets` and `privacy_cleanup_outbox` in their specified database ownership and deletion lifecycle.
 - Security controls are defense-in-depth and fail according to the specified policy.
 - Overlay services are supervised, bounded, and shut down gracefully.
 
@@ -35,5 +36,7 @@
 
 ## QUICK REFERENCE
 When MFA is required, block ordinary session/token requests without an enrolled factor, but allow enrollment, acknowledgement, reauthentication, CSRF refresh, and logout. Never log secrets.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 9, 10, 11, 32.

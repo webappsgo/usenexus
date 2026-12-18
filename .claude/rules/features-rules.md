@@ -16,6 +16,8 @@
 - Keep metrics bounded, low-cardinality, and safe to expose.
 - Verify backup manifests, checksums, paths, encryption, and restore preconditions.
 - Verify signed update metadata and checksums before replacing a binary.
+- Use configured SMTP profiles and require TLS plus SMTP AUTH on submission listeners; keep inbound MX behavior distinct from outbound direct or relay delivery.
+- Gate one-click unsubscribe headers on an active valid DKIM signature covering both unsubscribe headers.
 
 ## Key rules summary
 - Email templates use the documented variable syntax and embedded defaults.
@@ -36,5 +38,7 @@
 
 ## QUICK REFERENCE
 Persist every task run. A success clears repeat-failure notification state; each rendered channel must contain no unresolved `{placeholder}`.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 18, 19, 20, 21, 22, 23.

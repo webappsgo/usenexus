@@ -14,6 +14,7 @@
 - Keep application modes explicit and apply their documented feature matrix.
 - Validate configuration at startup and report safe, actionable errors.
 - Let an invalid file value fall through to the next lower layer with one safe warning; a malformed `server.yml` or `secrets.yml` is handled by its explicit startup contract.
+- Keep recovery lifecycle state only in the setup marker; credentials recovery preserves it through idempotent steps, while MFA reset is a separate explicitly confirmed scope.
 
 ## Key rules summary
 - Config files are YAML; secrets use the specified redaction and encryption paths.
@@ -35,5 +36,7 @@
 
 ## QUICK REFERENCE
 Preserve valid siblings on invalid configuration, warn safely, and fall through according to the specified precedence.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 5, 6, 12.

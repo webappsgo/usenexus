@@ -32,6 +32,13 @@ atomically replaces the pending token digest and invalidates the old token.
 Rotation is refused after setup completes. Protect the token output and
 configuration directory.
 
+For primary administrator recovery on an installed server, root can run
+`usenexus --maintenance setup` from an interactive terminal and select
+`credentials` or `mfa`. Credential recovery rotates the setup token and
+preserves the recovery marker until the web flow completes. MFA recovery clears
+only the primary administrator's second factors and sessions, and records an
+`admin.mfa_disabled` audit event.
+
 The server starts HTTP and NNTP listeners and, unless disabled, an inbound SMTP
 listener. The NNTP reader supports core group, article, date, posting, and
 RFC streaming commands. Posting requires authentication by default.
@@ -56,7 +63,7 @@ example:
 
 ```sh
 PORT=8080 NNTP_PORT=1119 SMTP_IN_PORT=2525 \
-  SMTP_SUBMISSION_PORT=5870 SMTPS_PORT=4650 "$PROJECT_TMP_DIR/go/bin/usenexus"
+  SMTP_SUBMISSION_PORT=5870 SMTP_SMTPS_PORT=4650 "$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
 This sets the HTTP, plain NNTP, and SMTP MX ports. The HTTP listener is not an
@@ -71,7 +78,7 @@ submission port to `0` disables that profile.
 
 The repository includes `docker/Dockerfile` and production, development, and
 test Compose files. Container publication remains under development. Inbound
-SMTP is active when `smtp_in.port` is nonzero. Outbound email requires a
+SMTP is active when `smtp.mx.port` is nonzero. Outbound email requires a
 reachable relay configured under `notify.email.smtp_host` and a From
 mailbox under `notify.email.from_email`; otherwise email features
 remain disabled and registration skips email verification. Inbound NNTP peer

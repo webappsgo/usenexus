@@ -31,4 +31,6 @@
 ## QUICK REFERENCE
 Do not activate by inference. Enforce ownership and roles on every route and keep docs/API behavior synchronized.
 
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
+
 For complete details, see AI.md PART 34, 35, 36.

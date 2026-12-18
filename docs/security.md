@@ -66,6 +66,16 @@ left, stopping after 32 hops. Direct clients cannot override their address
 with a forwarding header. Resolved IPv4-mapped and IPv6 addresses are stored
 in canonical form.
 
+Inbound SMTP list posts run SPF against the connecting TCP peer and SMTP
+envelope identity, then verify DKIM against the original message bytes before
+article normalization. DNS checks are bounded; transient lookup failures get
+an SMTP 451 response so the sender can retry. The server removes
+sender-supplied `Authentication-Results` fields and adds its own SPF, DKIM,
+and DMARC results to accepted articles. DMARC policy discovery and relaxed
+identifier alignment use the current RFC 9989 DNS tree walk. DMARC aggregate
+and failure reports, spam scoring, and malware scanning remain planned work
+and are not currently performed.
+
 ## Public endpoints and data
 
 These routes are public in the current implementation:
@@ -119,9 +129,9 @@ enabling any external-auth integration.
 ## Debug endpoints
 
 The `/debug/*` routes exist only when debugging is enabled. An explicit
-`--debug` value has priority over `DEBUG`; a non-empty `DEBUG` value is true
-only for `1`, `true`, `yes`, or `on`. When `DEBUG` is unset or empty,
-`--mode debug` or `MODE=debug` enables debugging by default. For example,
+`--debug` value has priority over `DEBUG`; a non-empty `DEBUG` value uses the
+configuration parser's full truthy/falsy vocabulary. When `DEBUG` is unset or
+empty, `--mode debug` or `MODE=debug` enables debugging by default. For example,
 `MODE=debug DEBUG=false` selects debug mode while leaving debug routes off.
 Every route requires `Authorization: Bearer {server.token}`; enabling debug
 does not disable authentication. The operator token is not accepted in a query
@@ -131,7 +141,9 @@ and `/debug/error500`, which renders the themed 500 page for E2E checks. Debug
 logging records request and response headers with credentials redacted. Body
 logging is separately opt-in through `debug.log_bodies` and is bounded by
 `debug.max_body_log_size`. The pprof command-line endpoint returns only the
-executable name.
+executable name. Panic responses always use the generic themed HTML or JSON
+error with a request ID. Production logs only the panic type; development and
+debug modes write the stack trace to the local error log file only.
 
 ## Browser protections
 

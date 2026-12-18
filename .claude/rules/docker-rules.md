@@ -7,6 +7,7 @@
 - Run as root in the application container.
 - Bake secrets, runtime data, or local build artifacts into the image.
 - Publish images from a local Makefile command.
+- Run Docker Compose deployment commands from the dedicated deployment directory or source checkout.
 
 ## CRITICAL - ALWAYS DO
 - Keep the Dockerfile at `docker/Dockerfile` and use the specified multi-stage build.
@@ -31,5 +32,7 @@
 
 ## QUICK REFERENCE
 Keep runtime images minimal and static; never bake secrets, data, or local artifacts into the image.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 27.

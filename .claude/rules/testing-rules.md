@@ -14,6 +14,7 @@
 - Test authentication, authorization, CSRF, no-JavaScript behavior, and critical failure paths.
 - Build and verify ReadTheDocs content and all supported locales.
 - Meet the specified coverage threshold and report actual command results.
+- Keep locale catalogs in parity when user-facing translation keys change; test rendered text and missing-key behavior.
 
 ## Key rules summary
 - Use containers or VMs for tests that affect host services, networking, or privileges.
@@ -33,5 +34,7 @@
 
 ## QUICK REFERENCE
 Verify behavior, negative boundaries, supported platforms, locales, accessibility, and documentation; report only observed results.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 29, 30, 31.

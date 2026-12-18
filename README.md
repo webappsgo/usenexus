@@ -3,10 +3,10 @@
 [![CI](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml/badge.svg)](https://github.com/webappsgo/usenexus/actions/workflows/ci.yml)
 [![Release](https://img.shields.io/github/v/release/webappsgo/usenexus)](https://github.com/webappsgo/usenexus/releases)
 [![License](https://img.shields.io/github/license/webappsgo/usenexus)](LICENSE.md)
-[![Docs](https://readthedocs.org/projects/webappsgo-usenexus/badge/?version=latest)](https://webappsgo-usenexus.readthedocs.io)
+
+## About
 
 This is the source repository: [github.com/webappsgo/usenexus](https://github.com/webappsgo/usenexus).
-There is currently no official product website.
 
 usenexus is a free and open-source Usenet server and discussion mailing-list
 product with built-in SMTP list ingestion and delivery. It removes the need
@@ -105,16 +105,19 @@ This build is not ready for production use as a public news server.
 
 ### Docker Compose
 
-From a repository checkout, start the production services with:
+Run Compose from a dedicated deployment directory, separate from the source
+checkout:
 
 ```sh
-docker compose -f docker/docker-compose.yml up -d
+mkdir -p /opt/usenexus && cd /opt/usenexus
+curl -q -LSsf -O https://raw.githubusercontent.com/webappsgo/usenexus/main/docker/docker-compose.yml
+docker compose up -d
 ```
 
 The Compose file publishes HTTP, NNTP, NNTPS, and inbound SMTP ports and starts
-Valkey for the configured cache. It stores configuration and application data
-under `docker/volumes/`. Review the published host ports and bind addresses in
-the Compose file before exposing the service outside the host.
+Valkey for the configured cache. Configuration and application data are stored
+in `volumes/` beneath the deployment directory. Review published ports and bind
+addresses in the Compose file before exposing the service outside the host.
 
 ### Binary
 
@@ -165,7 +168,7 @@ For unprivileged local ports:
 
 ```sh
 PORT=8080,8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 \
-  SMTP_SUBMISSION_PORT=5870 SMTPS_PORT=4650 "$PROJECT_TMP_DIR/go/bin/usenexus"
+  SMTP_SUBMISSION_PORT=5870 SMTP_SMTPS_PORT=4650 "$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
 On first start the server creates its configuration and displays the one-time
@@ -243,7 +246,9 @@ example `curl -q -LSsf https://YOUR_SERVER/api/v1/server/healthz`.
 Only public reads are available without an administrator session. See the
 [API guide](docs/api.md) for request and response details.
 
-## Documentation
+## Other
+
+### Documentation
 
 See the [operator documentation](docs/index.md) for installation,
 administration, security, integrations, and development.
@@ -268,10 +273,23 @@ runs the complete suite.
 
 ## Disclaimer
 
-usenexus is under active development. The implementation is still being aligned
-with the complete Usenet and mailing-list behavior described in the project
-specification. Review the documentation and test the software in a controlled
-environment before relying on it.
+This software is provided "as is" without warranty of any kind. Use it at your
+own risk.
+
+- **No Warranty**: The authors are not responsible for damages, data loss, or
+  other issues arising from use of this software.
+- **Not Professional Advice**: This software does not constitute legal,
+  financial, medical, or other professional advice.
+- **Third-Party Services**: If the software connects to external APIs or
+  services, their terms of service apply separately.
+- **Security**: The project follows security practices, but no software is
+  guaranteed to be free of vulnerabilities.
+- **Production Use**: The project remains under active development. Review the
+  documentation and test it in a controlled environment before relying on it
+  in production.
+
+By using this software, you acknowledge that you have read and understood this
+disclaimer.
 
 ## License
 

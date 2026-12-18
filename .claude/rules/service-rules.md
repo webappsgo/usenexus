@@ -12,6 +12,7 @@
 - Keep service install, update, restart, and removal behavior platform-specific and safe.
 - Preserve user data by default and require exact confirmation for destructive removal.
 - Support the specified service managers and report unsupported environments clearly.
+- Match update execution to the active service identity and apply platform-specific readiness, finalization, and rollback supervision.
 
 ## Key rules summary
 - Service lifecycle operations are explicit, idempotent, and auditable.
@@ -31,5 +32,7 @@
 
 ## QUICK REFERENCE
 Discover the running runsvdir scan directory; do not assume `/var/service`. Use `sv` operations against the discovered path and preserve service data.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 24, 25.

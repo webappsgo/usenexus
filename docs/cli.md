@@ -229,7 +229,18 @@ passed with `--token`. Group updates accept settings such as `visibility` and
 The server binary provides maintenance operations separately from
 `usenexus-cli`. Create a full backup with:
 
+`usenexus --maintenance setup` initializes missing first-run setup state without
+replacing an existing configuration. On an installed server, root can select
+`credentials` to start the setup-token recovery flow for the primary admin's
+password and profile token, or select `mfa` to clear only that admin's
+authenticator, recovery keys, passkeys, trusted devices, and sessions. Both
+installed-server actions require an interactive terminal and typed
+confirmation. Credential recovery keeps the marker until the web recovery
+flow completes; a lost token response is recovered by running the command
+again. MFA recovery is audited as `admin.mfa_disabled`.
+
 ```sh
+usenexus --maintenance setup
 usenexus --maintenance backup
 ```
 

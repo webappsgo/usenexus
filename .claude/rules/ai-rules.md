@@ -1,4 +1,4 @@
-# AI Rules (PART 0, 1)
+# AI Rules (PART 0, 1, 37)
 
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
 
@@ -12,11 +12,14 @@
 - Treat AI.md as read-only source of implementation rules; SPEC.md overrides only where explicit.
 - Treat IDEA.md as product behavior and keep it synchronized with implementation.
 - Search for existing code and documentation before adding new artifacts.
+- Inventory every synonym, path, number, limit, and rule word across code, tests, docs, configuration, locales, templates, examples, CI, Makefiles, IDEA, TODO, and rule sheets before changing a topic; read each hit, classify it, update every statement, then search again.
+- Verify every named file, key, route, role, command, owner, transaction, and step order against its definition, including failure behavior between dependent steps.
 - Return to the original section after following a cross-reference.
 - Keep user-facing documentation consistent with current behavior.
 - Read each requested AI.md PART in bounded sections; do not assume code, docs, or tracking files are authoritative.
 - Record unresolved project work in TODO.AI.md; record only AI.md contradictions in the organization-level TODO.SERVER.md.
 - Keep server-rendered pages fully usable without JavaScript and make the web UI responsive.
+- Declare every project-specific JavaScript feature in IDEA.md with its file, page/component, user action, and reason HTML/CSS cannot perform it; use `No project-defined JavaScript.` when none exist.
 
 ## Key rules summary
 - **AI.md and IDEA.md** are implementation baseline and product plan, respectively; never substitute code or tracking files for them.
@@ -40,4 +43,6 @@
 ## QUICK REFERENCE
 Before editing, read the full relevant PART and its references. Track unfinished project work in TODO.AI.md; log only AI.md defects in the authorized template issue file.
 
-For complete details, see AI.md PART 0, 1.
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
+
+For complete details, see AI.md PART 0, 1, 37.

@@ -12,6 +12,7 @@
 - Implement the exact versioned route and error-response contracts.
 - Publish accurate OpenAPI documentation for every API operation.
 - Validate TLS certificates and use the required ACME renewal and reload lifecycle.
+- Register API, page, and internal routes through the route registry; apply live mount conditions consistently to request handling and runtime OpenAPI visibility.
 
 ## Key rules summary
 - Admin API routes use `/api/{api_version}/server/{admin_path}/...`.
@@ -32,5 +33,7 @@
 
 ## QUICK REFERENCE
 Keep reports sanitized and bounded; enforce `frame`/`iframe` fetch metadata against pages whose effective CSP forbids framing.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 13, 14, 15.

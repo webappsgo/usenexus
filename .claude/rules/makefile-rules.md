@@ -12,6 +12,7 @@
 - Build static binaries for all required platforms in the specified output directories.
 - Make `test` run lint, vulnerability scanning, unit tests, coverage, and binary checks.
 - Keep release artifacts local; CI/CD performs publishing.
+- Run the build helper only from the `make build` target; keep CI workflows independent of Makefile targets.
 
 ## Key rules summary
 - Build/test runtime artifacts use project-scoped OS temp directories where applicable.
@@ -30,5 +31,7 @@
 
 ## QUICK REFERENCE
 Keep exactly the specified targets; isolate outputs and make clean behavior narrow and predictable.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 26.

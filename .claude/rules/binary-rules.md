@@ -12,6 +12,7 @@
 - Implement the server CLI, maintenance operations, and shell integrations as specified.
 - Keep the required client CLI in parity with supported server operations.
 - Include help, version, status, and errors in their specified output formats.
+- Keep update checks on the configured branch and preserve the specified update privilege, origin, redirect, and re-execution checks.
 
 ## Key rules summary
 - Cross-build the required platform matrix with `CGO_ENABLED=0`.
@@ -32,5 +33,7 @@
 
 ## QUICK REFERENCE
 Keep flags, exit codes, machine-readable output, help, completions, and docs in parity.
+
+Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
 
 For complete details, see AI.md PART 7, 8, 33.
