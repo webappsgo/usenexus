@@ -19,4 +19,19 @@
 - Use containers or VMs for tests that affect host services, networking, or privileges.
 - Internationalization and accessibility are implementation requirements, not polish.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Where do language toolchains run? | In the required isolated container or VM | PART 29 |
+| What coverage is required? | The project threshold specified in AI.md | PART 29 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| No-JavaScript test | Browser verification that server-rendered routes and forms work without scripts |
+| Strict docs build | Documentation build that treats warnings as errors |
+
+## QUICK REFERENCE
+Verify behavior, negative boundaries, supported platforms, locales, accessibility, and documentation; report only observed results.
+
 For complete details, see AI.md PART 29, 30, 31.

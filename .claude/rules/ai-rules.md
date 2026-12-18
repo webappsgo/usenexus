@@ -19,8 +19,25 @@
 - Keep server-rendered pages fully usable without JavaScript and make the web UI responsive.
 
 ## Key rules summary
+- **AI.md and IDEA.md** are implementation baseline and product plan, respectively; never substitute code or tracking files for them.
+- Refresh every rule sheet when AI.md is newer; include the required sections below.
 - CGO stays disabled; new password hashes use Argon2id; the server renders pages with Go templates.
 - The required client CLI is `{project_name}-cli`; Dockerfile belongs at `docker/Dockerfile`.
 - Premium features and external cron are prohibited; use the built-in scheduler.
+
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Where do implementation details live? | AI.md; IDEA.md remains the product WHAT | PART 0 |
+| What happens when a rule sheet is older than AI.md? | Refresh all rule sheets | PART 0, Session Initialization |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Source of truth | AI.md for implementation rules; IDEA.md for product scope |
+| Rule sheet | A compact, auto-loaded summary of its assigned AI.md PARTs |
+
+## QUICK REFERENCE
+Before editing, read the full relevant PART and its references. Track unfinished project work in TODO.AI.md; log only AI.md defects in the authorized template issue file.
 
 For complete details, see AI.md PART 0, 1.

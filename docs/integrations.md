@@ -18,9 +18,10 @@
   subscription, `DIGEST [group]` selects digest delivery, and `HELP` lists the
   command syntax. Group-specific addresses allow the group argument to be
   omitted. Each command requires a single-use confirmation link sent to the
-  verified primary email of an active account. It defaults to port 25 and tries
-  2525 then an OS-assigned port when the configured port cannot bind, unless
-  `SMTP_IN_PORT` explicitly locks the port.
+  verified primary email of an active account. SMTP MX uses its configured
+  port (25 by default) and never switches to an alternate port. Authenticated
+  submission uses STARTTLS on port 587 or implicit TLS on port 465 when a valid
+  certificate is configured. Bind failures disable only the affected listener.
 - Inbound SMTP is list-ingestion only; SMTP AUTH and trusted source networks
   authorize list posting, never arbitrary recipients, user-to-user mail, or
   outbound relaying. Outbound list delivery and server-admin notices use the
@@ -28,7 +29,7 @@
   Refused SMTP transactions receive an in-transaction error; the server never
   generates a bounce, NDR, or follow-up rejection email.
 - Outbound SMTP can deliver registration verification and password-reset
-  messages through `server.notifications.email.smtp`. The relay is tested at startup;
+  messages through the `notify.email` SMTP settings. The relay is tested at startup;
   account-email delivery is disabled if the handshake fails. The sender applies
   the configured TLS mode and builds RFC 5322 multipart messages. Default
   notification templates are embedded in the server; overrides in
@@ -84,13 +85,16 @@ The reader supports `CAPABILITIES`, `HELP`, `QUIT`, `DATE`, `MODE READER`,
 `OVER`, `XOVER`, `HDR`, `XHDR`, `STARTTLS`, and `POST`. Only public groups are exposed.
 `AUTHINFO USER/PASS` is available only on encrypted NNTP sessions, either after
 STARTTLS or over NNTPS. It checks verified, unsuspended regular-user credentials.
+NNTP posting follows RFC 3977 multiline framing: article lines and the terminating
+dot line must use CRLF, and bare CR, bare LF, and NUL octets are rejected.
 Regular users can register (when mode is `open`), sign in, and manage their
 profile, password, sessions, and API tokens. Unauthenticated `POST` receives
 `480 authentication required` by default. With posting authentication disabled,
 non-member posts follow each public group's policy, which defaults to `hold`;
-groups can hold, reject, silently discard, or accept them. A rejected SMTP
-transaction receives an in-transaction error and never generates a bounce or
-follow-up email. Authenticated confirmed subscribers and verified allowlisted
+groups can hold, reject, silently discard, or accept them. Permanent message or
+posting-policy failures receive an SMTP 5xx response; temporary article-storage
+failures receive 451 so the sending server can retry. Rejections never generate
+a bounce or follow-up email. Authenticated confirmed subscribers and verified allowlisted
 sender addresses can bypass the ordinary hold, while emergency moderation
 always queues posts. The implemented command set includes
 IHAVE, STREAMING, CHECK, TAKETHIS, NEWNEWS, NEWGROUPS, XPAT, and LIST variants.

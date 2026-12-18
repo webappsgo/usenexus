@@ -20,4 +20,20 @@
 - Security controls are defense-in-depth and fail according to the specified policy.
 - Overlay services are supervised, bounded, and shut down gracefully.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| What satisfies required MFA? | A verified TOTP secret or a registered passkey | PART 11, Multi-Factor Authentication |
+| Can recovery keys alone satisfy MFA? | No | PART 11, While MFA Is Required |
+| What RP ID does a passkey use? | Host of the resolved request URL; IP literals cannot start a ceremony | PART 11, Passkeys |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Required MFA | Per-account login requirement configured for admins or regular users |
+| RP ID | WebAuthn relying-party host bound to a credential |
+
+## QUICK REFERENCE
+When MFA is required, block ordinary session/token requests without an enrolled factor, but allow enrollment, acknowledgement, reauthentication, CSRF refresh, and logout. Never log secrets.
+
 For complete details, see AI.md PART 9, 10, 11, 32.

@@ -17,4 +17,19 @@
 - Service lifecycle operations are explicit, idempotent, and auditable.
 - Filesystem ownership and runtime directories follow the OS-specific path rules.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| How is a runit service enabled? | Link `/etc/sv/{internal_name}` into the active runsvdir scan directory and wait for `supervise/ok` | PART 24, runit |
+| May service removal delete user data? | No, unless the exact destructive action is explicitly requested | PART 24 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Scandir | Active runsvdir service scan directory |
+| Service account | Dedicated unprivileged identity used by the application process |
+
+## QUICK REFERENCE
+Discover the running runsvdir scan directory; do not assume `/var/service`. Use `sv` operations against the discovered path and preserve service data.
+
 For complete details, see AI.md PART 24, 25.

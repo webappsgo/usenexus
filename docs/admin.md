@@ -23,9 +23,11 @@ exposing the service.
 
 ## Sign-in and MFA
 
-- Sign in at `/server/auth/login?admin=1`. Sign out from the administration
-  page. The administrator sign-in route is intentionally not advertised on
-  public pages.
+- Sign in at `/server/auth/login` with the primary administrator's username or
+  email and password, or the configured operator token. The shared form also
+  accepts regular-user credentials. The operator token still requires the
+  primary administrator's configured second factor. Sign out from the
+  administration page.
 - The `admin_session` cookie expires after 30 days absolutely and after 24
   hours of inactivity. Requests extend inactivity expiry but never the
   absolute lifetime.
@@ -90,13 +92,13 @@ form to unlock each account. It works without JavaScript.
 ## Current administration page
 
 The configured path is `/server/{server.admin_path}` (default:
-`/server/administration`). The page lists groups and HTTP, NNTP, NNTPS, and
-inbound SMTP listener addresses, links to health, scheduler tasks, rate-limit
+`/server/administration`). The page lists groups and HTTP, NNTP, NNTPS, SMTP
+MX, and TLS-enabled SMTP submission listener addresses, links to health, scheduler tasks, rate-limit
 and GeoIP controls, email settings, and the OpenAPI JSON document, and includes
 a sign-out form. It also shows cached health status, process uptime, HTTP
 request count, HTTP 5xx count for the previous 24 hours, and the five nearest
-upcoming scheduled tasks. NNTPS and SMTP show as disabled when their listeners
-are not available from the active configuration.
+upcoming scheduled tasks. NNTPS and SMTP profiles show as disabled when they
+are disabled in configuration or require TLS while TLS is not enabled.
 
 Administrators can request a graceful restart from the dashboard's CSRF-
 protected restart form or by posting to
@@ -128,8 +130,64 @@ The administrator-only server information page at
 `/server/{server.admin_path}/info` shows the running version, build metadata,
 Go version, operating system, architecture, server mode, and database driver.
 
+## Database settings
+
+The server-rendered page at `/server/{server.admin_path}/database` lets an
+administrator prepare a database connection change. It supports SQLite,
+libSQL, PostgreSQL, MySQL/MariaDB, and SQL Server, including URLs or separate
+host, port, database, username, password, token, and TLS settings. Passwords
+and libSQL tokens are write-only and stored in `secrets.yml`; a blank field
+keeps its saved credential, while an explicit clear action removes it.
+
+The page can test a submitted connection without saving it. Saving writes the
+configuration and records only changed key names in the audit log. It does
+not migrate data or switch the running connection; the saved connection takes
+effect after restart. The API provides `PUT
+/api/{api_version}/server/{admin_path}/settings/database` and
+`POST /api/{api_version}/server/{admin_path}/settings/database/test` with the
+same credential and restart behavior.
+
+## Encryption key rotation
+
+The `/server/{server.admin_path}/security/encryption` page shows whether the
+at-rest key is configured, its version, and the latest rotation time. The
+rotation form requires the current administrator password, the exact word
+`ROTATE`, and a 10–500 character reason. Rotation re-encrypts configured
+`enc:v1:` values and AES-encrypted security reports, writes an audit event, and
+keeps the previous key wrapped under the replacement for 30 days. A second
+rotation is refused during that grace period. In Cluster Mode the operation is
+refused while any node reports degraded health or the latest heartbeats do not
+provide a healthy majority. The same database transaction stores the wrapped
+previous key, audit intent, replacement secret ciphertext, and a
+previous-key-wrapped handoff for peers. Nodes report their key version every
+30 seconds and atomically update their local key and shared secrets. The
+handoff is removed once every non-offline node reports the new key version;
+daily security cleanup removes it after the 30-day grace period if an offline
+node has not returned.
+
+## Logs and exports
+
+The server-rendered `/server/{server.admin_path}/logs` page lists log entries.
+The log settings form at `/server/{server.admin_path}/logs/settings` accepts
+the configured formats and custom access-log variables, compression, and
+remote syslog settings. Valid changes apply through configuration hot reload
+and create a `config.updated` audit event. `POST
+/api/{api_version}/server/{admin_path}/logs/settings` is not used; the API
+uses `PATCH /api/{api_version}/server/{admin_path}/logs/settings`.
+
+Each log export is available as a download from
+`/server/{server.admin_path}/logs/{type}/export` and
+`GET /api/{api_version}/server/{admin_path}/logs/{type}/export`. Exports
+support text, JSON Lines, and CEF for security logs already written in CEF,
+plus UTC time bounds, a case-sensitive substring filter, and a maximum of
+100,000 entries and 100 MiB. Exporting is audited without changing the stored
+log lines. The Fail2ban page generates a filter and jail file only; the
+operator installs and configures them. The server never modifies Fail2ban or
+the firewall. A format-test API renders a fixed sample without writing logs
+or contacting a remote sink.
+
 The `/server/{server.admin_path}/network` page summarizes configured HTTP,
-NNTP, NNTPS, and inbound SMTP listener addresses, the current network-related
+NNTP, NNTPS, SMTP MX, and TLS-enabled SMTP submission listener addresses, the current network-related
 health checks, and links to the Tor, I2P, GeoIP, blocklist, and allowlist
 controls. It is a read-only, server-rendered page.
 

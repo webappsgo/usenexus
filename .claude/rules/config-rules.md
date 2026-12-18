@@ -21,4 +21,19 @@
 - Drop-ins overlay `server.yml` in deterministic order, and secrets use the same canonical key paths.
 - Defaults and documented legacy migrations are deterministic and preserve the source layer.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Which setting can require regular-user MFA? | `user.auth.require_2fa` | PART 5, Configuration Key Reference |
+| Can a mode disable required auth? | No | PART 6, Application Modes |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Canonical key | The current documented configuration path |
+| Drop-in | A deterministic overlay file applied after the base configuration |
+
+## QUICK REFERENCE
+Preserve valid siblings on invalid configuration, warn safely, and fall through according to the specified precedence.
+
 For complete details, see AI.md PART 5, 6, 12.

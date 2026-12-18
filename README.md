@@ -66,11 +66,13 @@ connected peers, peer articles in/out, and queued peer deliveries.
   member preferences, and persistent retrying real-time article fanout.
 - Inbound SMTP list posting at `list+group@domain`, plus confirmed email
   commands at group request and global command addresses. The listener limits
-  message size, recipients, and connections and supports optional STARTTLS and
-  TLS-only SMTP AUTH. Refused transactions receive an SMTP error; the server
-  never relays arbitrary mail or generates a bounce or follow-up rejection
-  email. It tries ports 25, 2525, then an OS-assigned port unless `SMTP_IN_PORT`
-  explicitly locks the port.
+  message size, recipients, and connections. SMTP MX listens on port 25 and
+  supports optional STARTTLS and TLS-only AUTH when a valid certificate is
+  configured. Authenticated submission uses STARTTLS on 587 or implicit TLS on
+  465. Refused transactions receive an
+  SMTP error; the server never relays arbitrary mail or generates a bounce or
+  follow-up rejection email. Each listener uses its configured port and does
+  not switch to an alternate port if binding fails.
 - SQLite by default, with PostgreSQL support.
 - Scheduled and manual backups, archive verification, and an offline
   administrator-authorized CLI restore command. Browser/API restore, complete
@@ -85,8 +87,8 @@ connected peers, peer articles in/out, and queued peer deliveries.
   server-side API gaps.
 
 Outbound SMTP supports account verification, password reset, and username
-reminders when a working relay is configured under
-`server.notifications.email.smtp`. Administrators can
+reminders when a working relay is configured under the `notify.email` settings.
+Administrators can
 configure and test the relay at `/server/{admin_path}/email` and manage embedded
 email templates there. `SMTP_*` variables seed the saved settings on first run
 only; later changes are ignored until the settings are changed in the admin
@@ -125,9 +127,10 @@ make build
 "$PROJECT_TMP_DIR/go/bin/usenexus" --config /path/to/config --data /path/to/data
 ```
 
-The default HTTP, NNTP, and inbound SMTP ports (80, 119, and 25) require
-privileges on Unix-like systems. Use a service manager or configure unprivileged
-ports when appropriate.
+The default HTTP, NNTP, and SMTP MX ports (80, 119, and 25) require privileges
+on Unix-like systems. SMTP submission uses ports 465 and 587 when TLS is
+configured. Use a service manager or configure unprivileged ports when
+appropriate.
 
 ### systemd and other service managers
 
@@ -152,8 +155,7 @@ make build
 ```
 
 Start the server with defaults (HTTP port 80, HTTPS port 443, NNTP port 119,
-and inbound SMTP port 25, which falls back to 2525 and then an OS-assigned
-port if it cannot bind):
+SMTP MX port 25, and submission ports 465 and 587 when TLS is configured):
 
 ```sh
 "$PROJECT_TMP_DIR/go/bin/usenexus"
@@ -162,7 +164,8 @@ port if it cannot bind):
 For unprivileged local ports:
 
 ```sh
-PORT=8080,8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/usenexus"
+PORT=8080,8443 NNTP_PORT=1119 SMTP_IN_PORT=2525 \
+  SMTP_SUBMISSION_PORT=5870 SMTPS_PORT=4650 "$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
 On first start the server creates its configuration and displays the one-time
@@ -223,7 +226,7 @@ custom-domain, and environment settings. The
 HTTPS listener defaults to port 443; a trusted front proxy can terminate TLS
 instead. NNTP credentials are accepted after STARTTLS or over NNTPS.
 Inbound SMTP can use the configured TLS certificate for STARTTLS. Outbound SMTP
-uses the configured `server.notifications.email.smtp` relay and TLS mode.
+uses the configured `notify.email` relay and TLS mode.
 
 ## API
 

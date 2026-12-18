@@ -20,4 +20,19 @@
 - CSS uses logical properties, accessible contrast, reduced-motion handling, and tokens.
 - Admin mutations are CSRF-protected and server-rendered first.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Must ordinary page behavior work without JavaScript? | Yes | PART 16 |
+| May public chrome appear inside the isolated admin tree? | No | PART 16, 17 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Shared shell | The required server-rendered page chrome for a route family |
+| No-JavaScript fallback | Server-rendered navigation and forms that work without client scripting |
+
+## QUICK REFERENCE
+Use semantic shared tokens, accessible landmarks and focus states, logical CSS properties, and responsive layouts.
+
 For complete details, see AI.md PART 16, 17.

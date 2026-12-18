@@ -671,6 +671,7 @@ operationally sensitive.
 - **Plaintext NNTP compatibility** is supported for clients and peers that require it. Operators should prefer encrypted NNTP connections when available.
 - **Email commands** are retained for classic list compatibility, but commands must be authorized and confirmed before changing account or membership state.
 - **Peer acceptance is explicit.** Public documentation of a peer reader endpoint does not imply free peering, a full feed, or permission to connect. Each feed requires a confirmed agreement and scope.
+- **SAML dependency:** The service-provider implementation uses `github.com/supatype/saml` v0.7.0, Supatype's maintained fork of `crewjam/saml` ([upstream fork](https://github.com/supatype/saml)). The fork carries the XML namespace-binding fix for [GO-2026-6909](https://pkg.go.dev/vuln/GO-2026-6909), which affects upstream `crewjam/saml` releases without a fixed version. Keep the selected fork subject to the `govulncheck` release gate.
 
 ### NNTP operating modes
 

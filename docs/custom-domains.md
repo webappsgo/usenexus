@@ -98,7 +98,7 @@ termination at a trusted front-end proxy, configure a single HTTP listener and
 the proxy's forwarding headers; dual-port mode always redirects HTTP to the
 application's HTTPS listener.
 For a public-address proxy, add its IP, CIDR, or DNS name to
-`server.trusted_proxies.additional`; private and loopback peers are trusted by
+`proxy.additional`; private and loopback peers are trusted by
 default. DNS entries refresh every five minutes.
 
 ## User API

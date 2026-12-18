@@ -18,4 +18,18 @@
 - Build reproducibly with metadata and platform support.
 - CI/CD publishes images; local Docker targets build only.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Where is the runtime Dockerfile? | `docker/Dockerfile` | PART 27 |
+| Which user runs the application? | The specified non-root runtime user | PART 27 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Build context | Project paths available to the image build after `.dockerignore` filtering |
+
+## QUICK REFERENCE
+Keep runtime images minimal and static; never bake secrets, data, or local artifacts into the image.
+
 For complete details, see AI.md PART 27.

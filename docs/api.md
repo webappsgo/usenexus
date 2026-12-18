@@ -43,7 +43,7 @@ HTML without saving. Requests require an administrator session with CSRF
 verification or a write-capable administrator bearer token for changes.
 The `contact` resource returns and partially updates `enabled`,
 `recipient_email`, `captcha`, and `success_message`; the recipient address is
-stored as `server.contact.general.email`, and an invalid address returns 422.
+stored as `contact.general.email`, and an invalid address returns 422.
 
 The disclosure-policy API at `/api/v1/server/{admin_path}/security/policy`
 requires an administrator session with CSRF verification or an administrator
@@ -66,7 +66,7 @@ canonical `MAINTENANCE` error and retry headers.
 `/server/healthz` negotiates HTML for browsers, formatted page text for
 command-line clients, and the paired API's JSON when requested. The versioned
 API health route uses flat `key: value` text. `/healthz` is an optional alias
-disabled by default with `server.healthz.root.enabled`.
+disabled by default with `healthz.root.enabled`.
 
 ## Response formats
 
@@ -191,7 +191,7 @@ The `.txt` suffix applies to versioned API routes.
 | `PATCH` | `/api/v1/server/client-admin/users/{user_id}` | Administrator session + CSRF, or write-capable admin bearer token | Suspends or unsuspends a user. |
 | `GET` | `/api/v1/server/{admin_path}/users` | Administrator session or bearer token | Lists user records with `limit` (1–100) and `offset` pagination. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/notifications` | Administrator bearer token; PATCH requires write scope | Reads or updates server-wide notification defaults and alert thresholds; SMTP credentials are excluded and preserved. |
-| `GET`, `PATCH` | `/api/v1/server/{admin_path}/network` | Administrator bearer token; PATCH requires write scope | Reads network listeners, TLS, trusted proxies, Tor, and I2P status, or updates `server.address`, `server.port`, and up to 256 `server.trusted_proxies.additional` entries; the response reports whether a restart is required. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/network` | Administrator bearer token; PATCH requires write scope | Reads network listeners, TLS, trusted proxies, Tor, and I2P status, or updates `server.address`, `server.port`, and up to 256 `proxy.additional` entries; the response reports whether a restart is required. |
 | `GET`, `DELETE` | `/api/v1/server/{admin_path}/{admin_username}/notifications` | Administrator bearer token; DELETE requires write scope | Lists the caller's newest notifications (optionally `?unread=true`) or clears their notification center. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/{notification_id}/read` | Administrator bearer token with write scope | Marks one owned notification as read. |
 | `POST` | `/api/v1/server/{admin_path}/{admin_username}/notifications/read-all` | Administrator bearer token with write scope | Marks all of the caller's notifications as read. |
@@ -219,7 +219,7 @@ The `.txt` suffix applies to versioned API routes.
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/reports/{tracking_id}` | Administrator bearer token; PATCH requires write scope | Reads an audited, decrypted report detail or updates triage fields, including a validated CVE identifier. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/security/settings` | Administrator session or bearer token; PATCH requires CSRF or write access | Reads or updates allowlist, blocklist, IP block, and per-account lockout settings. Lockout defaults are 5 failures in 15 minutes for a 15 minute lock, 10 in an hour for a one hour lock, and 15 in 24 hours for a permanent lock. |
 | `GET`, `PATCH` | `/api/v1/server/{admin_path}/announcements` | Administrator bearer token; PATCH requires write scope | Reads or replaces `web.announcements`; invalid message IDs, types, timestamps, or time windows return `422`. Changes are persisted and applied immediately. |
-| `GET`, `PATCH` | `/api/v1/server/{admin_path}/footer` | Administrator bearer token; PATCH requires write scope | Reads or saves `server.branding.content.footer`; PATCH accepts `{ "html": "…" }`, returns stored HTML and sanitized preview, and an empty string resets to the built-in footer. Invalid content returns `422`. |
+| `GET`, `PATCH` | `/api/v1/server/{admin_path}/footer` | Administrator bearer token; PATCH requires write scope | Reads or saves `branding.content.footer`; PATCH accepts `{ "html": "…" }`, returns stored HTML and sanitized preview, and an empty string resets to the built-in footer. Invalid content returns `422`. |
 | `GET`, `POST` | `/api/v1/server/{admin_path}/security/blocked-ips` | Administrator session or bearer token; POST requires CSRF or write access | Lists blocks or blocks an `ip` address/CIDR. POST accepts optional `reason` (default `manual`) and `duration` (`1m` through `365d`, using `m`, `h`, or `d`); omitting duration creates a permanent block. Active duplicates return `409`. |
 | `GET`, `DELETE`, `PATCH` | `/api/v1/server/{admin_path}/security/blocked-ips/{ip}` | Administrator session or bearer token; mutations require CSRF or write access | Reads or releases a block; PATCH extends it by `1m`–`365d` or makes it permanent. CIDR slashes in the path are written as underscores. |
 | `POST` | `/api/v1/server/{admin_path}/security/blocked-ips/bulk` | Administrator session or bearer token; POST requires CSRF or write access | Unblocks 1–500 addresses/CIDRs and reports unknown entries. |
@@ -383,9 +383,9 @@ exists, but the API response does not contain the body. Health returns
 ## Internal metrics
 
 Metrics routes are internal monitoring endpoints. Every service requires its
-own `Authorization: Bearer …` token from `server.metrics.auth.tokens`; query
-string credentials are not accepted. The root `/metrics` alias can be disabled
-with `server.metrics.root.enabled: false`.
+own `Authorization: Bearer …` token from its canonical `metrics.*.token` key in
+`secrets.yml`; query string credentials are not accepted. The root `/metrics`
+alias can be disabled with `metrics.root.enabled: false`.
 
 | Service | Endpoint | Response |
 | --- | --- | --- |
@@ -404,7 +404,7 @@ runtime resources; and public group, article, subscription, user, API-token,
 and outbound-delivery totals. NNTP peer metrics include current authenticated
 peer connections, inbound/outbound article counters, and queued outbound peer
 deliveries. System and runtime families follow
-`server.metrics.include_system` and `server.metrics.include_runtime`.
+`metrics.include_system` and `metrics.include_runtime`.
 
 Group creation accepts JSON like:
 

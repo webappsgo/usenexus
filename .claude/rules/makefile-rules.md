@@ -17,4 +17,18 @@
 - Build/test runtime artifacts use project-scoped OS temp directories where applicable.
 - `clean` removes only the specified build output directories.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| What is the default Make target? | `help` | PART 26 |
+| May a local target publish a release? | No | PART 26 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Project-scoped temp directory | OS temporary root partitioned by project organization/name |
+
+## QUICK REFERENCE
+Keep exactly the specified targets; isolate outputs and make clean behavior narrow and predictable.
+
 For complete details, see AI.md PART 26.

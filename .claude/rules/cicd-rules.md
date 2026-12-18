@@ -17,4 +17,18 @@
 - CI workflows are provider-native and do not add Makefile targets.
 - Preserve workflow parity and keep documented checks runnable locally.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Should CI use Makefile targets? | No; workflows run prescribed CI jobs directly | PART 28 |
+| How are third-party actions pinned? | Verified immutable revisions | PART 28 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Trusted event | A release-triggering event explicitly allowed by the workflow contract |
+
+## QUICK REFERENCE
+Keep provider workflows consistent, isolated, and secret-safe; publish only from trusted events.
+
 For complete details, see AI.md PART 28.

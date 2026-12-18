@@ -117,7 +117,8 @@ Peer commands require a server administrator bearer token. Peer settings accept
 `hostname`, `port`, `tls`, `direction`, `auth_user`, `wildmat`, and `enabled`.
 For authenticated peers, pass `password_file=PATH` using a regular file with no
 group or world permissions; password values are never accepted as command-line
-arguments. An update can remove saved credentials with
+arguments. The file contents are used exactly as written; leading or trailing
+whitespace, including a final newline, is rejected. An update can remove saved credentials with
 `clear_password=true`.
 
 Subscriber and moderation commands require an administrator credential or a
@@ -269,3 +270,19 @@ Online restore from the administrator UI or API, full data-tree replacement,
 remote-database restore semantics, and in-place server restart are not yet
 implemented. See the [administration guide](admin.md) for backup controls and
 the [configuration reference](configuration.md) for restore limits.
+
+Rotate either project root secret without starting network listeners:
+
+```sh
+usenexus --maintenance secret rotate installation_secret --confirm installation_secret --reason "planned secret replacement"
+usenexus --maintenance secret rotate encryption_key --confirm encryption_key --reason "planned encryption key replacement"
+```
+
+The command requires root or the configured `server.token`. A non-root
+operator can enter the token at an interactive prompt or provide a mode-`0600`
+token file with `--token-file`; `--token-file -` reads it from standard input.
+Without `--confirm`, an interactive terminal prompts for the exact secret
+name. Non-interactive runs must supply `--confirm`. Reasons must be 10–500
+characters. The command writes the same audit event as the administrator
+rotation form and refuses a second rotation while the previous key is in its
+grace period.

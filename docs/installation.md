@@ -48,27 +48,32 @@ STARTTLS start when `server.ssl.enabled` is true and a valid certificate is
 available. Inbound SMTP can use that certificate for STARTTLS and accepts
 `list+group@{server.fqdn}` recipients for public groups.
 
-The default HTTP, plain NNTP, and inbound SMTP ports are 80, 119, and 25. On
+The default HTTP, plain NNTP, and SMTP ports are 80, 119, 25, 465, and 587.
+Ports 465 and 587 require `server.ssl.enabled` and a valid certificate. On
 Unix-like systems, binding ports below 1024 requires elevated privileges or an
 appropriate service setup. For local development, use unprivileged ports, for
 example:
 
 ```sh
-PORT=8080 NNTP_PORT=1119 SMTP_IN_PORT=2525 "$PROJECT_TMP_DIR/go/bin/usenexus"
+PORT=8080 NNTP_PORT=1119 SMTP_IN_PORT=2525 \
+  SMTP_SUBMISSION_PORT=5870 SMTPS_PORT=4650 "$PROJECT_TMP_DIR/go/bin/usenexus"
 ```
 
-This sets the HTTP, plain NNTP, and inbound SMTP ports. The HTTP listener is
-not an HTTPS listener. NNTPS uses port 563 by default when enabled; provide a
+This sets the HTTP, plain NNTP, and SMTP MX ports. The HTTP listener is not an
+HTTPS listener. NNTPS uses port 563 by default when enabled; provide a
 certificate and key or configure `server.fqdn` for certificate auto-detection.
 See [configuration](configuration.md) for certificate lookup paths.
+The server also accepts `--smtp-mx-port`, `--smtp-submission-port`, and
+`--smtps-port`; `--smtp-port` remains an alias for `--smtp-mx-port`. Setting a
+submission port to `0` disables that profile.
 
 ## Container files
 
 The repository includes `docker/Dockerfile` and production, development, and
 test Compose files. Container publication remains under development. Inbound
 SMTP is active when `smtp_in.port` is nonzero. Outbound email requires a
-reachable relay configured under `server.notifications.email.smtp` and a From
-mailbox under `server.notifications.email.from`; otherwise email features
+reachable relay configured under `notify.email.smtp_host` and a From
+mailbox under `notify.email.from_email`; otherwise email features
 remain disabled and registration skips email verification. Inbound NNTP peer
 feeds require TLS and configured peer credentials. Outbound push is queued and
 retried by the `peer_feed_retry` scheduler task; enabled inbound peers are

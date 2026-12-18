@@ -21,4 +21,19 @@
 - Attribute every shipped dependency; reviewed license overrides require a maintainer note and an identified upstream license file.
 - Keep project-specific product definition in IDEA.md.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Which file defines product behavior? | IDEA.md, within AI.md baseline | PART 0 |
+| May password inputs be trimmed? | No; reject leading or trailing whitespace | PART 3, Password Hashing |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| `{internal_name}` | Stable runtime identifier used for OS paths and service names |
+| Password input | An HTML password control or request-model field explicitly tagged `secret` |
+
+## QUICK REFERENCE
+Trim ordinary text inputs before processing. Validate secret-tagged password inputs without altering them; reject surrounding whitespace.
+
 For complete details, see AI.md PART 2, 3, 4.

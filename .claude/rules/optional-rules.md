@@ -17,4 +17,18 @@
 - PARTs 34–36 are optional only before activation; their rules are mandatory once enabled.
 - Unactivated optional features must not leave dead routes or placeholder UI.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| Who activates PARTs 34–36? | SPEC.md only | PART 0, 34–36 |
+| What happens after activation? | The complete PART becomes mandatory | PART 34–36 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Activated optional PART | A capability declared by SPEC.md and therefore required in full |
+
+## QUICK REFERENCE
+Do not activate by inference. Enforce ownership and roles on every route and keep docs/API behavior synchronized.
+
 For complete details, see AI.md PART 34, 35, 36.

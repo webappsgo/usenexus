@@ -18,4 +18,19 @@
 - Runtime behavior belongs in the server binary; the CLI is an API client.
 - Keep completions and CLI documentation synchronized with commands.
 
+## KEY DECISIONS (pre-answered)
+| Question | Answer | Spec Reference |
+|----------|--------|----------------|
+| What does non-TTY startup output use? | Plain responsive lines, never an ASCII box | PART 7, Startup Banner |
+| Where does the client perform server work? | It calls the server API; server behavior stays in the server binary | PART 8, 33 |
+
+## TERMINOLOGY
+| Term | Meaning |
+|------|---------|
+| Static binary | A supported platform build with CGO disabled |
+| Non-TTY | Output not attached to an interactive terminal |
+
+## QUICK REFERENCE
+Keep flags, exit codes, machine-readable output, help, completions, and docs in parity.
+
 For complete details, see AI.md PART 7, 8, 33.

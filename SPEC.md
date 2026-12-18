@@ -16,7 +16,7 @@ protocol listeners that all start and stop together as one binary:
 | HTTP (web / API / admin) | 80 / 443 | `--port` / `PORT` env var |
 | NNTP plain | 119 | `--nntp-port` / `NNTP_PORT` env var |
 | NNTPS | 563 | `--nntps-port` / `NNTPS_PORT` env var |
-| SMTP MX | 25 | `--smtp-mx-port` / `SMTP_MX_PORT` env var |
+| SMTP MX | 25 | `--smtp-mx-port` / `SMTP_MX_PORT` env var (`--smtp-port` / `SMTP_IN_PORT` remain aliases) |
 | SMTP submission (STARTTLS) | 587 | `--smtp-submission-port` / `SMTP_SUBMISSION_PORT` env var |
 | SMTP submission (implicit TLS) | 465 | `--smtps-port` / `SMTPS_PORT` env var |
 
@@ -24,8 +24,9 @@ The server does not exit when a non-HTTP listener fails to bind — it logs
 the error, disables that protocol path, and continues. The HTTP listener
 failure is fatal (same as AI.md).
 
-NNTP operating mode (`reader` / `feeder` / `both`) controls which protocol
-listeners activate, but the HTTP management listener (admin UI, `/server/healthz`,
+NNTP operating mode (`reader` / `feeder` / `both`) controls NNTP listeners only;
+SMTP list ingestion and submission remain independently configured. The HTTP
+management listener (admin UI, `/server/healthz`,
 `/metrics`) is **always** bound regardless of operating mode. A `feeder`-only
 deployment still exposes the HTTP management port; the web group interface and
 subscriber-facing routes simply return 404.
@@ -33,7 +34,7 @@ subscriber-facing routes simply return 404.
 ## Container port model
 
 AI.md mandates a single internal port 80 with one Docker port mapping. usenexus
-overrides this: all four listener ports must be declared in the Dockerfile with
+overrides this: all protocol listener ports must be declared in the Dockerfile with
 `EXPOSE` and mapped in `docker-compose.yml`. The `PORT` / `ADDRESS` env-var
 convention from AI.md applies only to the HTTP listener; the remaining protocols
 use their own env vars listed above.

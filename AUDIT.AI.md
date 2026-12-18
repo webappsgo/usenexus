@@ -1,7 +1,7 @@
 # Project Audit
 
 Started: 2026-12-01
-Updated: 2026-12-07
+Updated: 2026-12-17
 
 This is a current findings ledger, not a completion claim. AI.md is authoritative;
 the open implementation work is tracked in TODO.AI.md. Findings below were
@@ -63,12 +63,6 @@ compliance and code-flow audits remain pending.
 
 ## Pass 5: Spec Compliance and Verification
 
-- [ ] AI.md's canonical database configuration is `server.database.*` (PART 5,
-  lines 7033, 8251, 8616, 8713, and 8764). New defaults, setup writes, runtime
-  decoding, and `docs/configuration.md` use the canonical nested shape. Legacy
-  root keys still load in memory with a warning but are not transactionally
-  backed up or rewritten to disk; complete that migration as tracked in
-  TODO.AI.md.
 - [ ] AI.md 2026-12-04 adds the remote SQLite mirror, offline write journal,
   degraded health/notifications, cluster API key, and automated join flow.
   `src/server/store` now implements the local mirror, journaling/replay,
@@ -111,14 +105,13 @@ compliance and code-flow audits remain pending.
   `TestValidateAdminRootRoutesRejectsUndeclaredSections`; router construction
   now validates registered admin root children. Continue reconciling remaining
   AI.md and IDEA.md route behavior and OpenAPI contracts.
-- [x] The required overall test coverage threshold is at least 60%. The
-  2026-12-07 Makefile Go test phase passed at 61.7% coverage, with static
-  analysis, vulnerability scanning, cross-platform runtime test compilation,
-  and all package tests. The separate `tests/run_tests.sh` phase passed all
-  server/CLI platform builds and Docker HTTP integration; Tor became healthy,
-  while unavailable I2P followed its passing contract check. A combined
-  `make test` rerun exceeded the 600-second command bound while repeating the
-  already-passed Docker phase.
+- [x] The required overall test coverage threshold is at least 60%. The latest
+  full Makefile test gate passed on 2026-12-17 at 61.2% coverage, including
+  Windows runtime test compilation, multi-platform Docker builds, and Docker
+  binary/HTTP/overlay checks. The 2026-12-07 gate also passed at 61.7%; its
+  separate test runner completed platform builds and Docker HTTP integration,
+  with Tor healthy and unavailable I2P following its passing contract check.
+  The earlier combined-run timeout is superseded by the successful full gate.
 - [ ] PART 11 remote-log configuration, validation, secret loading, and config
   documentation and the canonical ASCII local file writer are present.
   Application/access/error/security/debug routing, JSON/text and access/security

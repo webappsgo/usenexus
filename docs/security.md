@@ -7,6 +7,7 @@ been implemented.
 ## Administrator authentication
 
 - Administrator passwords are hashed with Argon2id and random salts.
+- Passwords with leading or trailing whitespace are rejected and are never silently trimmed.
 - Sessions use random bearer values; only their SHA-256 hashes are stored.
   Administrator sessions use the HTTP-only `admin_session` cookie, expire
   absolutely after 30 days, and expire after 24 hours of inactivity. User
@@ -27,6 +28,11 @@ been implemented.
 - The built-in operator bearer token is generated on first startup, stored in
   `{config_dir}/secrets.yml` as `server.token`, and printed once. It uses the
   `adm_` prefix and is not stored in the administrator token table.
+- The shared login form accepts `server.token` as an operator credential. It
+  resolves to the primary Server Admin, requires that account's configured
+  second factor, and stores only `auth_method=server_token` on the resulting
+  persistent `admin_session`. Rotating the operator token revokes those
+  sessions.
 
 The HTTP server can terminate TLS on the HTTPS port in `server.port` dual-port
 configuration, or on port 443 in single-port mode, including automatic Let's
@@ -51,7 +57,7 @@ verified authenticated identity before they can bypass moderation.
 
 For custom-domain HTTPS redirects behind a TLS-terminating proxy, forwarded
 HTTPS is accepted only when the immediate TCP peer is loopback, private,
-link-local, or listed in `server.trusted_proxies.additional`. Public proxy
+link-local, or listed in `proxy.additional`. Public proxy
 addresses must be configured explicitly. Client IPs used for login throttling
 and session records are resolved from the configured proxy header only when
 the immediate peer is trusted. `auto` selects the first present supported
@@ -83,7 +89,8 @@ token management is available at `/api/v1/users/tokens`; those routes require a
 regular-user bearer token. Administrator API routes currently use the admin
 session cookie and CSRF protection where the route is browser-managed.
 Administrator bearer tokens are accepted only by APIs that explicitly support
-them; the operator token does not replace an administrator session.
+them. Web sign-in with the operator token creates an administrator session;
+the token itself is never stored in browser-readable storage.
 
 ## Internal monitoring endpoints
 
@@ -119,9 +126,12 @@ only for `1`, `true`, `yes`, or `on`. When `DEBUG` is unset or empty,
 Every route requires `Authorization: Bearer {server.token}`; enabling debug
 does not disable authentication. The operator token is not accepted in a query
 string. Routes include runtime variables, sanitized configuration, registered
-routes, database and scheduler status, memory and goroutine summaries, pprof,
-and `/debug/error500`, which renders the themed 500 page for E2E checks. The
-pprof command-line endpoint returns only the executable name.
+routes, live cache counters, database and scheduler status, memory and goroutine summaries, pprof,
+and `/debug/error500`, which renders the themed 500 page for E2E checks. Debug
+logging records request and response headers with credentials redacted. Body
+logging is separately opt-in through `debug.log_bodies` and is bounded by
+`debug.max_body_log_size`. The pprof command-line endpoint returns only the
+executable name.
 
 ## Browser protections
 
