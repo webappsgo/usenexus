@@ -507,6 +507,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/server/{admin_path}/security/thanks` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/security/tokens` | Server administrator session | Administration page or CSRF-protected form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/server/{admin_path}/setup` | One-time setup token | Verify the entered token and render the first step; token is the credential and no CSRF field is used |
+| POST | `/server/{admin_path}/setup/recovery` | Setup token; CSRF required | Replace the primary administrator password and profile token during credentials recovery; render the new token once |
 | POST | `/server/{admin_path}/setup/account` | Setup token; CSRF required | Create the primary administrator and render the token step |
 | POST | `/server/{admin_path}/setup/token` | Setup token; CSRF required | Create and disclose a one-time API token with an acknowledgement checkbox |
 | POST | `/server/{admin_path}/setup/config` | Setup token; CSRF required | Save server configuration; token acknowledgement is required in the form |
