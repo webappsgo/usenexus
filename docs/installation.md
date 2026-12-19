@@ -70,10 +70,6 @@ This sets the HTTP, plain NNTP, and SMTP MX ports. The HTTP listener is not an
 HTTPS listener. NNTPS uses port 563 by default when enabled; provide a
 certificate and key or configure `server.fqdn` for certificate auto-detection.
 See [configuration](configuration.md) for certificate lookup paths.
-The server also accepts `--smtp-mx-port`, `--smtp-submission-port`, and
-`--smtps-port`; `--smtp-port` remains an alias for `--smtp-mx-port`. Setting a
-submission port to `0` disables that profile.
-
 ## Container files
 
 The repository includes `docker/Dockerfile` and production, development, and

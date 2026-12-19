@@ -73,7 +73,7 @@ CLI configuration.
 | `moderation unhold GROUP SENDER-PATTERN` | Removes a sender hold. |
 | `import inn spool_dir=DIR active_file=FILE [newsgroups_file=FILE] [peer_config_file=FILE] [group_filter=PATTERN] [--dry-run] [--skip-errors]` | Imports an INN spool and group metadata; optionally imports outbound peers from staged `innfeed.conf` entries. Peer credentials are not imported. |
 | `import mailman2 lists_dir=DIR [list=NAME] [skip_archives=true] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 2 lists, members, and optionally archives. |
-| `import mailman3 database_dsn=DSN [list=NAME] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 3 lists, members, and optionally an archive export; reads optional list/domain/site welcome/goodbye bodies from a staged `mailman3-template-map.json`. |
+| `import mailman3 database_dsn=DSN [list=NAME] [mbox_file=FILE] [--dry-run] [--skip-errors]` | Imports Mailman 3 lists, members, and optionally an archive export; reads optional list/domain/site welcome/goodbye bodies from a staged `mailman3-template-map.json`. Reports unsupported archive/retention settings as warnings and does not infer announcement-only behavior when its source field is absent. |
 | `import mbox mbox_file=FILE group=NAME [create_group=true] [--dry-run] [--skip-errors]` | Imports an mbox archive into a group. |
 | `orgs list` | Lists organizations available to the authenticated account. |
 | `orgs show SLUG` | Shows organization details. |

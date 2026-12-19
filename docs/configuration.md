@@ -18,9 +18,10 @@ Default directories follow the operating system and privilege level:
 
 SQLite files use `{data_dir}/db/` natively. The container image sets
 `DATABASE_DIR=/data/db/sqlite`. The container's article spool is
-`/data/usenexus/spool`. `--config`, `--data`, `--db-dir`, `--spool-dir`,
-`--cache`, `--log`, and `--backup` override their corresponding directories;
-the matching directory environment variables apply at every start.
+`/data/usenexus/spool`. `--config`, `--data`, `--cache`, `--log`, and
+`--backup` select the corresponding directories; `DATABASE_DIR` selects the
+SQLite database directory. Matching directory environment variables apply at
+every start.
 
 | File | Purpose |
 | --- | --- |
@@ -99,8 +100,8 @@ Every-start variables are read on each process start and are never saved:
 | --- | --- |
 | `PORT` | HTTP listener port, including the dual-port form. |
 | `LISTEN` | HTTP listener address. |
-| `NNTP_PORT`, `NNTPS_PORT`, `SMTP_MX_PORT`, `SMTP_IN_PORT`, `SMTP_SUBMISSION_PORT`, `SMTP_SMTPS_PORT`, `SMTPS_PORT` | Every-start listener-port overrides. `SMTP_IN_PORT` is a compatibility alias for `SMTP_MX_PORT`; `SMTPS_PORT` is a compatibility alias for `SMTP_SMTPS_PORT`; canonical names take precedence. SMTP ports can also be overridden with `--smtp-mx-port`, `--smtp-submission-port`, and `--smtps-port`; `--smtp-port` is the MX compatibility alias. |
-| `DOMAIN` | Comma-separated hostnames. Entries normalize scheme, path, query, fragment, port, case, and trailing dot before validation; duplicates collapse. Invalid values and overlay addresses are skipped with one startup warning. |
+| `NNTP_PORT`, `NNTPS_PORT`, `SMTP_MX_PORT`, `SMTP_IN_PORT`, `SMTP_SUBMISSION_PORT`, `SMTP_SMTPS_PORT`, `SMTPS_PORT` | Every-start listener-port overrides. `SMTP_IN_PORT` is a compatibility alias for `SMTP_MX_PORT`; `SMTPS_PORT` is a compatibility alias for `SMTP_SMTPS_PORT`; canonical names take precedence. |
+| `DOMAIN` | Comma-separated hostnames. Entries normalize scheme, path, query, fragment, port, case, and trailing dot before validation; duplicates collapse. Production requires public ICANN suffixes; development also accepts dotted development names, `localhost`, and the exact project name. IP literals and overlay addresses are not accepted. Invalid values are skipped with one startup warning. |
 | `MODE`, `DEBUG` | Run mode and debug flag. |
 | `PID_FILE` | PID file path. |
 | `TZ` | Time zone used for formatting. |
@@ -117,7 +118,7 @@ these environment variables do not override saved values:
 | `DATABASE_URL` or `DB_TYPE`, `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, `DB_PASSWORD`, `DB_TOKEN` | `db`; credentials go to `secrets.yml`. `DATABASE_URL` takes precedence over separate `DB_*` values. |
 | `CACHE_URL` or `CACHE_TYPE`, `CACHE_HOST`, `CACHE_PORT`, `CACHE_DB`, `CACHE_USER`, `CACHE_PASSWORD` | `cache`; credentials go to `secrets.yml`. |
 | `CLUSTER_API_KEY`, `CLUSTER_API_SERVER` | Automated cluster initialization/join until the node joins. These are not recommended for manual use. |
-| `I2P_ENABLED` | `i2p.enabled`; `--i2p` remains an every-start flag. |
+| `I2P_ENABLED` | `i2p.enabled`. |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_USERNAME`, `SMTP_TLS`, `SMTP_PASSWORD`, `SMTP_FROM_NAME`, `SMTP_FROM_EMAIL` | Outbound SMTP settings; `SMTP_PASSWORD` goes to `secrets.yml`. An empty `SMTP_HOST` keeps relay detection enabled. |
 
 `${NAME}` and `${NAME:-default}` references inside configuration values are
@@ -643,7 +644,7 @@ The implemented configuration fields are:
 | `limit.read_timeout` / `.write_timeout` / `.idle_timeout` | duration | `30s` / `30s` / `120s` | No | HTTP server connection timeouts. |
 | `update.branch` | string | `stable` | No | Release channel used by update checks. |
 | `update.auto_install` / `.defer_days` | boolean / integer | false / 0 | No | Update installation policy and administrator deferral period. |
-| `update.cli_min_version` / `.agent_min_version` | string | empty | No | Optional minimum supported client versions. |
+| `update.cli_min_version` / `.agent_min_version` | string | empty | No | Optional minimum supported client versions. Stable accepts numeric SemVer; beta accepts `YYYYMMDDHHMMSS-beta` or `MAJOR.MINOR.PATCH-beta`; devel accepts a CLI short commit ID and requires the agent minimum to stay empty. Non-empty values from another format are rejected. |
 | `backup.encryption.enabled` | boolean | false | No | Enables encrypted backup archives; the password is held in `secrets.yml`. |
 | `backup.retention.max_backups` / `.keep_weekly` / `.keep_monthly` / `.keep_yearly` | integer | `1` / `0` / `0` / `0` | No | Backup retention counts by frequency. |
 | `backup.retention.max_total_size` | size or percentage | `10%` | No | Maximum total backup storage allocation. |
@@ -658,12 +659,12 @@ The implemented configuration fields are:
 | `url_detection.min_samples` | integer | `3` | No | Trusted-proxy requests a learned host needs before wildcard inference; explicit `DOMAIN` entries need no samples. |
 | `url_detection.sample_window` | duration | `5m` | No | Time window used for URL domain pattern analysis. |
 | `url_detection.log_changes` / `.live_reload` | boolean | `true` / `true` | No | Log domain changes and apply URL settings without restart. |
-| `server.public_origin` | string | empty | No | Fixed origin for account activation links. Must be HTTPS for public hosts; HTTP is allowed for local or overlay hosts. When empty, the first valid `DOMAIN` host uses the scheme resolved by the URL settings logic. |
+| `server.public_origin` | string | empty | No | Fixed origin for account activation links. Hostnames follow production/development host validation; IP literals are allowed only for loopback, private, or node-owned addresses. Must be HTTPS for public hosts; HTTP is allowed for local or overlay hosts. When empty, the first valid `DOMAIN` host uses the scheme resolved by the URL settings logic. |
 | `ssl.enabled` | boolean | `false` | Yes | Enables NNTPS, STARTTLS on NNTP and inbound SMTP, and the SMTP submission listeners on ports 587 and 465 when a valid certificate is available; in single-port mode it also selects HTTPS on a non-443 port. |
 | `ssl.cert` / `ssl.key` | varies by setting | empty | Yes | Optional certificate and key paths; relative paths resolve under the config directory's `ssl/` folder. Configure both or neither. |
 | `ssl.min_version` | string | `TLS1.2` | Yes | Minimum TLS version for NNTPS and SMTP TLS profiles (`TLS1.2` or `TLS1.3`). |
 | `ssl.letsencrypt.enabled` / `.email` / `.challenge` / `.staging` | varies by setting | `false` / empty / `http-01` / `false` | No | Enables automatic certificate management, its contact address, challenge type, and staging directory. |
-| `ssl.letsencrypt.domains` | array[string] | `[]` | No | Up to 100 unique certificate host names. Empty uses the resolved server FQDN followed by valid `DOMAIN` values. A configured list is applied at the next issuance or renewal. |
+| `ssl.letsencrypt.domains` | array[string] | `[]` | No | Up to 100 unique certificate host names. Empty uses the resolved server FQDN followed by valid `DOMAIN` values. Only public production-valid DNS names are requested; invalid or overlay hosts are skipped with a warning. A configured list is applied at the next issuance or renewal. |
 | `ssl.letsencrypt.dns_provider` | string | empty | No | Lego DNS provider used only with `dns-01`; DNS credentials are stored in `secrets.yml` and edited through the separate credential endpoint. |
 | `ssl.letsencrypt.dns_credentials` | map[string]string | empty | No | Provider-specific DNS challenge credentials stored in `secrets.yml`. |
 | `privacy.data.sold` | boolean | `false` | No | Selects the privacy page's data-use language. |

@@ -274,10 +274,15 @@ human-readable units such as `1MB`; leaving a threshold at zero disables it.
 Group subject prefixes, footers, and reply-to settings also apply to digest
 messages.
 Realtime article and digest messages include per-group RFC 2369 headers.
-Subscribe and unsubscribe links send the corresponding email command, which
-still requires the recipient to confirm the emailed link. Archive links appear
-only when `server.public_origin` is configured. One-click RFC 8058 POST
-unsubscribe is not available yet.
+Subscribe and email-command unsubscribe still require the recipient to confirm
+the emailed link. When a validated public HTTPS origin and active DKIM key for
+the configured From domain are available, those messages also include the
+RFC 8058 one-click POST endpoint. DKIM signs both `List-Unsubscribe` and
+`List-Unsubscribe-Post`. A mail client POST removes only the subscription named
+by its signed token and receives an empty 204 response. Opening the URL with a
+browser only shows a server-rendered confirmation form; GET never changes
+membership. Tokens stop affecting membership when that subscription is removed.
+Archive links use the configured or otherwise validated public origin.
 Peer ingestion is accepted only from enabled inbound peers over TLS. Peer
 wildmat filters and each group's peer-exchange setting control which groups
 receive incoming articles and which matching articles enter the durable

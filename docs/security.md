@@ -91,6 +91,12 @@ These routes are public in the current implementation:
   the configured report types, applies per-IP rate limiting and field
   sanitization, writes append-only log entries, and responds with 204 without
   echoing submitted data. It does not write to the application database.
+- RFC 8058 subscription removal at `/users/unsubscribe/{token}`. The URL is a
+  signed, subscription-scoped capability and requires no browser session or
+  CSRF token. GET only renders a confirmation form; POST accepts the exact
+  one-click form value and removes only that subscription. Responses are
+  uncached, omit referrers, and do not reveal whether a valid token's
+  subscription was already removed.
 
 Article and group reads expose public data. The article JSON endpoint returns
 metadata and a `body_available` flag, not the message body. The public archive

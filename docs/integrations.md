@@ -52,6 +52,12 @@
   50 deliveries per 15-second pass. `nomail` keeps the subscription active for
   NNTP reading while suppressing email. `announcement` subscriptions receive
   only posts authored by a group moderator or server administrator.
+- Outbound article and digest mail includes RFC 2369 list headers. When a
+  validated public HTTPS origin and active DKIM key matching the configured
+  From domain are available, it also includes RFC 8058 one-click unsubscribe;
+  the DKIM signature covers both unsubscribe headers. Mail clients POST the
+  one-click form value to `/users/unsubscribe/{token}`. Browser GET requests
+  show a confirmation page and do not unsubscribe.
 - The HTTP API supports JSON and a read-only GraphQL endpoint. The OpenAPI JSON
   document is at `/api/v1/server/swagger`; interactive Swagger UI is at
   `/server/docs/swagger`; GraphQL is at `/server/docs/graphql` and
@@ -138,9 +144,16 @@ source URI's UTF-8 bytes, then names a UTF-8 body file relative to
 to 256 KiB, and the server does not fetch HTTP or other template URIs. Unmapped
 custom templates fail the import unless `--skip-errors` is selected; Mailman
 built-in welcome and goodbye templates use target defaults when no custom URI
-is inherited. Per-list retention and announcement-only
-settings have no portable Mailman 2 equivalent and are imported only when the
-source database exposes an explicit supported field.
+is inherited. For Mailman 3, `allow_list_posts=false` imports as
+announcement-only posting and `true` imports as ordinary posting. Missing or
+NULL values do not imply announcement-only behavior and appear as warnings;
+invalid explicit values fail the list unless `--skip-errors` is selected, in
+which case the list is skipped and reported. Mailman archive privacy
+(`archive_policy`) and source retention values do not map to target group
+visibility or retention. Import warnings preserve those source field values
+for review instead of silently converting them. Mailman 2 has no portable
+retention or announcement-only setting. Import reports include up to 100
+warnings in both dry-run and applied API results.
 Configured autoresponses are sent to non-subscriber posting addresses, use the
 group subject prefix, and are suppressed for bulk/list/junk precedence or
 automated messages to prevent mail loops.

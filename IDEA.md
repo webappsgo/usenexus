@@ -155,12 +155,12 @@ peer-management flows remain usable with server-rendered pages and standard form
 - Built-in spam engine: score messages using official open Apache SpamAssassin rule data, SPF/DKIM/DMARC evaluation, configurable header/body rules, explicit moderator spam/ham training, and per-group thresholds — low = deliver, medium = hold, high = reject. Rule updates are signature- and checksum-verified; downloaded data is parsed as rules and never executed as plugin code. Provider-configurable DNSBL checks are disabled until an operator selects a provider and confirms its terms and resolver requirements
 - Built-in AV: exact-hash detection against operator-configured ClamAV signature databases; signature updates are verified and freshness is visible; hash matches detect only files represented in the current database and do not guarantee detection of unknown or modified malware
 - Milter hook interface for operators who want full rspamd/ClamAV daemon integration instead of or in addition to built-in engines
-- RFC 2369 mailing list headers on all outbound email: `List-Id`, `List-Unsubscribe`, `List-Subscribe`, `List-Post`, `List-Archive`, `List-Help`, `List-Owner` — populated per-group; `List-Unsubscribe-Post` (RFC 8058 one-click unsubscribe) included when HTTPS public URL is configured
+- RFC 2369 mailing list headers on all outbound email: `List-Id`, `List-Unsubscribe`, `List-Subscribe`, `List-Post`, `List-Archive`, `List-Help`, `List-Owner` — populated per-group; the HTTPS one-click `List-Unsubscribe` URL and `List-Unsubscribe-Post` (RFC 8058) are included only when a validated public HTTPS URL and an active DKIM key matching the configured From domain are available, and DKIM signs both headers
 - Welcome email: configurable per-group plain-text message sent to new subscribers on confirmed join; template supports `{display_name}`, `{group_name}`, `{list_address}`, `{unsubscribe_url}`
 - Goodbye email: configurable per-group plain-text message sent on unsubscribe; same template vars
 - Per-list message size limit: configurable maximum bytes per message (headers + body), separate from global SMTP limit; oversized submissions receive an SMTP error and the unaccepted message is discarded without a follow-up email
 - Per-list MIME type policy: configurable allowed/blocked MIME content types per group; e.g. block `application/*` on announcement lists, allow `text/plain` only; rejected submissions receive an SMTP error and no bounce is generated
-- Moderator hold notification: when a message is held for moderation, an email is sent to group moderators with a summary (From, Subject, date, short excerpt) and direct approve/reject links — no login required for one-click moderation via signed tokens
+- Moderator hold notification: when a message is held for moderation, an email is sent to group moderators with a summary (From, Subject, date, short excerpt) and direct approve/reject links — no login required for one-click moderation via random, expiring, single-use tokens whose SHA-256 hashes alone are stored
 - Moderator-rejected posts remain recorded in the authenticated sender's submission history when available; no rejection or bounce email is sent to the claimed sender
 - Subscription request comment: a public group can enable moderated membership (`membership_moderated`, default false); the subscriber can include an optional plain-text reason up to 500 characters. Email confirmation leaves the request pending until a group moderator or administrator approves or rejects it, and the reason is shown during review. Private groups remain invite-only and do not accept membership requests.
 - Non-member posting policy: per-group, four options — `hold` (accept into the moderation queue), `reject` (return a protocol error before accepting the post), `discard` (explicitly accept and silently suppress the article), and `accept` (non-members may post without moderation); default is `hold`. A rejected SMTP transaction returns an appropriate 4xx or 5xx and discards its unaccepted data; it never causes a bounce, NDR, or follow-up email
@@ -170,7 +170,7 @@ peer-management flows remain usable with server-rendered pages and standard form
 - Periodic membership reminder: configurable scheduled email to all subscribers listing their active subscriptions with unsubscribe instructions; default interval monthly; can be disabled per group or server-wide
 - Password reset flow: "Forgot password" link on login page; token emailed to registered address; token valid for 1 hour; entire flow disabled and link hidden when no outbound email path is configured — follows PART 18 SMTP rules
 - Email address change: authenticated user can request a new email address; confirmation token sent to the new address; change does not take effect until confirmed; old address notified as a security alert
-- Group moderator web interface: focused web queue view for group moderators — shows held articles with approve/reject controls, sender history, and spam score; no access to server admin or org management; accessible via the same web server under `/groups/{name}/queue/`; also reachable via signed token in moderator hold notification emails
+- Group moderator web interface: focused web queue view for group moderators — shows held articles with approve/reject controls, sender history, and spam score; no access to server admin or org management; accessible via the same web server under `/groups/{name}/queue/`; also reachable through single-use token links in moderator hold notification emails
 - Webhooks: admin-configurable HTTP callbacks for server events; per-event subscription — new article posted, article held for moderation, article approved/rejected, subscriber joined/left, peer connection state change, TLS cert renewed/expiring; payload is a signed JSON envelope; delivery retried on failure with exponential backoff; webhook log viewable in admin UI; webhook target URLs validated at save-time and delivery-time — private, loopback, and link-local address ranges (RFC 1918, 127.0.0.0/8, 169.254.0.0/16) rejected by default to prevent SSRF; override configurable for self-hosted setups where internal webhooks are intentional
 - Audit log: append-only log of admin and moderation actions — group create/delete/config change, subscriber add/remove/suspend, moderator assignment change, peer add/remove, user account change, server config change; stored in DB; queryable by actor, resource type, and date range via admin UI and API; never purged automatically
 - Admin email alerts: server admin receives email notifications for operational events — moderation queue depth exceeds threshold, per-group permanent delivery failure rate exceeds threshold, TLS cert expiring within N days, peer offline for longer than threshold, disk space below threshold; follows PART 18 template system; disabled when no outbound email path is configured
@@ -387,7 +387,7 @@ All paths below are canonical routes under `/api/{api_version}`, except the expl
 | POST | `/server/{admin_path}/security/auth/oidc/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an OIDC identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
 | POST | `/server/{admin_path}/security/auth/ldap/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to an LDAP identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
 | POST | `/server/{admin_path}/security/auth/saml/providers/{provider}/identities` | Write-capable server admin bearer token | Link a pre-provisioned local account to a SAML identity | Accepts account type, local username, and stable external subject; rejects duplicate links | - (write only) |
-| POST | `/imports/{format}` | Server admin | Import INN, Mailman 2/3, or mbox data | Format-specific source options and dry-run flags; returns counts and errors | - (write only) |
+| POST | `/imports/{format}` | Server admin | Import INN, Mailman 2/3, or mbox data | Format-specific source options and dry-run flags; returns counts, errors, and up to 100 source-setting warnings | - (write only) |
 | GET | `/webhooks` | Server admin | List webhooks | Pagination; returns endpoint metadata with secrets redacted | - (Authenticated) |
 | POST | `/webhooks` | Server admin | Add a webhook | URL, events, and signing secret; returns endpoint metadata | - (write only) |
 | GET | `/webhooks/{webhook}` | Server admin | Read webhook status and recent deliveries | Returns metadata and bounded delivery history | - (Authenticated) |
@@ -547,6 +547,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | POST | `/users/settings/email/use-account` | Regular-user session; CSRF required | Uses the verified account email for notifications |
 | POST | `/users/settings/privacy` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
 | POST | `/users/subscriptions` | Regular-user session; CSRF required for mutations | Server-rendered page form action; see the corresponding AI.md PART for fields and behavior |
+| GET, POST | `/users/unsubscribe/{token}` | Public subscription-bound signed token; no browser session | GET renders a no-JavaScript confirmation page and never changes membership; POST accepts only RFC 8058 `List-Unsubscribe=One-Click`, removes that active subscription idempotently, and returns 204. Outbound headers are emitted only with a validated public HTTPS URL and an active DKIM key matching the configured From domain; both unsubscribe headers are DKIM-signed |
 
 ### Roles & permissions
 
@@ -556,7 +557,7 @@ These explicit-method rows inventory server-rendered pages and form actions that
 | **Org owner** | Org | Full control of their org's groups, members, and moderators; cannot change server config |
 | **Org admin** | Org | Manage org's groups and members; cannot add/remove org owners |
 | **Group owner** | Group | Manage the assigned group's configuration, membership, and moderator assignments; cannot change organization or server settings |
-| **Group moderator** | Group | Approve/reject held articles for assigned groups; accessible via email one-click or web queue |
+| **Group moderator** | Group | Approve/reject held articles for assigned groups; accessible via single-use email link or web queue |
 | **Subscriber** | Group | Read via NNTP or email; post to subscribed or open-posting groups; manage own delivery prefs |
 | **Peer server** | Global | Machine identity for NNTP feed exchange; limited to feed-in / feed-out operations |
 | **Unauthenticated** | Public groups | Read-only NNTP access to public groups (if operator enables it) |
@@ -760,11 +761,17 @@ Accepts: Mailman lists directory, optional single-list filter, option to skip ar
 #### `usenexus-cli import mailman3`
 
 Imports a Mailman 3.x installation:
-1. Connect to Mailman 3 database (SQLite or PostgreSQL) → read list config and member records
+1. Connect to the Mailman 3 database (SQLite or PostgreSQL) → read list configuration and member records. `allow_list_posts=false` maps to announcement-only posting; `true` maps to ordinary posting. A missing or NULL field leaves the target at ordinary posting and emits a warning; the importer does not infer announcement-only behavior. An unrecognized value rejects that list, or records it as skipped with `--skip-errors`.
 2. Create newsgroups and subscribers as with mailman2
 3. Import mbox archive export (user exports from HyperKitty separately)
 
 Accepts: database DSN, optional mbox file, optional single-list filter.
+
+Mailman 3 archive privacy (`archive_policy`) and source retention fields are
+reported with their source values in import warnings because they do not map
+to target group visibility or retention. They are never silently converted
+into visibility or retention settings. Import reports include `warnings` in
+both dry-run and applied results; warning output is capped at 100 entries.
 
 List, domain, and site Mailman template URI overrides are imported when the
 server-side staging directory contains `mailman3-template-map.json`. Mailman

@@ -64,6 +64,8 @@ connected peers, peer articles in/out, and queued peer deliveries.
   session revocation, user API tokens, and administrator-issued invitations.
 - Server-rendered subscription join and management pages, email confirmation,
   member preferences, and persistent retrying real-time article fanout.
+- RFC 2369 mailing-list headers and RFC 8058 one-click unsubscribe when a
+  public HTTPS origin and matching active DKIM key are configured.
 - Inbound SMTP list posting at `list+group@domain`, plus confirmed email
   commands at group request and global command addresses. The listener limits
   message size, recipients, and connections. SMTP MX listens on port 25 and

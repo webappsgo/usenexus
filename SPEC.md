@@ -1,8 +1,8 @@
-# SPEC.md — usenexus rule overrides
+# SPEC.md — usenexus implementation notes
 
-SPEC.md wins over AI.md which wins over global CLAUDE.md.
-Only genuine contradictions with AI.md live here. Additions that do not
-contradict the template belong in IDEA.md.
+AI.md is authoritative for implementation rules. This file records project
+architecture details and does not override AI.md. Product behavior belongs in
+IDEA.md.
 
 ---
 
@@ -14,11 +14,11 @@ protocol listeners that all start and stop together as one binary:
 | Listener | Default port | Controlled by |
 |----------|-------------|---------------|
 | HTTP (web / API / admin) | 80 / 443 | `--port` / `PORT` env var |
-| NNTP plain | 119 | `--nntp-port` / `NNTP_PORT` env var |
-| NNTPS | 563 | `--nntps-port` / `NNTPS_PORT` env var |
-| SMTP MX | 25 | `--smtp-mx-port` / `SMTP_MX_PORT` env var (`--smtp-port` / `SMTP_IN_PORT` remain aliases) |
-| SMTP submission (STARTTLS) | 587 | `--smtp-submission-port` / `SMTP_SUBMISSION_PORT` env var |
-| SMTP submission (implicit TLS) | 465 | `--smtps-port` / `SMTP_SMTPS_PORT` env var (`SMTPS_PORT` compatibility alias) |
+| NNTP plain | 119 | `nntp.port` / `NNTP_PORT` env var |
+| NNTPS | 563 | `nntp.tls_port` / `NNTPS_PORT` env var |
+| SMTP MX | 25 | `smtp.mx.port` / `SMTP_MX_PORT` env var (`SMTP_IN_PORT` is a compatibility alias) |
+| SMTP submission (STARTTLS) | 587 | `smtp.submission.port` / `SMTP_SUBMISSION_PORT` env var |
+| SMTP submission (implicit TLS) | 465 | `smtp.smtps.port` / `SMTP_SMTPS_PORT` env var (`SMTPS_PORT` is a compatibility alias) |
 
 The server does not exit when a non-HTTP listener fails to bind — it logs
 the error, disables that protocol path, and continues. The HTTP listener
