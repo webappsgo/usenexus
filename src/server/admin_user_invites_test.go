@@ -27,7 +27,7 @@ func TestAdminUserInvitesPageCreatesListsRevokesAndProtectsInvites(t *testing.T)
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrfToken = "invite-page-session", "invite-page-csrf"
+	sessionToken, csrfToken := "invite-page-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestAdminUserInvitesPageCreatesListsRevokesAndProtectsInvites(t *testing.T)
 	}
 	request := negotiatedTestRequest(http.MethodGet, pageURL, nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK || strings.Contains(strings.ToLower(response.Body.String()), "<script") || !strings.Contains(response.Body.String(), `name="action" value="create"`) || !strings.Contains(response.Body.String(), `name="expiration"`) {
@@ -60,7 +60,7 @@ func TestAdminUserInvitesPageCreatesListsRevokesAndProtectsInvites(t *testing.T)
 	request = negotiatedTestRequest(http.MethodPost, pageURL, strings.NewReader(createForm.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusCreated || !strings.Contains(response.Body.String(), "/server/auth/invite/user/") {
@@ -89,7 +89,7 @@ func TestAdminUserInvitesPageCreatesListsRevokesAndProtectsInvites(t *testing.T)
 
 	request = negotiatedTestRequest(http.MethodGet, pageURL, nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), rawToken) || !strings.Contains(response.Body.String(), "page-invitee") {
@@ -100,7 +100,7 @@ func TestAdminUserInvitesPageCreatesListsRevokesAndProtectsInvites(t *testing.T)
 	request = negotiatedTestRequest(http.MethodPost, pageURL, strings.NewReader(revokeForm.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != pageURL {
@@ -108,7 +108,7 @@ func TestAdminUserInvitesPageCreatesListsRevokesAndProtectsInvites(t *testing.T)
 	}
 	request = negotiatedTestRequest(http.MethodGet, pageURL, nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "revoked") {

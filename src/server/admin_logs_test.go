@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
@@ -27,14 +28,14 @@ func TestReadAdminLogFiltersPaginatesNewestFirst(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(logDir, "access.log"), []byte(contents.String()), 0600); err != nil {
 		t.Fatal(err)
 	}
-	entries, pages, err := readAdminLog("audit.log", logDir, "access", "match", 1)
+	entries, pages, err := readAdminLog(config.ServerLogsConfig{}, logDir, "access", "match", 1)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if pages != 2 || len(entries) != 100 || !strings.Contains(entries[0], "entry-224") {
 		t.Fatalf("first filtered page = %d entries, %d pages, newest %q", len(entries), pages, entries[0])
 	}
-	entries, pages, err = readAdminLog("audit.log", logDir, "access", "match", 2)
+	entries, pages, err = readAdminLog(config.ServerLogsConfig{}, logDir, "access", "match", 2)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +97,14 @@ func TestTruncateAdminLogClearsOnlyRequestedFile(t *testing.T) {
 
 func TestAdminLogPathUsesConfiguredAuditFilenameAndRejectsUnknownTypes(t *testing.T) {
 	logDir := t.TempDir()
-	path, err := adminLogPath("security-events.jsonl", logDir, "audit")
+	path, err := adminLogPath(config.ServerLogsConfig{Audit: config.AuditLogConfig{Filename: "security-events.jsonl"}}, logDir, "audit")
 	if err != nil || path != filepath.Join(logDir, "security-events.jsonl") {
 		t.Fatalf("audit path = %q, %v", path, err)
 	}
-	if _, err := adminLogPath("audit.log", logDir, "../../server.yml"); err == nil {
+	if _, err := adminLogPath(config.ServerLogsConfig{}, logDir, "../../server.yml"); err == nil {
 		t.Fatal("unknown log type was accepted")
 	}
-	if _, err := adminLogPath("audit.log", "", "access"); err == nil {
+	if _, err := adminLogPath(config.ServerLogsConfig{}, "", "access"); err == nil {
 		t.Fatal("empty log directory was accepted")
 	}
 }

@@ -16,6 +16,7 @@ import (
 func TestUserEmailSettingsServerFormsAndAccountEmailVerification(t *testing.T) {
 	app := newPreferenceTestApp(t)
 	app.Config.Users.Enabled = true
+	app.Config.Users.Registration.EmailVerifyTTL = "2h"
 	ctx := context.Background()
 	passwordHash, err := service.HashPassword("Correct horse battery staple 8!")
 	if err != nil {
@@ -28,7 +29,7 @@ func TestUserEmailSettingsServerFormsAndAccountEmailVerification(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "user-email-session", "user-email-csrf"
+	sessionToken, csrf := "user-email-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrf), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +62,16 @@ func TestUserEmailSettingsServerFormsAndAccountEmailVerification(t *testing.T) {
 	verifyURL, err := url.Parse(verificationLink[len(verificationLink)-1])
 	if err != nil {
 		t.Fatal(err)
+	}
+	verificationToken := strings.TrimPrefix(verifyURL.Path, "/server/auth/verify/")
+	if verificationToken == verifyURL.Path {
+		t.Fatalf("verification email link path is unexpected: %q", verifyURL.Path)
+	}
+	if !app.Store.UserEmailVerificationValid(ctx, service.HashToken(verificationToken), time.Now().Add(time.Hour)) {
+		t.Fatal("configured two-hour email verification link was not valid after one hour")
+	}
+	if app.Store.UserEmailVerificationValid(ctx, service.HashToken(verificationToken), time.Now().Add(3*time.Hour)) {
+		t.Fatal("configured two-hour email verification link remained valid after three hours")
 	}
 	verified := httptest.NewRecorder()
 	getVerification := httptest.NewRequest(http.MethodGet, verifyURL.RequestURI(), nil)

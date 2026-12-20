@@ -2,7 +2,6 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
 	"database/sql"
 	"errors"
 	"fmt"
@@ -71,13 +70,13 @@ func (a *App) HandleSMTPEmailCommand(ctx context.Context, sender, recipientGroup
 	if err != nil {
 		return fmt.Errorf("create email command confirmation token: %w", err)
 	}
-	expiresAt := time.Now().Add(emailCommandConfirmationTTL)
-	if err := a.Store.CreateEmailCommandConfirmation(ctx, user.ID, group.ID, action, deliveryMode, service.HashToken(token), expiresAt); err != nil {
-		return fmt.Errorf("save email command confirmation: %w", err)
-	}
 	link, err := a.emailCommandConfirmationURL(token)
 	if err != nil {
 		return err
+	}
+	expiresAt := time.Now().Add(emailCommandConfirmationTTL)
+	if err := a.Store.CreateEmailCommandConfirmation(ctx, user.ID, group.ID, action, deliveryMode, service.HashToken(token), expiresAt); err != nil {
+		return fmt.Errorf("save email command confirmation: %w", err)
 	}
 	message := service.EmailMessage{
 		To: user.Email, ReplyTo: a.emailCommandReplyAddress(),
@@ -120,16 +119,9 @@ func (a *App) emailCommandConfirmationURL(token string) (string, error) {
 	if !a.emailConfigured() {
 		return "", errors.New("outbound email is unavailable")
 	}
-	hostname := strings.TrimSpace(a.configSnapshot().Server.FQDN)
-	if hostname == "" || !validPublicHost(hostname) {
-		return "", errors.New("a valid server FQDN is required for email commands")
-	}
-	request := &http.Request{Host: hostname}
-	if a.configSnapshot().Server.SSL.Enabled {
-		request.TLS = &tls.ConnectionState{}
-	}
-	link := a.BuildURL(request, "/server/auth/subscriptions/confirm/"+url.PathEscape(token))
-	if link == "" {
+	link, ok := a.BuildStartupURL("/server/auth/subscriptions/confirm/" + url.PathEscape(token))
+	if !ok {
+		a.Logger.Warn("absolute URL unavailable because no public origin resolved", "purpose", "email command confirmation")
 		return "", errors.New("could not build an absolute email command confirmation URL")
 	}
 	return link, nil

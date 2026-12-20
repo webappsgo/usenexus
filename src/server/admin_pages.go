@@ -7,7 +7,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type adminHelpPageData struct {
@@ -55,9 +54,7 @@ func (a *App) adminHelpPagesPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderAdminHelpPages(w http.ResponseWriter, r *http.Request, settings config.HelpPageConfig, problem, message string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	content := settings.Content["en"]
 	if strings.TrimSpace(content) == "" {

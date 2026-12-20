@@ -366,7 +366,7 @@ func (a *App) reloadConfiguration(ctx context.Context, configPath string) (confi
 	}
 	a.replaceConfig(candidate)
 	if hasChangedPrefix(changed, "server.ssl.letsencrypt") || hasChangedPrefix(changed, "server.features.custom_domains.ssl_renewal_days") {
-		if len(a.installationKey) == 32 {
+		if len(a.installationSecret()) == 32 {
 			a.installCustomDomainACMEManager(a.newCustomDomainACMEManager(candidate))
 		}
 	}
@@ -375,7 +375,7 @@ func (a *App) reloadConfiguration(ctx context.Context, configPath string) (confi
 	if hasChangedPrefix(changed, "server.orgs.enabled") || hasChangedPrefix(changed, "users.enabled") {
 		a.rebuildGraphQLHandler(candidate)
 	}
-	if hasChangedPrefix(changed, "server.scheduler") {
+	if hasChangedPrefix(changed, "scheduler") {
 		a.notifySchedulerConfigChanged()
 	}
 	pending, reasons := a.pendingRestartState()
@@ -428,7 +428,7 @@ func hasChangedPrefix(changed []string, prefix string) bool {
 	return false
 }
 
-func (a *App) configureEmailSender(_ context.Context, candidate *config.Config) {
+func (a *App) configureEmailSender(ctx context.Context, candidate *config.Config) {
 	smtp := candidate.Server.Notifications.Email.SMTP
 	if smtp.Host == "" {
 		a.setEmailSender(nil)
@@ -447,6 +447,16 @@ func (a *App) configureEmailSender(_ context.Context, candidate *config.Config) 
 		from.Email = "no-reply@" + fqdn
 	}
 	sender := service.EmailSender{Config: service.SMTPConfig{Host: smtp.Host, Port: smtp.Port, Username: smtp.Username, Password: smtp.Password, TLS: smtp.TLS, FromName: from.Name, FromEmail: from.Email, FQDN: fqdn}}
+	keys, err := a.LoadActiveDKIMSigningKeys(ctx)
+	if err != nil {
+		if a.Logger != nil {
+			a.Logger.Error("load DKIM signing keys", "error", err)
+		}
+		a.setEmailSender(nil)
+		candidate.Users.RequireEmailVerification = false
+		return
+	}
+	sender.DKIMKeys = keys
 	a.setEmailSender(sender)
 	candidate.Server.Notifications.Email.From = from
 	candidate.Users.RequireEmailVerification = a.EmailVerificationRequested
@@ -461,8 +471,8 @@ func (a *App) applyConfigManagers(ctx context.Context, current, candidate config
 		}
 		return false
 	}
-	torChanged := changedArea("server.tor")
-	i2pChanged := changedArea("server.i2p")
+	torChanged := changedArea("tor")
+	i2pChanged := changedArea("i2p")
 	if torChanged || i2pChanged {
 		if a.overlayManager == nil {
 			return errors.New("overlay manager is unavailable")
@@ -535,6 +545,9 @@ func preserveRestartRequiredSettings(next *config.Config, current config.Config)
 	next.Server.SSL.Key = current.Server.SSL.Key
 	next.Server.SSL.MinVersion = current.Server.SSL.MinVersion
 	next.Database = current.Database
+	next.SMTPIn = current.SMTPIn
+	next.SMTPSubmission = current.SMTPSubmission
+	next.SMTPS = current.SMTPS
 }
 
 func configReloadStatus(pending bool) string {
@@ -548,11 +561,16 @@ func requiresConfigRestart(setting string) bool {
 	switch setting {
 	case "server.address", "server.port", "server.https_port", "server.daemonize", "server.pidfile":
 		return true
+	case "smtp_in", "smtp_submission", "smtps":
+		return true
+	}
+	if strings.HasPrefix(setting, "smtp_in.") || strings.HasPrefix(setting, "smtp_submission.") || strings.HasPrefix(setting, "smtps.") {
+		return true
 	}
 	if strings.HasPrefix(setting, "server.ssl.") {
 		return !strings.HasPrefix(setting, "server.ssl.letsencrypt.")
 	}
-	return strings.HasPrefix(setting, "database.") || strings.HasPrefix(setting, "server.database.")
+	return strings.HasPrefix(setting, "db.") || strings.HasPrefix(setting, "database.") || strings.HasPrefix(setting, "server.database.")
 }
 
 func changedConfigSettings(current, candidate config.Config) []string {
@@ -591,6 +609,9 @@ func collectConfigChanges(left, right reflect.Value, prefix string, result *[]st
 			path := name
 			if prefix != "" {
 				path = prefix + "." + name
+			}
+			if prefix == "server" && (name == "tor" || name == "i2p") {
+				path = name
 			}
 			collectConfigChanges(left.Field(i), right.Field(i), path, result)
 		}

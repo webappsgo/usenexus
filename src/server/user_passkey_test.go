@@ -107,6 +107,7 @@ func TestUserPasskeyPageAndActionsEnforceOwnerSessionAndCSRF(t *testing.T) {
 	f := newUserSecurityFixture(t)
 	page := negotiatedTestRequest(http.MethodGet, "/users/security/passkeys", nil)
 	page.AddCookie(&http.Cookie{Name: userSessionCookie, Value: f.session})
+	page.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: f.csrf})
 	pageResponse := httptest.NewRecorder()
 	f.app.Handler().ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "No passkeys are registered") || !strings.Contains(pageResponse.Body.String(), "registration/start") {

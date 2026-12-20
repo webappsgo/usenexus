@@ -29,6 +29,7 @@ type PasskeyRecord struct {
 type PartialSession struct {
 	AccountType string
 	AccountID   string
+	AuthMethod  string
 	ExpiresAt   time.Time
 }
 
@@ -37,7 +38,13 @@ func (s *Store) CreatePartialSession(ctx context.Context, tokenHash string, sess
 	if tokenHash == "" || (session.AccountType != "admin" && session.AccountType != "user") || session.AccountID == "" || !session.ExpiresAt.After(time.Now()) {
 		return errors.New("invalid partial session")
 	}
-	_, err := s.execWriteServer(ctx, s.Bind(`INSERT INTO partial_sessions (token_hash, account_type, account_id, expires_at) VALUES (?, ?, ?, ?)`), tokenHash, session.AccountType, session.AccountID, session.ExpiresAt.UTC())
+	if session.AuthMethod == "" {
+		session.AuthMethod = "password"
+	}
+	if session.AuthMethod != "password" && session.AuthMethod != "server_token" {
+		return errors.New("invalid partial session authentication method")
+	}
+	_, err := s.execWriteServer(ctx, s.Bind(`INSERT INTO partial_sessions (token_hash, account_type, account_id, expires_at, auth_method) VALUES (?, ?, ?, ?, ?)`), tokenHash, session.AccountType, session.AccountID, session.ExpiresAt.UTC(), session.AuthMethod)
 	if err != nil {
 		return fmt.Errorf("create partial session: %w", err)
 	}
@@ -49,7 +56,7 @@ func (s *Store) CreatePartialSession(ctx context.Context, tokenHash string, sess
 func (s *Store) PartialSessionByHash(ctx context.Context, tokenHash string) (PartialSession, error) {
 	var session PartialSession
 	err := s.Read(ctx, ServerOwner, func(ctx context.Context, db ReadOnlyDatabase) error {
-		return db.QueryRowContext(ctx, s.Bind(`SELECT account_type, account_id, expires_at FROM partial_sessions WHERE token_hash = ? AND expires_at > ?`), tokenHash, time.Now().UTC()).Scan(&session.AccountType, &session.AccountID, &session.ExpiresAt)
+		return db.QueryRowContext(ctx, s.Bind(`SELECT account_type, account_id, expires_at, auth_method FROM partial_sessions WHERE token_hash = ? AND expires_at > ?`), tokenHash, time.Now().UTC()).Scan(&session.AccountType, &session.AccountID, &session.ExpiresAt, &session.AuthMethod)
 	})
 	return session, err
 }
@@ -58,7 +65,7 @@ func (s *Store) PartialSessionByHash(ctx context.Context, tokenHash string) (Par
 func (s *Store) ConsumePartialSession(ctx context.Context, tokenHash string) (PartialSession, error) {
 	var session PartialSession
 	err := s.Write(ctx, ServerOwner, func(ctx context.Context, tx WriteTx) error {
-		if err := tx.QueryRowContext(ctx, s.Bind(`SELECT account_type, account_id, expires_at FROM partial_sessions WHERE token_hash = ? AND expires_at > ?`), tokenHash, time.Now().UTC()).Scan(&session.AccountType, &session.AccountID, &session.ExpiresAt); err != nil {
+		if err := tx.QueryRowContext(ctx, s.Bind(`SELECT account_type, account_id, expires_at, auth_method FROM partial_sessions WHERE token_hash = ? AND expires_at > ?`), tokenHash, time.Now().UTC()).Scan(&session.AccountType, &session.AccountID, &session.ExpiresAt, &session.AuthMethod); err != nil {
 			return err
 		}
 		result, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM partial_sessions WHERE token_hash = ? AND expires_at > ?`), tokenHash, time.Now().UTC())

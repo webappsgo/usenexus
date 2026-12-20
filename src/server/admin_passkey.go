@@ -124,7 +124,7 @@ func (a *App) regularWebAuthnUser(ctx context.Context, account store.User, rpID 
 }
 
 func (a *App) webAuthnUserHandle(userType, userID string) []byte {
-	mac := hmac.New(sha256.New, a.installationKey)
+	mac := hmac.New(sha256.New, a.installationSecret())
 	_, _ = mac.Write([]byte("usenexus-webauthn-user:" + userType + ":" + userID))
 	return mac.Sum(nil)
 }
@@ -180,7 +180,7 @@ func (a *App) adminPasskeyAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) adminPasskeySetupAPI(w http.ResponseWriter, r *http.Request, admin store.Admin) {
 	var input struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 		Name     string `json:"name"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &input); err != nil || !service.VerifyPassword(admin.PasswordHash, input.Password) {
@@ -431,7 +431,7 @@ func (a *App) acknowledgeAdminPasskey(ctx context.Context, adminID string) (bool
 
 func (a *App) adminPasskeyPageAction(w http.ResponseWriter, r *http.Request, admin store.Admin) {
 	session, _, ok := a.currentAdmin(r)
-	if !ok || parseLimitedForm(w, r, 8192) != nil || !a.validSessionCSRF(r, session) {
+	if !ok || parseLimitedForm(w, r, 8192, "current_password") != nil || !a.validSessionCSRF(r, session) {
 		http.Error(w, "The security settings form expired. Reload the page and try again.", http.StatusForbidden)
 		return
 	}
@@ -518,7 +518,7 @@ func (a *App) passkeyLoginChallenge(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		PartialToken string `json:"partial_token"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil && !errors.Is(err, io.EOF) {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid passkey sign-in request.")
@@ -627,7 +627,7 @@ func (a *App) passkeyLoginVerify(w http.ResponseWriter, r *http.Request) {
 			if err != nil {
 				return nil, err
 			}
-			if matchedAdmin.Disabled {
+			if matchedAdmin.Disabled || a.adminRecoveryPending(r.Context(), matchedAdmin.ID) {
 				return nil, errors.New("disabled administrator passkey owner")
 			}
 			matchedRecord = record

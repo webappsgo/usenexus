@@ -57,10 +57,8 @@ func (a *App) adminBackupPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	data := backupAdminPageData{AdminPath: a.configSnapshot().Server.AdminPath, APIVersion: a.configSnapshot().Server.APIVersion, Username: admin.Username, Theme: a.adminPreferenceTheme(r), Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)), ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r)}
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		data.CSRF = cookie.Value
-	}
+	data := backupAdminPageData{AdminPath: a.configSnapshot().Server.AdminPath, APIVersion: a.configSnapshot().Server.APIVersion, Username: admin.Username, Theme: a.adminPreferenceTheme(r), Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)), ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r, a)}
+	data.CSRF = a.adminCSRFCookie(w, r, session)
 	cfg, err := config.Load(a.ConfigPath)
 	if err != nil {
 		a.internalError(w, r, err)
@@ -69,7 +67,7 @@ func (a *App) adminBackupPage(w http.ResponseWriter, r *http.Request) {
 	data.Retention = cfg.Server.Backup.Retention
 	data.Import = cfg.Server.Import
 	data.Restore = cfg.Server.Restore
-	daily := cfg.Server.Scheduler.Tasks["backup_daily"]
+	daily := cfg.Scheduler.Tasks["backup_daily"]
 	data.DailyEnabled = daily.Enabled
 	data.DailySchedule = daily.Schedule
 	data.PasswordConfigured = cfg.Server.Backup.Encryption.Enabled
@@ -77,11 +75,11 @@ func (a *App) adminBackupPage(w http.ResponseWriter, r *http.Request) {
 	data.Warning = r.URL.Query().Get("warning")
 	data.Status = r.URL.Query().Get("status")
 	data.Error = r.URL.Query().Get("error")
-	if settings, exists := cfg.Server.Scheduler.Tasks["backup_hourly"]; exists {
+	if settings, exists := cfg.Scheduler.Tasks["backup_hourly"]; exists {
 		data.HourlyEnabled = settings.Enabled
 	}
 	if r.Method == http.MethodPost {
-		if parseLimitedForm(w, r, 16384) != nil || !a.validSessionCSRF(r, session) {
+		if parseLimitedForm(w, r, 16384, "password") != nil || !a.validSessionCSRF(r, session) {
 			http.Error(w, "The form expired or could not be read.", http.StatusForbidden)
 			return
 		}
@@ -122,7 +120,7 @@ func (a *App) adminBackupSettingsPageAction(w http.ResponseWriter, r *http.Reque
 		http.Redirect(w, r, "/server/auth/login?admin=1", http.StatusSeeOther)
 		return
 	}
-	if parseLimitedForm(w, r, 8192) != nil || !a.validSessionCSRF(r, session) {
+	if parseLimitedForm(w, r, 8192, "password", "current_password", "confirm_password") != nil || !a.validSessionCSRF(r, session) {
 		http.Redirect(w, r, "/server/"+a.configSnapshot().Server.AdminPath+"/backup?error=The+form+expired+or+could+not+be+read", http.StatusSeeOther)
 		return
 	}
@@ -144,13 +142,13 @@ func (a *App) adminBackupSettingsPageAction(w http.ResponseWriter, r *http.Reque
 		err = config.SaveImportSettings(a.ConfigPath, importSettings)
 	}
 	if err == nil {
-		daily := cfg.Server.Scheduler.Tasks["backup_daily"]
+		daily := cfg.Scheduler.Tasks["backup_daily"]
 		daily.Enabled = dailyEnabled
 		daily.Schedule = dailySchedule
 		err = a.updateSchedulerTask("backup_daily", &daily, daily.Enabled)
 	}
 	if err == nil {
-		hourly := cfg.Server.Scheduler.Tasks["backup_hourly"]
+		hourly := cfg.Scheduler.Tasks["backup_hourly"]
 		hourly.Enabled = hourlyEnabled
 		err = a.updateSchedulerTask("backup_hourly", &hourly, hourlyEnabled)
 	}
@@ -422,7 +420,7 @@ func (a *App) adminBackupsAPI(w http.ResponseWriter, r *http.Request) {
 	if strings.HasSuffix(r.URL.Path, "/backup/test") && r.Method == http.MethodPost {
 		var input struct {
 			BackupFile string `json:"backup_file"`
-			Password   string `json:"password"`
+			Password   string `json:"password" secret:"true"`
 		}
 		if err := decodeEmailAdminRequest(w, r, &input); err != nil || input.BackupFile == "" {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid backup_file is required.")
@@ -512,7 +510,7 @@ func (a *App) adminBackupsAPI(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": files, "count": len(files)})
 		case http.MethodPost:
 			var input struct {
-				Password string `json:"password"`
+				Password string `json:"password" secret:"true"`
 			}
 			if err := decodeEmailAdminRequest(w, r, &input); err != nil {
 				writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid backup request.")
@@ -652,7 +650,7 @@ func (a *App) adminBackupSettingsAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if input.Backup.Enabled != nil || input.Backup.Schedule != nil {
-			daily := cfg.Server.Scheduler.Tasks["backup_daily"]
+			daily := cfg.Scheduler.Tasks["backup_daily"]
 			if input.Backup.Enabled != nil {
 				daily.Enabled = *input.Backup.Enabled
 			}
@@ -665,7 +663,7 @@ func (a *App) adminBackupSettingsAPI(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if input.Backup.HourlyEnabled != nil {
-			hourly := cfg.Server.Scheduler.Tasks["backup_hourly"]
+			hourly := cfg.Scheduler.Tasks["backup_hourly"]
 			hourly.Enabled = *input.Backup.HourlyEnabled
 			if err := a.updateSchedulerTask("backup_hourly", &hourly, hourly.Enabled); err != nil {
 				writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Hourly backup settings are invalid or unavailable.")
@@ -703,13 +701,13 @@ func (a *App) adminBackupSettingsAPI(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	updated.Server.Scheduler = a.configSnapshot().Server.Scheduler
+	updated.Scheduler = a.configSnapshot().Scheduler
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"settings": backupAdminSettings(updated)}})
 }
 
 func backupAdminSettings(cfg config.Config) map[string]any {
-	daily := cfg.Server.Scheduler.Tasks["backup_daily"]
-	hourly := cfg.Server.Scheduler.Tasks["backup_hourly"]
+	daily := cfg.Scheduler.Tasks["backup_daily"]
+	hourly := cfg.Scheduler.Tasks["backup_hourly"]
 	return map[string]any{
 		"backup": map[string]any{
 			"enabled":        daily.Enabled,
@@ -741,5 +739,5 @@ func backupRetentionSettings(retention config.BackupRetentionConfig) map[string]
 var backupAdminPageTemplate = template.Must(template.New("backup-admin-page").Parse(`<!doctype html>
 <html lang="{{.Lang}}" dir="{{.Dir}}" class="theme-{{.Theme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>Backup and restore · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/admin.css"></head><body><a class="skip-link" href="#main-content">Skip to main content</a><a class="skip-link" href="#admin-navigation">Skip to navigation</a><input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="Toggle administration navigation"><header class="topbar"><label for="nav-toggle" class="nav-toggle" aria-label="Toggle administration navigation">☰</label><a href="/server/{{.AdminPath}}" class="site-brand">usenexus</a><span class="status status-ok" aria-label="Signed in as {{.Username}}">{{.Username}}</span><form method="post" action="/server/auth/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-secondary" type="submit">Sign out</button></form></header><div class="grid"><nav id="admin-navigation" class="sidebar" aria-label="Administration"><label for="nav-toggle" class="nav-toggle" aria-label="Close administration navigation">Close</label><a class="dropdown-item" href="/server/{{.AdminPath}}">Dashboard</a><strong>Server</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/groups">Groups</a><a class="dropdown-item" href="/server/{{.AdminPath}}/users">Users</a><a class="dropdown-item" href="/server/{{.AdminPath}}/domains">Domains</a><a class="dropdown-item" href="/server/{{.AdminPath}}/scheduler">Scheduler</a><a class="dropdown-item" href="/server/{{.AdminPath}}/email">Email</a><a class="dropdown-item" href="/server/{{.AdminPath}}/backup">Backup</a><a class="dropdown-item" href="/server/{{.AdminPath}}/info">Information</a><strong>Security</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/security/ratelimit">Rate limits</a><a class="dropdown-item" href="/server/{{.AdminPath}}/network/geoip">GeoIP</a><a class="dropdown-item" href="/server/{{.AdminPath}}/logs/audit">Audit log</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peers">NNTP peers</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peer-controls">Peer control review</a></nav><main id="main-content" class="site-main"><div class="container container-lg"><header class="page-header"><h1 class="page-title">Backup and restore</h1></header><p>Signed in as {{.Username}}</p>{{if .Status}}<p role="status">{{.Status}}</p>{{end}}{{if .Error}}<p role="alert" class="error">{{.Error}}</p>{{end}}{{if .Warning}}<p role="status">{{.Warning}}</p>{{end}}{{if and .ComplianceEnabled (not .PasswordConfigured)}}<section class="section-card" aria-labelledby="encryption-warning"><h2 id="encryption-warning">Backup password required</h2><p>Compliance mode requires encrypted backups. Set a backup password before creating one.</p></section>{{else if not .PasswordConfigured}}<section class="section-card" aria-labelledby="encryption-warning"><h2 id="encryption-warning">Backup encryption is not configured</h2><p>Backups are unencrypted and contain server configuration, data, and administrator credentials.</p></section>{{end}}
 <section class="section-card" aria-labelledby="backup-encryption-heading"><h2 id="backup-encryption-heading">Encryption</h2><p>{{if .PasswordConfigured}}Scheduled backups are encrypted. The password is never shown here.{{else}}Encryption is not configured.{{end}}</p><form method="post" action="/server/{{.AdminPath}}/backup/password"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="backup-current-password">Current administrator password</label><input id="backup-current-password" name="current_password" type="password" autocomplete="current-password" required><label for="backup-scheduled-password">New backup encryption password</label><input id="backup-scheduled-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="4096" required><label for="backup-scheduled-password-confirm">Confirm backup encryption password</label><input id="backup-scheduled-password-confirm" name="confirm_password" type="password" autocomplete="new-password" minlength="12" maxlength="4096" required><button class="btn btn-primary" type="submit">Save backup encryption password</button></form>{{if .PasswordConfigured}}{{if not .ComplianceEnabled}}<p>Removing the password affects new backups; existing encrypted archives still need their original passwords.</p><form method="post" action="/server/{{.AdminPath}}/backup/password/remove"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="backup-remove-current-password">Current administrator password</label><input id="backup-remove-current-password" name="current_password" type="password" autocomplete="current-password" required><button class="btn btn-danger" type="submit">Remove scheduled backup password</button></form>{{end}}{{end}}</section>
-<section class="section-card"><h2>Backup schedule and retention</h2><p><a href="/server/{{.AdminPath}}/scheduler">Manage the daily backup schedule</a></p><form method="post" action="/server/{{.AdminPath}}/backup/settings"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="backup.enabled" value="0"><label><input type="checkbox" name="backup.enabled" value="1" {{if .DailyEnabled}}checked{{end}}> Enable scheduled daily backups</label><label for="daily-backup-schedule">Daily backup schedule</label><input id="daily-backup-schedule" name="backup.schedule" value="{{.DailySchedule}}" required><input type="hidden" name="backup.hourly_enabled" value="0"><label><input type="checkbox" name="backup.hourly_enabled" value="1" {{if .HourlyEnabled}}checked{{end}}> Enable hourly cumulative incrementals</label><label for="max-backups">Daily full backups to keep (at least 1)</label><input id="max-backups" name="backup.retention.max_backups" type="number" min="1" max="365" required value="{{.Retention.MaxBackups}}"><label for="keep-weekly">Weekly backups</label><input id="keep-weekly" name="backup.retention.keep_weekly" type="number" min="0" max="52" required value="{{.Retention.KeepWeekly}}"><label for="keep-monthly">Monthly backups</label><input id="keep-monthly" name="backup.retention.keep_monthly" type="number" min="0" max="12" required value="{{.Retention.KeepMonthly}}"><label for="keep-yearly">Yearly backups</label><input id="keep-yearly" name="backup.retention.keep_yearly" type="number" min="0" max="10" required value="{{.Retention.KeepYearly}}"><label for="max-total-size">Maximum total size</label><input id="max-total-size" name="backup.retention.max_total_size" required value="{{.Retention.MaxTotalSize}}"><button type="submit">Save backup settings</button></form><p>Restore limits: maximum archive size {{.Restore.MaxArchiveSize}}, expanded size {{.Restore.MaxExpandedSize}}, files {{.Restore.MaxFiles}}, path length {{.Restore.MaxPathLength}}, file size {{.Restore.MaxFileSize}}, and compression ratio {{.Restore.MaxRatio}}.</p><h3>Import limits</h3><label for="import-max-archive-size">Maximum import archive size</label><input class="input" id="import-max-archive-size" name="import.max_archive_size" required value="{{.Import.MaxArchiveSize}}"><label for="import-max-expanded-size">Maximum expanded import size</label><input class="input" id="import-max-expanded-size" name="import.max_expanded_size" required value="{{.Import.MaxExpandedSize}}"><label for="import-max-files">Maximum import files</label><input class="input" id="import-max-files" name="import.max_files" type="number" min="1" required value="{{.Import.MaxFiles}}"><label for="import-max-file-size">Maximum import file size</label><input class="input" id="import-max-file-size" name="import.max_file_size" required value="{{.Import.MaxFileSize}}"><label for="import-max-ratio">Maximum import compression ratio</label><input class="input" id="import-max-ratio" name="import.max_ratio" type="number" min="1" required value="{{.Import.MaxRatio}}"></section>
-<section class="section-card"><h2>Create backup</h2><p>The archive is verified before it is reported as complete.</p><form method="post" action="/server/{{.AdminPath}}/backup"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="backup-password">Password (optional; encrypts this archive)</label><input id="backup-password" name="password" type="password" autocomplete="new-password" maxlength="4096"><button type="submit">Create and verify backup now</button></form></section><section class="section-card" aria-labelledby="restore-backup-heading"><h2 id="restore-backup-heading">Restore backup</h2><p>The archive is verified before the server enters maintenance. The server restarts after applying the restore.</p>{{if .Files}}<form method="post" action="/server/{{.AdminPath}}/backup/restore"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="restore-backup-file">Backup archive</label><select class="input" id="restore-backup-file" name="backup_file" required>{{range .Files}}<option value="{{.Name}}">{{.Name}} · {{if .Encrypted}}Encrypted{{else}}Unencrypted{{end}}</option>{{end}}</select><label for="restore-backup-password">Backup password (for encrypted archives)</label><input class="input" id="restore-backup-password" name="password" type="password" autocomplete="current-password" maxlength="4096"><label for="restore-new-scheduled-password">New scheduled-backup password (required for encrypted archives)</label><input class="input" id="restore-new-scheduled-password" name="scheduled_backup_password" type="password" autocomplete="new-password" maxlength="4096"><label for="restore-confirmation">Type RESTORE to confirm</label><input class="input" id="restore-confirmation" name="confirm" required autocomplete="off"><button class="btn btn-danger" type="submit">Verify and restore</button></form>{{else}}<p>Create or copy a backup archive before restoring.</p>{{end}}</section><section class="section-card"><h2>Existing backups</h2>{{if .Files}}<div class="table-wrapper"><table class="data-table"><thead><tr><th scope="col">File</th><th scope="col">Type</th><th scope="col">Encryption</th><th scope="col">Size</th><th scope="col">Modified</th><th scope="col">Actions</th></tr></thead><tbody>{{range .Files}}<tr><th scope="row"><a href="/api/{{$.APIVersion}}/server/{{$.AdminPath}}/backup/{{.Name}}/download">{{.Name}}</a></th><td>{{.Type}}</td><td>{{if .Encrypted}}Encrypted{{else}}Unencrypted{{end}}</td><td>{{.Size}} bytes</td><td>{{.ModifiedAt}}</td><td><form method="post" action="/server/{{$.AdminPath}}/backup/{{.Name}}/delete"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button type="submit">Delete backup</button></form></td></tr>{{end}}</tbody></table></div>{{else}}<p>No backup archives are available.</p>{{end}}</section></div></main></div><footer class="admin-footer"><div class="admin-footer-content"><span><a href="/server/{{.AdminPath}}/info">usenexus server information</a></span><span class="admin-footer-separator">·</span><span>Server administration</span></div></footer></body></html>`))
+<section class="section-card" aria-labelledby="backup-schedule-heading"><h2 id="backup-schedule-heading">Backup schedule and retention</h2><p><a href="/server/{{.AdminPath}}/scheduler">Manage the daily backup schedule</a></p><form method="post" action="/server/{{.AdminPath}}/backup/settings"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="backup.enabled" value="0"><label><input type="checkbox" name="backup.enabled" value="1" {{if .DailyEnabled}}checked{{end}}> Enable scheduled daily backups</label><label for="daily-backup-schedule">Daily backup schedule</label><input id="daily-backup-schedule" name="backup.schedule" value="{{.DailySchedule}}" required><input type="hidden" name="backup.hourly_enabled" value="0"><label><input type="checkbox" name="backup.hourly_enabled" value="1" {{if .HourlyEnabled}}checked{{end}}> Enable hourly cumulative incrementals</label><label for="max-backups">Daily full backups to keep (at least 1)</label><input id="max-backups" name="backup.retention.max_backups" type="number" min="1" max="365" required value="{{.Retention.MaxBackups}}"><label for="keep-weekly">Weekly backups</label><input id="keep-weekly" name="backup.retention.keep_weekly" type="number" min="0" max="52" required value="{{.Retention.KeepWeekly}}"><label for="keep-monthly">Monthly backups</label><input id="keep-monthly" name="backup.retention.keep_monthly" type="number" min="0" max="12" required value="{{.Retention.KeepMonthly}}"><label for="keep-yearly">Yearly backups</label><input id="keep-yearly" name="backup.retention.keep_yearly" type="number" min="0" max="10" required value="{{.Retention.KeepYearly}}"><label for="max-total-size">Maximum total size</label><input id="max-total-size" name="backup.retention.max_total_size" required value="{{.Retention.MaxTotalSize}}"><button type="submit">Save backup settings</button></form><p>Restore limits: maximum archive size {{.Restore.MaxArchiveSize}}, expanded size {{.Restore.MaxExpandedSize}}, files {{.Restore.MaxFiles}}, path length {{.Restore.MaxPathLength}}, file size {{.Restore.MaxFileSize}}, and compression ratio {{.Restore.MaxRatio}}.</p><h3>Import limits</h3><label for="import-max-archive-size">Maximum import archive size</label><input class="input" id="import-max-archive-size" name="import.max_archive_size" required value="{{.Import.MaxArchiveSize}}"><label for="import-max-expanded-size">Maximum expanded import size</label><input class="input" id="import-max-expanded-size" name="import.max_expanded_size" required value="{{.Import.MaxExpandedSize}}"><label for="import-max-files">Maximum import files</label><input class="input" id="import-max-files" name="import.max_files" type="number" min="1" required value="{{.Import.MaxFiles}}"><label for="import-max-file-size">Maximum import file size</label><input class="input" id="import-max-file-size" name="import.max_file_size" required value="{{.Import.MaxFileSize}}"><label for="import-max-ratio">Maximum import compression ratio</label><input class="input" id="import-max-ratio" name="import.max_ratio" type="number" min="1" required value="{{.Import.MaxRatio}}"></section>
+<section class="section-card" aria-labelledby="backup-create-heading"><h2 id="backup-create-heading">Create backup</h2><p>The archive is verified before it is reported as complete.</p><form method="post" action="/server/{{.AdminPath}}/backup"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="backup-password">Password (optional; encrypts this archive)</label><input id="backup-password" name="password" type="password" autocomplete="new-password" maxlength="4096"><button type="submit">Create and verify backup now</button></form></section><section class="section-card" aria-labelledby="restore-backup-heading"><h2 id="restore-backup-heading">Restore backup</h2><p>The archive is verified before the server enters maintenance. The server restarts after applying the restore.</p>{{if .Files}}<form method="post" action="/server/{{.AdminPath}}/backup/restore"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="restore-backup-file">Backup archive</label><select class="input" id="restore-backup-file" name="backup_file" required>{{range .Files}}<option value="{{.Name}}">{{.Name}} · {{if .Encrypted}}Encrypted{{else}}Unencrypted{{end}}</option>{{end}}</select><label for="restore-backup-password">Backup password (for encrypted archives)</label><input class="input" id="restore-backup-password" name="password" type="password" autocomplete="current-password" maxlength="4096"><label for="restore-new-scheduled-password">New scheduled-backup password (required for encrypted archives)</label><input class="input" id="restore-new-scheduled-password" name="scheduled_backup_password" type="password" autocomplete="new-password" maxlength="4096"><label for="restore-confirmation">Type RESTORE to confirm</label><input class="input" id="restore-confirmation" name="confirm" required autocomplete="off"><button class="btn btn-danger" type="submit">Verify and restore</button></form>{{else}}<p>Create or copy a backup archive before restoring.</p>{{end}}</section><section class="section-card" aria-labelledby="backup-list-heading"><h2 id="backup-list-heading">Existing backups</h2>{{if .Files}}<div class="table-wrapper"><table class="data-table"><thead><tr><th scope="col">File</th><th scope="col">Type</th><th scope="col">Encryption</th><th scope="col">Size</th><th scope="col">Modified</th><th scope="col">Actions</th></tr></thead><tbody>{{range .Files}}<tr><th scope="row"><a href="/api/{{$.APIVersion}}/server/{{$.AdminPath}}/backup/{{.Name}}/download">{{.Name}}</a></th><td>{{.Type}}</td><td>{{if .Encrypted}}Encrypted{{else}}Unencrypted{{end}}</td><td>{{.Size}} bytes</td><td>{{.ModifiedAt}}</td><td><form method="post" action="/server/{{$.AdminPath}}/backup/{{.Name}}/delete"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button type="submit">Delete backup</button></form></td></tr>{{end}}</tbody></table></div>{{else}}<p>No backup archives are available.</p>{{end}}</section></div></main></div><footer class="admin-footer"><div class="admin-footer-content"><span><a href="/server/{{.AdminPath}}/info">usenexus server information</a></span><span class="admin-footer-separator">·</span><span>Server administration</span></div></footer></body></html>`))

@@ -2,12 +2,9 @@ package server
 
 import (
 	"context"
-	"crypto/hmac"
-	"crypto/sha256"
-	"crypto/tls"
+	"crypto/rand"
 	"database/sql"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html"
@@ -34,60 +31,35 @@ type moderationLinkClaims struct {
 	Expires  int64  `json:"e"`
 }
 
-func (a *App) signModerationLink(claims moderationLinkClaims) (string, error) {
-	if len(a.installationKey) < 32 || claims.QueueID == "" || claims.GroupID == "" || claims.UserID == "" || (claims.Decision != "approved" && claims.Decision != "rejected") || claims.Expires <= time.Now().Unix() {
+func (a *App) issueModerationLink(ctx context.Context, claims moderationLinkClaims) (string, error) {
+	if claims.QueueID == "" || claims.GroupID == "" || claims.UserID == "" || (claims.Decision != "approved" && claims.Decision != "rejected") || claims.Expires <= time.Now().Unix() {
 		return "", errors.New("moderation link claims are invalid")
 	}
-	payload, err := json.Marshal(claims)
-	if err != nil {
+	raw := make([]byte, 32)
+	if _, err := rand.Read(raw); err != nil {
+		return "", fmt.Errorf("generate moderation link: %w", err)
+	}
+	token := base64.RawURLEncoding.EncodeToString(raw)
+	link := store.ModerationLink{QueueID: claims.QueueID, GroupID: claims.GroupID, UserID: claims.UserID, Decision: claims.Decision, Expires: time.Unix(claims.Expires, 0).UTC()}
+	if err := a.Store.CreateModerationLink(ctx, service.HashToken(token), link); err != nil {
 		return "", err
 	}
-	encoded := base64.RawURLEncoding.EncodeToString(payload)
-	mac := hmac.New(sha256.New, a.installationKey)
-	_, _ = mac.Write([]byte(encoded))
-	return encoded + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil)), nil
-}
-
-func (a *App) verifyModerationLink(value string, now time.Time) (moderationLinkClaims, error) {
-	var claims moderationLinkClaims
-	parts := strings.Split(value, ".")
-	if len(parts) != 2 || len(a.installationKey) < 32 {
-		return claims, errors.New("moderation link is invalid")
-	}
-	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
-	if err != nil {
-		return claims, errors.New("moderation link is invalid")
-	}
-	mac := hmac.New(sha256.New, a.installationKey)
-	_, _ = mac.Write([]byte(parts[0]))
-	if !hmac.Equal(signature, mac.Sum(nil)) {
-		return claims, errors.New("moderation link is invalid")
-	}
-	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
-	if err != nil || json.Unmarshal(payload, &claims) != nil || claims.QueueID == "" || claims.GroupID == "" || claims.UserID == "" || (claims.Decision != "approved" && claims.Decision != "rejected") {
-		return moderationLinkClaims{}, errors.New("moderation link is invalid")
-	}
-	if claims.Expires <= now.Unix() {
-		return moderationLinkClaims{}, errors.New("moderation link has expired")
-	}
-	return claims, nil
+	return token, nil
 }
 
 func (a *App) NotifyModerationHeld(ctx context.Context, notice service.ModerationNotice) error {
 	if !a.emailConfigured() {
 		return nil
 	}
+	appURL, absolute := a.BuildAbsoluteURL(nil, "/")
+	if !absolute {
+		a.reportMissingPublicOrigin(ctx, "moderation notification email")
+		return errors.New("public URL is unavailable for moderation notification")
+	}
+	fqdn := a.requestFQDN(nil)
 	moderators, err := a.Store.ListGroupModerators(ctx, notice.GroupID)
 	if err != nil {
 		return err
-	}
-	baseRequest := &http.Request{Host: a.configSnapshot().Server.FQDN}
-	if a.configSnapshot().Server.SSL.Enabled || a.configSnapshot().Server.HTTPSPort > 0 {
-		baseRequest.TLS = &tls.ConnectionState{}
-	}
-	appURL := a.BuildURL(baseRequest, "/")
-	if appURL == "" {
-		return errors.New("public URL is unavailable for moderation notification")
 	}
 	for _, moderator := range moderators {
 		user, err := a.Store.UserByID(ctx, moderator.UserID)
@@ -104,18 +76,18 @@ func (a *App) NotifyModerationHeld(ctx context.Context, notice service.Moderatio
 		links := make(map[string]string, 2)
 		for _, decision := range []string{"approved", "rejected"} {
 			claims := moderationLinkClaims{QueueID: notice.ID, GroupID: notice.GroupID, UserID: user.ID, Decision: decision, Expires: time.Now().Add(moderationLinkTTL).Unix()}
-			token, err := a.signModerationLink(claims)
+			token, err := a.issueModerationLink(ctx, claims)
 			if err != nil {
 				return err
 			}
 			path := "/groups/" + url.PathEscape(notice.GroupName) + "/moderation/" + url.PathEscape(notice.ID) + "/" + decision + "?token=" + url.QueryEscape(token)
-			links[decision] = a.BuildURL(baseRequest, path)
+			links[decision], _ = a.BuildAbsoluteURL(nil, path)
 		}
 		content, _, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).content("moderation_hold")
 		if err != nil {
 			return err
 		}
-		message, err := renderEmailTemplateWithVariables("moderation_hold", content, "", recipient, user.Username, "usenexus", appURL, a.configSnapshot().Server.FQDN, moderationLinkTTL.String(), "", map[string]string{
+		message, err := renderEmailTemplateWithVariables("moderation_hold", content, "", recipient, user.Username, "usenexus", appURL, fqdn, moderationLinkTTL.String(), "", map[string]string{
 			"group_name": notice.GroupName, "message_id": notice.MessageID, "article_subject": notice.Subject,
 			"sender": notice.Sender, "excerpt": notice.Excerpt, "approve_link": links["approved"], "reject_link": links["rejected"],
 		})
@@ -135,47 +107,52 @@ func (a *App) NotifyModerationHeld(ctx context.Context, notice service.Moderatio
 }
 
 func (a *App) groupEmailModeration(w http.ResponseWriter, r *http.Request) {
-	claims, err := a.verifyModerationLink(r.URL.Query().Get("token"), time.Now())
-	if err != nil || claims.QueueID != chi.URLParam(r, "id") || claims.Decision != chi.URLParam(r, "decision") {
-		http.Error(w, "This moderation link is invalid or expired.", http.StatusForbidden)
-		return
-	}
-	group, err := a.Store.GroupByName(r.Context(), chi.URLParam(r, "group"))
-	if err != nil || group.ID != claims.GroupID {
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Referrer-Policy", "no-referrer")
+	if a.Store == nil {
 		http.NotFound(w, r)
 		return
 	}
-	user, err := a.Store.UserByID(r.Context(), claims.UserID)
+	link, err := a.Store.ConsumeModerationLink(r.Context(), service.HashToken(r.URL.Query().Get("token")), time.Now())
+	if err != nil || link.QueueID != chi.URLParam(r, "id") || link.Decision != chi.URLParam(r, "decision") {
+		http.NotFound(w, r)
+		return
+	}
+	group, err := a.Store.GroupByName(r.Context(), chi.URLParam(r, "group"))
+	if err != nil || group.ID != link.GroupID {
+		http.NotFound(w, r)
+		return
+	}
+	user, err := a.Store.UserByID(r.Context(), link.UserID)
 	if err != nil || !user.Verified || user.Suspended {
-		http.Error(w, "This moderator account is no longer active.", http.StatusForbidden)
+		http.NotFound(w, r)
 		return
 	}
 	moderator, err := a.Store.IsGroupModerator(r.Context(), user.ID, group.ID)
 	if err != nil || !moderator {
-		http.Error(w, "This moderator link is no longer authorized.", http.StatusForbidden)
+		http.NotFound(w, r)
 		return
 	}
 	reason := ""
-	if claims.Decision == "rejected" {
+	if link.Decision == "rejected" {
 		reason = "Rejected by a group moderator using the email review link."
 	}
-	item, err := a.Store.ReviewModeration(r.Context(), claims.QueueID, group.ID, claims.Decision, reason)
+	item, err := a.Store.ReviewModeration(r.Context(), link.QueueID, group.ID, link.Decision, reason)
 	if err != nil {
-		http.Error(w, "This article has already been reviewed or is no longer available.", http.StatusConflict)
+		http.NotFound(w, r)
 		return
 	}
-	a.queueWebhookSummary(r.Context(), "article."+claims.Decision, fmt.Sprintf("Article %s %s", item.MessageID, claims.Decision), fmt.Sprintf("Article %s was %s in %s.", item.MessageID, claims.Decision, group.Name), "info")
-	if claims.Decision == "approved" {
+	a.queueWebhookSummary(r.Context(), "article."+link.Decision, fmt.Sprintf("Article %s %s", item.MessageID, link.Decision), fmt.Sprintf("Article %s was %s in %s.", item.MessageID, link.Decision, group.Name), "info")
+	if link.Decision == "approved" {
 		if _, err := a.Store.ProcessArticleFanout(r.Context(), 100); err != nil && a.Logger != nil {
 			a.Logger.Error("process approved moderation article fanout", "message_id", item.MessageID, "error", err)
 		}
 	} else if err := a.notifyRejectedSender(r.Context(), item, reason); err != nil && a.Logger != nil {
 		a.Logger.Error("send moderation rejection email", "message_id", item.MessageID, "error", err)
 	}
-	a.recordAudit(r, audit.Entry{Event: "moderation.article.reviewed", Category: "moderation", Severity: "info", Actor: audit.Actor{Type: "user", ID: user.ID}, Target: map[string]any{"type": "moderation_item", "id": item.ID, "group": group.Name, "message_id": item.MessageID}, Details: map[string]any{"decision": claims.Decision, "reason": reason, "method": "email_link"}, Result: "success"})
+	a.recordAudit(r, audit.Entry{Event: "moderation.article.reviewed", Category: "moderation", Severity: "info", Actor: audit.Actor{Type: "user", ID: user.ID}, Target: map[string]any{"type": "moderation_item", "id": item.ID, "group": group.Name, "message_id": item.MessageID}, Details: map[string]any{"decision": link.Decision, "reason": reason, "method": "email_link"}, Result: "success"})
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-	_ = moderationEmailResultTemplate.Execute(w, struct{ Group, Decision string }{group.Name, claims.Decision})
+	_ = moderationEmailResultTemplate.Execute(w, struct{ Group, Decision string }{group.Name, link.Decision})
 }
 
 func (a *App) notifyRejectedSender(ctx context.Context, item store.ModerationItem, reason string) error {
@@ -190,16 +167,16 @@ func (a *App) notifyRejectedSender(ctx context.Context, item store.ModerationIte
 	if err != nil {
 		return nil
 	}
-	baseRequest := &http.Request{Host: a.configSnapshot().Server.FQDN}
-	if a.configSnapshot().Server.SSL.Enabled || a.configSnapshot().Server.HTTPSPort > 0 {
-		baseRequest.TLS = &tls.ConnectionState{}
+	appURL, absolute := a.BuildAbsoluteURL(nil, "/")
+	if !absolute {
+		a.reportMissingPublicOrigin(ctx, "moderation rejection email")
+		return errors.New("public URL is unavailable for moderation rejection")
 	}
-	appURL := a.BuildURL(baseRequest, "/")
 	content, _, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).content("moderation_rejection")
 	if err != nil {
 		return err
 	}
-	message, err := renderEmailTemplateWithVariables("moderation_rejection", content, "", address.Address, "", "usenexus", appURL, a.configSnapshot().Server.FQDN, "", "", map[string]string{
+	message, err := renderEmailTemplateWithVariables("moderation_rejection", content, "", address.Address, "", "usenexus", appURL, a.requestFQDN(nil), "", "", map[string]string{
 		"group_name": item.GroupName, "message_id": item.MessageID, "article_subject": item.Subject, "reason": reason,
 	})
 	if err != nil {

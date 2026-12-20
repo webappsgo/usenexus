@@ -7,13 +7,13 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
 	"net/mail"
 	"net/netip"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -97,9 +97,9 @@ type authFormData struct {
 }
 
 var authFormTemplate = template.Must(template.New("auth-form").Funcs(serverPageTemplateFuncs()).Parse(`<!doctype html>
-<html lang="{{.PageLang}}" dir="{{.PageDir}}" class="theme-{{.Theme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><title>{{tr .PageLang .Title}} · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/runtime.css?v={{.RuntimeCSSVersion}}"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/public.css"><script defer src="/static/js/app.js"></script></head><body><a class="skip-link" href="#main-content">{{t .PageLang "Skip to main content"}}</a><a class="skip-link" href="#main-navigation">{{t .PageLang "Skip to navigation"}}</a><div id="toast-container" class="toast-container" role="status" aria-label="Notifications" data-toast-duration="{{.ToastDuration}}" data-toast-warning-duration="{{.ToastWarningDuration}}"></div><input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .PageLang "Toggle navigation"}}"><header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="main-navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}"><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .PageLang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link">{{t .PageLang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.GuestCSRF}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div></header><div class="nav-panel" id="nav-panel"><label for="nav-toggle" class="nav-close" aria-label="{{t .PageLang "Close menu"}}">Close</label><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></div><label for="nav-toggle" class="nav-overlay"></label><main id="main-content" class="site-main"><div class="container container-sm"><header class="page-header"><h1 class="page-title">{{tr .PageLang .Title}}</h1></header>{{if .Message}}<p class="alert alert-danger" role="status">{{tr .PageLang .Message}}</p>{{end}}<section class="section-card" aria-labelledby="auth-form-heading"><h2 id="auth-form-heading">{{if .Setup}}{{t .PageLang "Administrator setup"}}{{else}}{{t .PageLang "Sign in"}}{{end}}</h2><form method="post" action="{{.Action}}" autocomplete="on"><input type="hidden" name="csrf_token" value="{{.CSRF}}">{{if .Setup}}<p>{{t .PageLang "Enter the one-time setup token printed by the server on first start."}}</p><div class="form-group"><label for="setup-token">{{t .PageLang "Setup token"}}</label><input class="input" id="setup-token" name="setup_token" type="password" required autocomplete="off"></div><div class="form-group"><label for="email">{{t .PageLang "Administrator email"}}</label><input class="input" id="email" name="email" type="email" required maxlength="254" autocomplete="email"></div><div class="form-group"><label for="username">{{t .PageLang "Administrator username"}}</label><input class="input" id="username" name="username" type="text" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9_-]+" autocomplete="username"></div><div class="form-group"><label for="password">{{t .PageLang "Password"}}</label><input class="input" id="password" name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></div><div class="form-group"><label for="password-confirm">{{t .PageLang "Confirm password"}}</label><input class="input" id="password-confirm" name="password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></div>{{else}}<div class="form-group"><label for="username">{{t .PageLang "Username"}}</label><input class="input" id="username" name="username" type="text" required maxlength="64" autocomplete="username"></div><div class="form-group"><label for="password">{{t .PageLang "Password"}}</label><input class="input" id="password" name="password" type="password" required maxlength="1024" autocomplete="current-password"></div>{{end}}{{if not .Setup}}<button class="btn btn-secondary" id="passkey-login" type="button" data-challenge-url="/api/{{.APIVersion}}/server/auth/passkey/challenge" data-verify-url="/server/auth/passkey/verify">{{t .PageLang "Sign in with a passkey"}}</button><p id="passkey-login-status" role="status" aria-live="polite"></p><noscript><p>{{t .PageLang "Passkey sign-in requires JavaScript support. Password and authenticator sign-in remain available."}}</p></noscript><p><a href="/server/auth/passkey">{{t .PageLang "Open the passkey sign-in page"}}</a></p>{{end}}<button class="btn btn-primary" type="submit">{{if .Setup}}{{t .PageLang "Create administrator"}}{{else}}{{t .PageLang "Sign in"}}{{end}}</button></form>{{if not .Setup}}<p><a href="/">{{t .PageLang "Return to usenexus"}}</a></p>{{end}}</section></div></main><footer class="site-footer"><nav aria-label="{{t .PageLang "Footer"}}"><a href="/server/about">{{t .PageLang "About"}}</a><a href="/server/help">{{t .PageLang "Help"}}</a><a href="/server/privacy">{{t .PageLang "Privacy"}}</a><a href="/server/terms">{{t .PageLang "Terms"}}</a><a href="/server/preferences">{{t .PageLang "common.preferences"}}</a></nav><span>usenexus</span></footer></body></html>`))
+<html lang="{{.PageLang}}" dir="{{.PageDir}}" class="theme-{{.Theme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><title>{{tr .PageLang .Title}} · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/runtime.css?v={{.RuntimeCSSVersion}}"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/public.css"><script defer src="/static/js/app.js"></script></head><body><a class="skip-link" href="#main-content">{{t .PageLang "Skip to main content"}}</a><a class="skip-link" href="#main-navigation">{{t .PageLang "Skip to navigation"}}</a><div id="toast-container" class="toast-container" role="status" aria-label="Notifications" data-toast-duration="{{.ToastDuration}}" data-toast-warning-duration="{{.ToastWarningDuration}}"></div><input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .PageLang "Toggle navigation"}}"><header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="main-navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}"><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .PageLang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link">{{t .PageLang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.GuestCSRF}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div></header><div class="nav-panel" id="nav-panel"><label for="nav-toggle" class="nav-close" aria-label="{{t .PageLang "Close menu"}}">Close</label><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></div><label for="nav-toggle" class="nav-overlay"></label><main id="main-content" class="site-main"><div class="container container-sm"><header class="page-header"><h1 class="page-title">{{tr .PageLang .Title}}</h1></header>{{if .Message}}<p class="alert alert-danger" role="status">{{tr .PageLang .Message}}</p>{{end}}<section class="section-card" aria-labelledby="auth-form-heading"><h2 id="auth-form-heading">{{if .Setup}}{{t .PageLang "Administrator setup"}}{{else}}{{t .PageLang "Sign in"}}{{end}}</h2><form method="post" action="{{.Action}}" autocomplete="on"><input type="hidden" name="csrf_token" value="{{.CSRF}}">{{if .Setup}}<p>{{t .PageLang "Enter the one-time setup token printed by the server on first start."}}</p><div class="form-group"><label for="setup-token">{{t .PageLang "Setup token"}}</label><input class="input" id="setup-token" name="setup_token" type="password" required autocomplete="off"></div><div class="form-group"><label for="email">{{t .PageLang "Administrator email"}}</label><input class="input" id="email" name="email" type="email" required maxlength="254" autocomplete="email"></div><div class="form-group"><label for="username">{{t .PageLang "Administrator username"}}</label><input class="input" id="username" name="username" type="text" required minlength="3" maxlength="64" pattern="[a-zA-Z0-9_-]+" autocomplete="username"></div><div class="form-group"><label for="password">{{t .PageLang "Password"}}</label><input class="input" id="password" name="password" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></div><div class="form-group"><label for="password-confirm">{{t .PageLang "Confirm password"}}</label><input class="input" id="password-confirm" name="password_confirm" type="password" required minlength="12" maxlength="1024" autocomplete="new-password"></div>{{else}}<div class="form-group"><label for="username">{{t .PageLang "Username"}}</label><input class="input" id="username" name="username" type="text" maxlength="64" autocomplete="username"></div><div class="form-group"><label for="password">{{t .PageLang "Password"}}</label><input class="input" id="password" name="password" type="password" maxlength="1024" autocomplete="current-password"></div>{{end}}{{if not .Setup}}<div class="form-group"><label for="server-token">{{t .PageLang "Operator token"}}</label><input class="input" id="server-token" name="server_token" type="password" maxlength="256" autocomplete="off"></div><button class="btn btn-secondary" id="passkey-login" type="button" data-challenge-url="/api/{{.APIVersion}}/server/auth/passkey/challenge" data-verify-url="/server/auth/passkey/verify">{{t .PageLang "Sign in with a passkey"}}</button><p id="passkey-login-status" role="status" aria-live="polite"></p><noscript><p>{{t .PageLang "Passkey sign-in requires JavaScript support. Password and authenticator sign-in remain available."}}</p></noscript><p><a href="/server/auth/passkey">{{t .PageLang "Open the passkey sign-in page"}}</a></p>{{end}}<button class="btn btn-primary" type="submit">{{if .Setup}}{{t .PageLang "Create administrator"}}{{else}}{{t .PageLang "Sign in"}}{{end}}</button></form></section></div></main><footer class="site-footer"><nav aria-label="{{t .PageLang "Footer"}}"><a href="/server/about">{{t .PageLang "About"}}</a><a href="/server/help">{{t .PageLang "Help"}}</a><a href="/server/privacy">{{t .PageLang "Privacy"}}</a><a href="/server/terms">{{t .PageLang "Terms"}}</a><a href="/server/preferences">{{t .PageLang "common.preferences"}}</a></nav><span>usenexus</span></footer></body></html>`))
 
-var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse(`<!doctype html><html lang="{{.PageLang}}" dir="{{.PageDir}}" class="theme-{{.Theme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><title>Administration · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/admin.css"></head><body><a class="skip-link" href="#main-content">Skip to main content</a><a class="skip-link" href="#admin-navigation">Skip to navigation</a><input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="Toggle administration navigation"><header class="topbar"><label for="nav-toggle" class="nav-toggle" aria-label="Toggle administration navigation">☰</label><a href="/server/{{.AdminPath}}" class="site-brand">usenexus</a><span class="status status-ok" aria-label="Signed in as {{.Username}}">{{.Username}}</span><form method="post" action="/server/auth/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-secondary" type="submit">Sign out</button></form></header><div class="grid"><nav id="admin-navigation" class="sidebar" aria-label="Administration"><label for="nav-toggle" class="nav-toggle" aria-label="Close administration navigation">Close</label><a class="dropdown-item" href="/server/{{.AdminPath}}">Dashboard</a><strong>Server</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/groups">Groups</a><a class="dropdown-item" href="/server/{{.AdminPath}}/users">Users</a><a class="dropdown-item" href="/server/{{.AdminPath}}/domains">Domains</a><a class="dropdown-item" href="/server/{{.AdminPath}}/scheduler">Scheduler</a><a class="dropdown-item" href="/server/{{.AdminPath}}/email">Email</a><a class="dropdown-item" href="/server/{{.AdminPath}}/backup">Backup</a><a class="dropdown-item" href="/server/{{.AdminPath}}/info">Information</a><strong>Security</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/security/ratelimit">Rate limits</a><a class="dropdown-item" href="/server/{{.AdminPath}}/network/geoip">GeoIP</a><a class="dropdown-item" href="/server/{{.AdminPath}}/logs/audit">Audit log</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peers">NNTP peers</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peer-controls">Peer control review</a></nav><main id="main-content" class="site-main"><div class="container container-lg"><header class="page-header"><h1 class="page-title">Server administration</h1></header><section class="section-card" aria-labelledby="dashboard-status"><h2 id="dashboard-status">Server status</h2><p>Signed in as {{.Username}}</p><dl><dt>Status</dt><dd>{{.HealthStatus}}</dd><dt>Uptime</dt><dd>{{.Uptime}}</dd><dt>HTTP requests in the last 24 hours</dt><dd>{{.Requests24h}}</dd><dt>HTTP 5xx responses in the last 24 hours</dt><dd>{{.Errors24h}}</dd></dl></section><section class="section-card" aria-labelledby="dashboard-restart"><h2 id="dashboard-restart">Restart server</h2><p>Restart the service after current requests finish. The service manager will start it again.</p><form method="post" action="/server/{{.AdminPath}}/restart"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label>Type RESTART to confirm <input class="input" name="confirm" required autocomplete="off"></label><button class="btn btn-secondary" type="submit">Restart server</button></form></section><section class="section-card" aria-labelledby="dashboard-scheduled"><h2 id="dashboard-scheduled">Scheduled tasks</h2>{{if .Scheduled}}<ul>{{range .Scheduled}}<li><a href="/server/{{$.AdminPath}}/scheduler/{{.ID}}">{{.Label}}</a> — {{.Status}} — next run {{.NextRun}}</li>{{end}}</ul>{{else}}<p>No upcoming scheduled tasks are available.</p>{{end}}<p><a href="/server/{{.AdminPath}}/scheduler">View all scheduled tasks</a></p></section><section class="section-card" aria-labelledby="dashboard-groups"><h2 id="dashboard-groups">Groups</h2>{{if .Groups}}<ul>{{range .Groups}}<li><a href="/groups/{{.Name}}">{{.Name}}</a> — {{.Visibility}} — articles {{.ArticleLow}}–{{.ArticleHigh}}</li>{{end}}</ul>{{else}}<p>No groups have been created.</p>{{end}}</section><section class="section-card" aria-labelledby="dashboard-listeners"><h2 id="dashboard-listeners">Listeners</h2><ul><li>HTTP: {{.HTTPAddress}}</li><li>NNTP: {{.NNTPAddress}}</li><li>NNTPS: {{.NNTPSAddress}}</li><li>SMTP inbound: {{.SMTPAddress}}</li></ul></section><section class="section-card" aria-labelledby="dashboard-server"><h2 id="dashboard-server">Server</h2><ul><li><a href="/server/healthz">Health</a></li><li><a href="/server/{{.AdminPath}}/info">Server information</a></li><li><a href="/server/{{.AdminPath}}/groups">Group management</a></li><li><a href="/server/{{.AdminPath}}/roles">Regular-user roles</a></li><li><a href="/server/{{.AdminPath}}/scheduler">Scheduled tasks</a></li><li><a href="/server/{{.AdminPath}}/peers">NNTP peers</a></li><li><a href="/server/{{.AdminPath}}/security/ratelimit">Security and rate limits</a></li><li><a href="/server/{{.AdminPath}}/network/geoip">GeoIP country controls</a></li><li><a href="/api/{{.APIVersion}}/server/swagger">OpenAPI</a></li>{{if .EmailEnabled}}<li><a href="/server/{{.AdminPath}}/email/templates">Email templates</a></li><li><a href="/server/{{.AdminPath}}/email">Email and SMTP settings</a></li>{{else}}<li>Email features are disabled. <a href="/server/{{.AdminPath}}/email">Configure SMTP</a>.</li>{{end}}</ul></section></div></main></div><footer class="admin-footer"><div class="admin-footer-content"><span><a href="/server/{{.AdminPath}}/info">usenexus server information</a></span><span class="admin-footer-separator">·</span><span>Server administration</span></div></footer></body></html>`))
+var adminDashboardTemplate = template.Must(template.New("admin-dashboard").Parse(`<!doctype html><html lang="{{.PageLang}}" dir="{{.PageDir}}" class="theme-{{.Theme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="dark light"><title>Administration · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/admin.css"></head><body><a class="skip-link" href="#main-content">Skip to main content</a><a class="skip-link" href="#admin-navigation">Skip to navigation</a><input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="Toggle administration navigation"><header class="topbar"><label for="nav-toggle" class="nav-toggle" aria-label="Toggle administration navigation">☰</label><a href="/server/{{.AdminPath}}" class="site-brand">usenexus</a><span class="status status-ok" aria-label="Signed in as {{.Username}}">{{.Username}}</span><form method="post" action="/server/auth/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-secondary" type="submit">Sign out</button></form></header><div class="grid"><nav id="admin-navigation" class="sidebar" aria-label="Administration"><label for="nav-toggle" class="nav-toggle" aria-label="Close administration navigation">Close</label><a class="dropdown-item" href="/server/{{.AdminPath}}">Dashboard</a><strong>Server</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/groups">Groups</a><a class="dropdown-item" href="/server/{{.AdminPath}}/users">Users</a><a class="dropdown-item" href="/server/{{.AdminPath}}/domains">Domains</a><a class="dropdown-item" href="/server/{{.AdminPath}}/scheduler">Scheduler</a><a class="dropdown-item" href="/server/{{.AdminPath}}/email">Email</a><a class="dropdown-item" href="/server/{{.AdminPath}}/backup">Backup</a><a class="dropdown-item" href="/server/{{.AdminPath}}/info">Information</a><strong>Security</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/security/ratelimit">Rate limits</a><a class="dropdown-item" href="/server/{{.AdminPath}}/network/geoip">GeoIP</a><a class="dropdown-item" href="/server/{{.AdminPath}}/logs/audit">Audit log</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peers">NNTP peers</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peer-controls">Peer control review</a></nav><main id="main-content" class="site-main"><div class="container container-lg"><header class="page-header"><h1 class="page-title">Server administration</h1></header><section class="section-card" aria-labelledby="dashboard-status"><h2 id="dashboard-status">Server status</h2><p>Signed in as {{.Username}}</p><dl><dt>Status</dt><dd>{{.HealthStatus}}</dd><dt>Uptime</dt><dd>{{.Uptime}}</dd><dt>HTTP requests in the last 24 hours</dt><dd>{{.Requests24h}}</dd><dt>HTTP 5xx responses in the last 24 hours</dt><dd>{{.Errors24h}}</dd></dl></section><section class="section-card" aria-labelledby="dashboard-restart"><h2 id="dashboard-restart">Restart server</h2><p>Restart the service after current requests finish. The service manager will start it again.</p><form method="post" action="/server/{{.AdminPath}}/restart"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label>Type RESTART to confirm <input class="input" name="confirm" required autocomplete="off"></label><button class="btn btn-secondary" type="submit">Restart server</button></form></section><section class="section-card" aria-labelledby="dashboard-scheduled"><h2 id="dashboard-scheduled">Scheduled tasks</h2>{{if .Scheduled}}<ul>{{range .Scheduled}}<li><a href="/server/{{$.AdminPath}}/scheduler/{{.ID}}">{{.Label}}</a> — {{.Status}} — next run {{.NextRun}}</li>{{end}}</ul>{{else}}<p>No upcoming scheduled tasks are available.</p>{{end}}<p><a href="/server/{{.AdminPath}}/scheduler">View all scheduled tasks</a></p></section><section class="section-card" aria-labelledby="dashboard-groups"><h2 id="dashboard-groups">Groups</h2>{{if .Groups}}<ul>{{range .Groups}}<li><a href="/groups/{{.Name}}">{{.Name}}</a> — {{.Visibility}} — articles {{.ArticleLow}}–{{.ArticleHigh}}</li>{{end}}</ul>{{else}}<p>No groups have been created.</p>{{end}}</section><section class="section-card" aria-labelledby="dashboard-listeners"><h2 id="dashboard-listeners">Listeners</h2><ul><li>HTTP: {{.HTTPAddress}}</li><li>NNTP: {{.NNTPAddress}}</li><li>NNTPS: {{.NNTPSAddress}}</li><li>SMTP listeners: {{.SMTPAddress}}</li></ul></section><section class="section-card" aria-labelledby="dashboard-server"><h2 id="dashboard-server">Server</h2><ul><li><a href="/server/healthz">Health</a></li><li><a href="/server/{{.AdminPath}}/info">Server information</a></li><li><a href="/server/{{.AdminPath}}/groups">Group management</a></li><li><a href="/server/{{.AdminPath}}/roles">Regular-user roles</a></li><li><a href="/server/{{.AdminPath}}/scheduler">Scheduled tasks</a></li><li><a href="/server/{{.AdminPath}}/peers">NNTP peers</a></li><li><a href="/server/{{.AdminPath}}/security/ratelimit">Security and rate limits</a></li><li><a href="/server/{{.AdminPath}}/network/geoip">GeoIP country controls</a></li><li><a href="/api/{{.APIVersion}}/server/swagger">OpenAPI</a></li>{{if .EmailEnabled}}<li><a href="/server/{{.AdminPath}}/email/templates">Email templates</a></li><li><a href="/server/{{.AdminPath}}/email">Email and SMTP settings</a></li>{{else}}<li>Email features are disabled. <a href="/server/{{.AdminPath}}/email">Configure SMTP</a>.</li>{{end}}</ul></section></div></main></div><footer class="admin-footer"><div class="admin-footer-content"><span><a href="/server/{{.AdminPath}}/info">usenexus server information</a></span><span class="admin-footer-separator">·</span><span>Server administration</span></div></footer></body></html>`))
 
 var authTwoFactorTemplate = template.Must(template.New("auth-two-factor").Funcs(serverPageTemplateFuncs()).Parse(`<!doctype html>
 <html lang="{{.PageLang}}" dir="{{.PageDir}}" class="theme-{{.Theme}}">
@@ -111,11 +111,11 @@ var authTwoFactorTemplate = template.Must(template.New("auth-two-factor").Funcs(
 </head>
 <body>
   
-  <a class="skip-link" href="#main-content">{{t .PageLang "Skip to main content"}}</a><a class="skip-link" href="#main-navigation">{{t .PageLang "Skip to navigation"}}</a>
+  <a class="skip-link" href="#main-content">{{t .PageLang "Skip to main content"}}</a><a class="skip-link" href="#navigation">{{t .PageLang "Skip to navigation"}}</a>
   {{.ConsentBanner}}{{.AnnouncementBanners}}
   <div id="toast-container" class="toast-container" role="status" aria-label="Notifications" data-toast-duration="{{.ToastDuration}}" data-toast-warning-duration="{{.ToastWarningDuration}}"></div>
   <input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .PageLang "Toggle navigation"}}">
-  <header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="main-navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}"><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .PageLang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link" aria-label="{{t .PageLang "common.preferences"}}">{{t .PageLang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.GuestCSRF}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header>
+  <header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}"><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .PageLang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link" aria-label="{{t .PageLang "common.preferences"}}">{{t .PageLang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.GuestCSRF}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header>
   <div class="nav-panel" id="nav-panel"><label for="nav-toggle" class="nav-close" aria-label="{{t .PageLang "Close menu"}}">{{t .PageLang "Close menu"}}</label><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></div><label for="nav-toggle" class="nav-overlay"></label>
   <main id="main-content" class="site-main"><div class="container container-sm"><header class="page-header"><h1 class="page-title">{{t .PageLang "Verify sign in"}}</h1></header>{{if .Message}}<p class="alert alert-danger" role="status">{{tr .PageLang .Message}}</p>{{end}}<section class="section-card" aria-labelledby="two-factor-details-heading"><h2 id="two-factor-details-heading">{{t .PageLang "Verify your identity"}}</h2><p>{{t .PageLang "Enter an authenticator code, recovery key, or use a registered passkey to continue."}}</p><button class="btn btn-secondary" id="passkey-login" type="button" data-challenge-url="/api/{{.APIVersion}}/server/auth/passkey/challenge" data-verify-url="/server/auth/passkey/verify">{{t .PageLang "Use a passkey"}}</button><p id="passkey-login-status" role="status" aria-live="polite"></p><noscript><p>{{t .PageLang "Use the authenticator code or recovery key form below when JavaScript is unavailable."}}</p></noscript><form method="post" action="/server/auth/2fa"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="two-factor-code">{{t .PageLang "Authenticator code"}}</label><input class="input" id="two-factor-code" name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="64" required><button class="btn btn-primary" type="submit">{{t .PageLang "Verify"}}</button></form><form method="post" action="/server/auth/recovery/use"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label for="recovery-key">{{t .PageLang "Recovery key"}}</label><input class="input" id="recovery-key" name="recovery_key" autocomplete="off" maxlength="64" required><button class="btn btn-secondary" type="submit">{{t .PageLang "Use recovery key"}}</button></form></section></div></main>
   <footer class="site-footer">{{.FooterHTML}}<nav aria-label="{{t .PageLang "Footer"}}"><a href="/server/about">{{t .PageLang "About"}}</a><a href="/server/help">{{t .PageLang "Help"}}</a><a href="/server/privacy">{{t .PageLang "Privacy"}}</a><a href="/server/terms">{{t .PageLang "Terms"}}</a><a href="/server/preferences">{{t .PageLang "common.preferences"}}</a></nav><span>usenexus · {{t .PageLang "Self-hosted Usenet and mailing-list bridge"}}</span></footer>
@@ -128,7 +128,7 @@ func (a *App) passkeyLoginPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/server/"+a.configSnapshot().Server.AdminPath, http.StatusSeeOther)
 		return
 	}
-	csrf, err := service.NewSecret(32)
+	csrf, err := a.newCSRFToken(r.Context())
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -143,7 +143,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/server/"+a.configSnapshot().Server.AdminPath, http.StatusSeeOther)
 			return
 		}
-		csrf, err := service.NewSecret(32)
+		csrf, err := a.newCSRFToken(r.Context())
 		if err != nil {
 			a.internalError(w, r, err)
 			return
@@ -156,7 +156,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		a.renderAuthForm(w, r, authFormData{Title: "Administrator sign in", Action: action, CSRF: csrf, TOTPRequired: true}, true)
 		return
 	}
-	if err := parseLimitedForm(w, r, 8192); err != nil {
+	if err := parseLimitedForm(w, r, 8192, "password"); err != nil {
 		a.authFailure(w, r, "The form could not be read. Please try again.", false)
 		return
 	}
@@ -166,8 +166,13 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	remote := a.clientIP(r)
-	username := nameutil.Normalize(r.FormValue("username"))
-	loginKey := remote + "\x00" + strings.ToLower(username)
+	serverToken := r.FormValue("server_token")
+	username := strings.TrimSpace(r.FormValue("username"))
+	loginIdentity := strings.ToLower(username)
+	if serverToken != "" {
+		loginIdentity = "operator-token"
+	}
+	loginKey := remote + "\x00" + loginIdentity
 	allowed, retry := a.allowLogin(loginKey)
 	if !allowed {
 		a.recordLoginFailureAndMaybeBlock(r, loginKey)
@@ -178,9 +183,14 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 		a.authFailure(w, r, "Too many sign-in attempts. Try again later.", false, http.StatusTooManyRequests)
 		return
 	}
+	if serverToken != "" {
+		a.loginWithOperatorToken(w, r, serverToken, loginKey)
+		return
+	}
 	password := r.FormValue("password")
-	admin, err := a.Store.AdminByUsername(r.Context(), username)
-	if err == nil && !admin.Disabled {
+	admin, err := a.Store.AdminByIdentifier(r.Context(), username)
+	recoveryPending := err == nil && a.adminRecoveryPending(r.Context(), admin.ID)
+	if err == nil && !admin.Disabled && !recoveryPending {
 		lock, locked, lockErr := a.accountLoginLock(r.Context(), r, "admin", admin.ID)
 		if lockErr != nil {
 			a.internalError(w, r, lockErr)
@@ -194,7 +204,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	valid := false
 	if err == nil {
-		valid = service.VerifyPassword(admin.PasswordHash, password) && !admin.Disabled
+		valid = service.VerifyPassword(admin.PasswordHash, password) && !admin.Disabled && !recoveryPending
 	} else {
 		_ = service.VerifyPassword(a.dummyPasswordHash, password)
 	}
@@ -204,7 +214,7 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	}
 	if !valid {
 		a.recordAuthentication("password", "failed")
-		if err == nil && !admin.Disabled {
+		if err == nil && !admin.Disabled && !recoveryPending {
 			if _, _, lockErr := a.recordAccountLoginFailure(r, "admin", admin.ID); lockErr != nil {
 				a.Logger.Warn("record administrator login failure", "error", lockErr)
 			}
@@ -246,14 +256,74 @@ func (a *App) login(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/server/"+a.configSnapshot().Server.AdminPath, http.StatusSeeOther)
 }
 
-func (a *App) issuePartialSession(w http.ResponseWriter, r *http.Request, accountType, accountID string) error {
+func (a *App) loginWithOperatorToken(w http.ResponseWriter, r *http.Request, token, loginKey string) {
+	if subtleCompare(a.operatorTokenValue(), token) != 1 {
+		a.recordAuthentication("server_token", "failed")
+		a.recordLoginFailureAndMaybeBlock(r, loginKey)
+		a.recordAudit(r, audit.Entry{Event: "admin.login_failed", Category: "authentication", Severity: "warn", Actor: audit.Actor{Type: "anonymous"}, Result: "failure", Details: map[string]any{"reason": "invalid_credentials"}})
+		a.authFailure(w, r, "Invalid credentials.", true)
+		return
+	}
+	admin, err := a.Store.PrimaryAdmin(r.Context())
+	if err != nil {
+		if !errors.Is(err, sql.ErrNoRows) {
+			a.internalError(w, r, err)
+			return
+		}
+		a.recordAuthentication("server_token", "failed")
+		a.recordLoginFailureAndMaybeBlock(r, loginKey)
+		a.authFailure(w, r, "Invalid credentials.", true)
+		return
+	}
+	if admin.Disabled || a.adminRecoveryPending(r.Context(), admin.ID) {
+		a.recordAuthentication("server_token", "failed")
+		a.recordLoginFailureAndMaybeBlock(r, loginKey)
+		a.authFailure(w, r, "Invalid credentials.", true)
+		return
+	}
+	a.clearLoginFailure(loginKey)
+	if err := a.Store.ClearAccountLoginFailures(r.Context(), "admin", admin.ID); err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	passkeys, err := a.Store.AdminPasskeys(r.Context(), admin.ID)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	a.recordAuthentication("server_token", "success")
+	if len(admin.TOTPSecret) > 0 || len(passkeys) > 0 {
+		if err := a.issuePartialSession(w, r, "admin", admin.ID, "server_token"); err != nil {
+			a.internalError(w, r, err)
+			return
+		}
+		if strings.HasPrefix(r.URL.Path, "/api/") {
+			return
+		}
+		http.Redirect(w, r, "/server/auth/2fa", http.StatusSeeOther)
+		return
+	}
+	if err := a.startSessionWithAuthMethod(w, r, admin, "server_token"); err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	a.recordAudit(r, audit.Entry{Event: "admin.login", Category: "authentication", Severity: "info", Actor: audit.Actor{Type: "admin", ID: admin.ID}, Result: "success", Details: map[string]any{"auth_method": "server_token", "mfa_used": false}})
+	a.notifyOtherAdminsOfLogin(r.Context(), admin)
+	http.Redirect(w, r, "/server/"+a.configSnapshot().Server.AdminPath, http.StatusSeeOther)
+}
+
+func (a *App) issuePartialSession(w http.ResponseWriter, r *http.Request, accountType, accountID string, authMethods ...string) error {
 	token, err := service.NewSecret(32)
 	if err != nil {
 		return err
 	}
 	ttl := a.partialSessionDuration()
 	expires := time.Now().Add(ttl)
-	if err := a.Store.CreatePartialSession(r.Context(), service.HashToken(token), store.PartialSession{AccountType: accountType, AccountID: accountID, ExpiresAt: expires}); err != nil {
+	authMethod := "password"
+	if len(authMethods) > 0 && authMethods[0] != "" {
+		authMethod = authMethods[0]
+	}
+	if err := a.Store.CreatePartialSession(r.Context(), service.HashToken(token), store.PartialSession{AccountType: accountType, AccountID: accountID, AuthMethod: authMethod, ExpiresAt: expires}); err != nil {
 		return err
 	}
 	a.recordAudit(r, audit.Entry{Event: "auth.partial_token_issued", Category: "authentication", Severity: "info", Actor: audit.Actor{Type: accountType, ID: accountID}, Result: "success"})
@@ -280,7 +350,8 @@ func (a *App) adminAPILogin(w http.ResponseWriter, r *http.Request, identifier, 
 		a.internalError(w, r, err)
 		return
 	}
-	if err == nil && !admin.Disabled {
+	recoveryPending := err == nil && a.adminRecoveryPending(r.Context(), admin.ID)
+	if err == nil && !admin.Disabled && !recoveryPending {
 		lock, locked, lockErr := a.accountLoginLock(r.Context(), r, "admin", admin.ID)
 		if lockErr != nil {
 			a.internalError(w, r, lockErr)
@@ -292,8 +363,8 @@ func (a *App) adminAPILogin(w http.ResponseWriter, r *http.Request, identifier, 
 			return
 		}
 	}
-	if err != nil || !service.VerifyPassword(admin.PasswordHash, password) {
-		if err == nil && !admin.Disabled {
+	if err != nil || admin.Disabled || recoveryPending || !service.VerifyPassword(admin.PasswordHash, password) {
+		if err == nil && !admin.Disabled && !recoveryPending {
 			if _, _, lockErr := a.recordAccountLoginFailure(r, "admin", admin.ID); lockErr != nil {
 				a.Logger.Warn("record administrator login failure", "error", lockErr)
 			}
@@ -325,7 +396,7 @@ func (a *App) adminAPILogin(w http.ResponseWriter, r *http.Request, identifier, 
 func (a *App) authTwoFactor(w http.ResponseWriter, r *http.Request) {
 	api := strings.HasPrefix(r.URL.Path, "/api/")
 	if r.Method == http.MethodGet && !api {
-		csrf, err := service.NewSecret(32)
+		csrf, err := a.newCSRFToken(r.Context())
 		if err != nil {
 			a.internalError(w, r, err)
 			return
@@ -343,7 +414,7 @@ func (a *App) authTwoFactor(w http.ResponseWriter, r *http.Request) {
 			PartialToken string `json:"partial_token"`
 			Code         string `json:"code"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&input) != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid verification request.")
@@ -387,8 +458,8 @@ func (a *App) authTwoFactor(w http.ResponseWriter, r *http.Request) {
 	switch session.AccountType {
 	case "admin":
 		admin, getErr := a.Store.AdminByID(r.Context(), session.AccountID)
-		if getErr == nil && !admin.Disabled && len(admin.TOTPSecret) > 0 {
-			secret, decryptErr := service.DecryptSecret(a.installationKey, admin.TOTPSecret)
+		if getErr == nil && !admin.Disabled && !a.adminRecoveryPending(r.Context(), admin.ID) && len(admin.TOTPSecret) > 0 {
+			secret, _, decryptErr := a.decryptInstallationSecret(r.Context(), admin.TOTPSecret)
 			if decryptErr != nil {
 				a.internalError(w, r, decryptErr)
 				return
@@ -405,7 +476,7 @@ func (a *App) authTwoFactor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !valid {
-		if session.AccountType == "admin" || session.AccountType == "user" {
+		if (session.AccountType == "admin" && !a.adminRecoveryPending(r.Context(), session.AccountID)) || session.AccountType == "user" {
 			if _, _, lockErr := a.recordAccountLoginFailure(r, session.AccountType, session.AccountID); lockErr != nil {
 				a.internalError(w, r, lockErr)
 				return
@@ -452,7 +523,7 @@ func (a *App) authTwoFactor(w http.ResponseWriter, r *http.Request) {
 	}
 	if session.AccountType == "admin" {
 		admin, getErr := a.Store.AdminByID(r.Context(), session.AccountID)
-		if getErr != nil || a.startSession(w, r, admin) != nil {
+		if getErr != nil || a.startSessionWithAuthMethod(w, r, admin, consumed.AuthMethod) != nil {
 			a.internalError(w, r, errors.New("could not establish administrator session"))
 			return
 		}
@@ -477,7 +548,7 @@ func (a *App) authRecoveryUse(w http.ResponseWriter, r *http.Request) {
 			PartialToken string `json:"partial_token"`
 			RecoveryKey  string `json:"recovery_key"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+		decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 		decoder.DisallowUnknownFields()
 		if decoder.Decode(&input) != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid recovery request.")
@@ -520,7 +591,9 @@ func (a *App) authRecoveryUse(w http.ResponseWriter, r *http.Request) {
 	var valid bool
 	switch session.AccountType {
 	case "admin":
-		valid, err = a.Store.ConsumeRecoveryKey(r.Context(), session.AccountID, service.HashToken(recovery))
+		if !a.adminRecoveryPending(r.Context(), session.AccountID) {
+			valid, err = a.Store.ConsumeRecoveryKey(r.Context(), session.AccountID, service.HashToken(recovery))
+		}
 	case "user":
 		valid, err = a.Store.ConsumeUserRecoveryKey(r.Context(), session.AccountID, service.HashToken(recovery))
 	default:
@@ -531,7 +604,7 @@ func (a *App) authRecoveryUse(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !valid {
-		if session.AccountType == "admin" || session.AccountType == "user" {
+		if (session.AccountType == "admin" && !a.adminRecoveryPending(r.Context(), session.AccountID)) || session.AccountType == "user" {
 			if _, _, lockErr := a.recordAccountLoginFailure(r, session.AccountType, session.AccountID); lockErr != nil {
 				a.internalError(w, r, lockErr)
 				return
@@ -568,7 +641,7 @@ func (a *App) authRecoveryUse(w http.ResponseWriter, r *http.Request) {
 	}
 	if session.AccountType == "admin" {
 		admin, getErr := a.Store.AdminByID(r.Context(), session.AccountID)
-		if getErr != nil || a.startSession(w, r, admin) != nil {
+		if getErr != nil || a.startSessionWithAuthMethod(w, r, admin, consumed.AuthMethod) != nil {
 			a.internalError(w, r, errors.New("could not establish administrator session"))
 			return
 		}
@@ -595,7 +668,7 @@ func (a *App) twoFactorFailure(w http.ResponseWriter, r *http.Request, api bool)
 
 func (a *App) authTwoFactorPageData(w http.ResponseWriter, r *http.Request, message, csrf, language string) authTwoFactorPage {
 	theme := preferenceTheme(r)
-	guestCSRF := ensurePreferenceCSRF(w, r)
+	guestCSRF := ensurePreferenceCSRF(w, r, a)
 	notifications := a.configSnapshot().Server.Notifications.WebUI
 	return authTwoFactorPage{
 		Message: message, CSRF: csrf, APIVersion: a.configSnapshot().Server.APIVersion, PageLang: language, PageDir: i18n.Direction(language),
@@ -609,7 +682,7 @@ func (a *App) authTwoFactorPageData(w http.ResponseWriter, r *http.Request, mess
 
 func (a *App) renderTwoFactorFailure(w http.ResponseWriter, r *http.Request, message string, status int) {
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil {
 		csrf = cookie.Value
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
@@ -633,7 +706,7 @@ func (a *App) writeAuthenticatedLoginToken(w http.ResponseWriter, r *http.Reques
 			a.internalError(w, r, getErr)
 			return
 		}
-		if admin.Disabled {
+		if admin.Disabled || a.adminRecoveryPending(r.Context(), admin.ID) {
 			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Invalid credentials.")
 			return
 		}
@@ -668,13 +741,13 @@ func (a *App) renderAuthForm(w http.ResponseWriter, r *http.Request, data authFo
 	data.Theme = preferenceTheme(r)
 	data.NextTheme = nextPreferenceTheme(data.Theme)
 	data.ThemeIcon = themeIcon(data.Theme)
-	data.GuestCSRF = ensurePreferenceCSRF(w, r)
+	data.GuestCSRF = ensurePreferenceCSRF(w, r, a)
 	notifications := a.configSnapshot().Server.Notifications.WebUI
 	data.ToastDuration = notifications.Duration
 	data.ToastWarningDuration = notifications.WarningDuration
 	data.RuntimeCSSVersion = runtimeCSSVersion(a.configSnapshot())
 	if data.CSRF == "" {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil {
+		if cookie, err := r.Cookie(csrfCookieName); err == nil {
 			data.CSRF = cookie.Value
 		}
 	}
@@ -690,6 +763,10 @@ func (a *App) authFailure(w http.ResponseWriter, r *http.Request, message string
 	status := http.StatusUnauthorized
 	if len(statuses) > 0 {
 		status = statuses[0]
+	}
+	if a.userAuthEnabled() && r.URL.Path == "/server/auth/login" && r.URL.Query().Get("admin") != "1" {
+		a.newUserForm(w, r, "Sign in", "/server/auth/login", loginFormFields(""), message, status)
+		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -721,6 +798,9 @@ func (a *App) currentAdmin(r *http.Request) (store.Session, store.Admin, bool) {
 		_ = a.Store.DeleteSession(r.Context(), session.TokenHash)
 		return store.Session{}, store.Admin{}, false
 	}
+	if a.adminRecoveryPending(r.Context(), session.AdminID) {
+		return store.Session{}, store.Admin{}, false
+	}
 	if session.MustChangePassword {
 		required, checkErr := a.Store.AdminPasswordRequiresChange(r.Context(), admin.ID, a.configSnapshot().Server.Security.Password.MaxAgeDays, now)
 		if checkErr != nil {
@@ -732,11 +812,15 @@ func (a *App) currentAdmin(r *http.Request) (store.Session, store.Admin, bool) {
 }
 
 func (a *App) startSession(w http.ResponseWriter, r *http.Request, admin store.Admin) error {
+	return a.startSessionWithAuthMethod(w, r, admin, "password")
+}
+
+func (a *App) startSessionWithAuthMethod(w http.ResponseWriter, r *http.Request, admin store.Admin, authMethod string) error {
 	token, err := service.NewSecret(32)
 	if err != nil {
 		return err
 	}
-	csrf, err := service.NewSecret(32)
+	csrf, err := a.newCSRFToken(r.Context())
 	if err != nil {
 		return err
 	}
@@ -750,7 +834,7 @@ func (a *App) startSession(w http.ResponseWriter, r *http.Request, admin store.A
 			return err
 		}
 	}
-	session := store.Session{TokenHash: service.HashToken(token), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: expires, LastActive: now, IPAddress: a.clientIP(r), UserAgent: r.UserAgent(), MustChangePassword: mustChange}
+	session := store.Session{TokenHash: service.HashToken(token), AdminID: admin.ID, AuthMethod: authMethod, CSRFHash: service.HashToken(csrf), ExpiresAt: expires, LastActive: now, IPAddress: a.clientIP(r), UserAgent: r.UserAgent(), MustChangePassword: mustChange}
 	if err := a.Store.CreateSession(r.Context(), session); err != nil {
 		return err
 	}
@@ -797,12 +881,12 @@ func (a *App) sessionSameSite() http.SameSite {
 }
 
 func (a *App) setCSRFCookie(w http.ResponseWriter, r *http.Request, csrf string, expires time.Time) {
-	http.SetCookie(w, &http.Cookie{Name: "usenexus_csrf", Value: csrf, Path: "/", Expires: expires, MaxAge: int(time.Until(expires).Seconds()), Secure: a.csrfCookieSecure(r), SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: csrfCookieName, Value: csrf, Path: "/", Expires: expires, MaxAge: int(time.Until(expires).Seconds()), Secure: a.csrfCookieSecure(r), SameSite: http.SameSiteStrictMode})
 }
 
 func (a *App) clearSessionCookies(w http.ResponseWriter, r *http.Request) {
 	http.SetCookie(w, &http.Cookie{Name: a.adminSessionCookieName(), Value: "", Path: "/", MaxAge: -1, HttpOnly: true, Secure: a.sessionCookieSecure(r), SameSite: a.sessionSameSite()})
-	http.SetCookie(w, &http.Cookie{Name: "usenexus_csrf", Value: "", Path: "/", MaxAge: -1, Secure: a.csrfCookieSecure(r), SameSite: http.SameSiteStrictMode})
+	http.SetCookie(w, &http.Cookie{Name: csrfCookieName, Value: "", Path: "/", MaxAge: -1, Secure: a.csrfCookieSecure(r), SameSite: http.SameSiteStrictMode})
 }
 
 func (a *App) adminSessionCookieName() string {
@@ -841,23 +925,27 @@ func (a *App) validLoginCSRF(r *http.Request) bool {
 	if !a.csrfRequired(r) {
 		return true
 	}
-	cookie, err := r.Cookie("usenexus_csrf")
-	return err == nil && len(cookie.Value) >= 32 && subtleCompare(cookie.Value, r.FormValue("csrf_token")) == 1
+	return a.validateCSRFCookieRequest(r)
 }
 
 func (a *App) validSessionCSRF(r *http.Request, session store.Session) bool {
 	if !a.csrfRequired(r) {
 		return true
 	}
-	cookie, err := r.Cookie("usenexus_csrf")
-	if err != nil || !service.CSRFMatches(cookie.Value, session.CSRFHash) {
+	cookie, err := r.Cookie(csrfCookieName)
+	if err != nil || !service.CSRFMatches(cookie.Value, session.CSRFHash) || !a.validSignedCSRF(r.Context(), cookie.Value) {
+		a.logCSRFValidationFailure(r, "invalid_session_token")
 		return false
 	}
 	token := r.Header.Get("X-CSRF-Token")
 	if token == "" {
-		token = r.FormValue("csrf_token")
+		token = r.PostFormValue("csrf_token")
 	}
-	return subtleCompare(cookie.Value, token) == 1
+	if subtleCompare(cookie.Value, token) != 1 {
+		a.logCSRFValidationFailure(r, "token_mismatch")
+		return false
+	}
+	return true
 }
 
 func (a *App) allowLogin(remote string) (bool, int) {
@@ -908,9 +996,35 @@ func (a *App) clearLoginFailure(remote string) {
 	a.loginMu.Unlock()
 }
 
-func parseLimitedForm(w http.ResponseWriter, r *http.Request, limit int64) error {
+func parseLimitedForm(w http.ResponseWriter, r *http.Request, limit int64, secretFields ...string) error {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	return r.ParseForm()
+	if err := r.ParseForm(); err != nil {
+		return err
+	}
+	return normalizeParsedForm(r, secretFields...)
+}
+
+func normalizeParsedForm(r *http.Request, secretFields ...string) error {
+	secrets := make(map[string]struct{}, len(secretFields))
+	for _, field := range secretFields {
+		secrets[field] = struct{}{}
+	}
+	for _, values := range []url.Values{r.Form, r.PostForm} {
+		for field, entries := range values {
+			_, secret := secrets[field]
+			for index, entry := range entries {
+				if secret {
+					if strings.TrimSpace(entry) != entry {
+						return service.ErrPasswordSurroundingWhitespace
+					}
+					continue
+				}
+				entries[index] = strings.TrimSpace(entry)
+			}
+			values[field] = entries
+		}
+	}
+	return nil
 }
 
 func validUsername(value string) bool {
@@ -958,7 +1072,7 @@ func (a *App) totpSetup(w http.ResponseWriter, r *http.Request) {
 		writeTOTPPasswordPage(a, w, r, csrf, "")
 		return
 	}
-	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096) != nil || !a.validSessionCSRF(r, session) {
+	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096, "password") != nil || !a.validSessionCSRF(r, session) {
 		a.recordAudit(r, audit.Entry{Event: "security.csrf_failure", Category: "security", Severity: "warn", Actor: audit.Actor{Type: "admin", ID: admin.ID}, Result: "failure", Details: map[string]any{"endpoint": r.URL.Path}})
 		http.Error(w, "The security settings form expired. Reload the page and try again.", http.StatusForbidden)
 		return
@@ -1011,7 +1125,7 @@ func (a *App) totpEnable(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The authenticator code is invalid or setup expired. Start again.", http.StatusUnprocessableEntity)
 		return
 	}
-	encrypted, err := service.EncryptSecret(a.installationKey, []byte(pending.Secret))
+	encrypted, err := service.EncryptSecret(a.installationSecret(), []byte(pending.Secret))
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -1032,10 +1146,36 @@ func (a *App) totpEnable(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) adminCSRFCookie(w http.ResponseWriter, r *http.Request, session store.Session) string {
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) && a.validSignedCSRF(r.Context(), cookie.Value) {
 		return cookie.Value
 	}
-	return ""
+	if r.Method != http.MethodGet {
+		return ""
+	}
+	for _, header := range w.Header().Values("Set-Cookie") {
+		pair, _, _ := strings.Cut(header, ";")
+		name, value, ok := strings.Cut(pair, "=")
+		if ok && name == csrfCookieName && a.validSignedCSRF(r.Context(), value) {
+			if !service.CSRFMatches(value, session.CSRFHash) {
+				if err := a.Store.UpdateSessionCSRF(r.Context(), session.TokenHash, service.HashToken(value), time.Now()); err != nil {
+					a.internalError(w, r, err)
+					return ""
+				}
+			}
+			return value
+		}
+	}
+	csrf, err := a.newCSRFToken(r.Context())
+	if err != nil {
+		a.internalError(w, r, err)
+		return ""
+	}
+	if err := a.Store.UpdateSessionCSRF(r.Context(), session.TokenHash, service.HashToken(csrf), time.Now()); err != nil {
+		a.internalError(w, r, err)
+		return ""
+	}
+	a.setCSRFCookie(w, r, csrf, session.ExpiresAt)
+	return csrf
 }
 
 func newRecoveryKeys() ([]string, []string, error) {
@@ -1110,7 +1250,7 @@ func (a *App) totpDisable(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if parseLimitedForm(w, r, 4096) != nil || !a.validSessionCSRF(r, session) {
+	if parseLimitedForm(w, r, 4096, "password") != nil || !a.validSessionCSRF(r, session) {
 		http.Error(w, "The security settings form expired. Reload the page and try again.", http.StatusForbidden)
 		return
 	}
@@ -1120,7 +1260,7 @@ func (a *App) totpDisable(w http.ResponseWriter, r *http.Request) {
 	}
 	valid := false
 	if len(admin.TOTPSecret) > 0 {
-		secret, err := service.DecryptSecret(a.installationKey, admin.TOTPSecret)
+		secret, _, err := a.decryptInstallationSecret(r.Context(), admin.TOTPSecret)
 		if err != nil {
 			a.internalError(w, r, err)
 			return
@@ -1163,7 +1303,7 @@ func (a *App) totpRecoveryKeys(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if parseLimitedForm(w, r, 4096) != nil || !a.validSessionCSRF(r, session) {
+	if parseLimitedForm(w, r, 4096, "password") != nil || !a.validSessionCSRF(r, session) {
 		http.Error(w, "The security settings form expired. Reload the page and try again.", http.StatusForbidden)
 		return
 	}
@@ -1171,7 +1311,7 @@ func (a *App) totpRecoveryKeys(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "The password was not accepted.", http.StatusUnprocessableEntity)
 		return
 	}
-	secret, err := service.DecryptSecret(a.installationKey, admin.TOTPSecret)
+	secret, _, err := a.decryptInstallationSecret(r.Context(), admin.TOTPSecret)
 	if err != nil {
 		a.internalError(w, r, err)
 		return

@@ -2,7 +2,6 @@ package server
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -11,7 +10,6 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 var domainSuspensionReasons = map[string]bool{"abuse": true, "tos_violation": true, "billing": true, "security": true, "admin_request": true}
@@ -90,9 +88,7 @@ func (a *App) adminDomainsPage(w http.ResponseWriter, r *http.Request) {
 		}
 		var detail strings.Builder
 		csrfValue := ""
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrfValue = cookie.Value
-		}
+		csrfValue = a.adminCSRFCookie(w, r, session)
 		fmt.Fprintf(&detail, `<h1 class="page-title">Custom domain %s</h1><p>Status: %s · verification: %s · SSL: %s</p><p>Last SSL error: %s</p><form method="post" action="%s/%s/suspend"><input type="hidden" name="csrf_token" value="%s"><label>Reason <select name="reason" required>`, template.HTMLEscapeString(item.Domain), template.HTMLEscapeString(item.Status), template.HTMLEscapeString(item.VerificationStatus), template.HTMLEscapeString(item.SSLStatus), template.HTMLEscapeString(item.SSLError), template.HTMLEscapeString(base), template.HTMLEscapeString(pathEscapeDomain(item.Domain)), template.HTMLEscapeString(csrfValue))
 		for _, reason := range []string{"abuse", "tos_violation", "billing", "security", "admin_request"} {
 			fmt.Fprintf(&detail, `<option value="%s">%s</option>`, reason, reason)
@@ -109,18 +105,10 @@ func (a *App) adminDomainsPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) adminDomainsAPI(w http.ResponseWriter, r *http.Request) {
-	session, admin, ok := a.currentAdmin(r)
+	_, admin, ok := a.currentAdmin(r)
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator authentication is required.")
 		return
-	}
-	if r.Method != http.MethodGet {
-		cookie, cookieErr := r.Cookie("usenexus_csrf")
-		token := r.Header.Get("X-CSRF-Token")
-		if cookieErr != nil || !service.CSRFMatches(cookie.Value, session.CSRFHash) || subtleCompare(cookie.Value, token) != 1 {
-			writeAPIError(w, http.StatusForbidden, "CSRF_INVALID", "The request security token is invalid.")
-			return
-		}
 	}
 	if chi.URLParam(r, "domain") == "" {
 		if r.Method != http.MethodGet {
@@ -158,7 +146,7 @@ func (a *App) adminDomainsAPI(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Reason string `json:"reason"`
 		}
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&input); err != nil || !domainSuspensionReasons[input.Reason] {
+		if err := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 2048)).Decode(&input); err != nil || !domainSuspensionReasons[input.Reason] {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid suspension reason is required.")
 			return
 		}

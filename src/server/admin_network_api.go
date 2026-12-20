@@ -8,9 +8,14 @@ import (
 )
 
 type networkSettingsPatch struct {
-	Address        *string   `json:"server.address"`
-	Port           *int      `json:"server.port"`
-	TrustedProxies *[]string `json:"server.trusted_proxies"`
+	Address        *string              `json:"address"`
+	Port           *int                 `json:"port"`
+	TrustedProxies *trustedProxiesPatch `json:"trusted_proxies"`
+}
+
+type trustedProxiesPatch struct {
+	Additional     *[]string `json:"additional"`
+	ClientIPHeader *string   `json:"client_ip_header"`
 }
 
 func (a *App) adminNetworkAPI(w http.ResponseWriter, r *http.Request) {
@@ -33,7 +38,7 @@ func (a *App) adminNetworkAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		current := a.configSnapshot()
-		settings := config.ServerNetworkSettings{Address: current.Server.Address, Port: current.Server.Port, TrustedProxies: current.Server.TrustedProxies.Additional}
+		settings := config.ServerNetworkSettings{Address: current.Server.Address, Port: current.Server.Port, TrustedProxies: current.Server.TrustedProxies.Additional, ClientIPHeader: current.Server.TrustedProxies.ClientIPHeader}
 		if patch.Address != nil {
 			settings.Address = *patch.Address
 		}
@@ -41,7 +46,12 @@ func (a *App) adminNetworkAPI(w http.ResponseWriter, r *http.Request) {
 			settings.Port = *patch.Port
 		}
 		if patch.TrustedProxies != nil {
-			settings.TrustedProxies = *patch.TrustedProxies
+			if patch.TrustedProxies.Additional != nil {
+				settings.TrustedProxies = *patch.TrustedProxies.Additional
+			}
+			if patch.TrustedProxies.ClientIPHeader != nil {
+				settings.ClientIPHeader = *patch.TrustedProxies.ClientIPHeader
+			}
 		}
 		if err := config.ValidateServerNetworkSettings(settings); err != nil || a.configSnapshot().Server.HTTPSPort == settings.Port {
 			writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Network settings are invalid or the HTTP port conflicts with HTTPS.")
@@ -69,10 +79,10 @@ func (a *App) adminNetworkAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) networkOverview() map[string]any {
 	cfg := a.configSnapshot()
-	settings := config.ServerNetworkSettings{Address: cfg.Server.Address, Port: cfg.Server.Port, TrustedProxies: cfg.Server.TrustedProxies.Additional}
+	settings := config.ServerNetworkSettings{Address: cfg.Server.Address, Port: cfg.Server.Port, TrustedProxies: cfg.Server.TrustedProxies.Additional, ClientIPHeader: cfg.Server.TrustedProxies.ClientIPHeader}
 	if strings.TrimSpace(a.ConfigPath) != "" {
 		if saved, err := config.Load(a.ConfigPath); err == nil {
-			settings = config.ServerNetworkSettings{Address: saved.Server.Address, Port: saved.Server.Port, TrustedProxies: saved.Server.TrustedProxies.Additional}
+			settings = config.ServerNetworkSettings{Address: saved.Server.Address, Port: saved.Server.Port, TrustedProxies: saved.Server.TrustedProxies.Additional, ClientIPHeader: saved.Server.TrustedProxies.ClientIPHeader}
 		}
 	}
 	pending, reasons := a.pendingRestartState()
@@ -88,15 +98,30 @@ func (a *App) networkOverview() map[string]any {
 	if cfg.NNTP.TLSPort > 0 {
 		listeners = append(listeners, map[string]any{"address": cfg.NNTP.Address, "port": cfg.NNTP.TLSPort, "protocol": "nntps"})
 	}
-	if cfg.SMTPIn.Port > 0 {
-		listeners = append(listeners, map[string]any{"address": cfg.SMTPIn.Address, "port": cfg.SMTPIn.Port, "protocol": "smtp"})
+	if cfg.SMTPIn.Enabled && cfg.SMTPIn.Port > 0 {
+		listeners = append(listeners, map[string]any{
+			"address": cfg.SMTPIn.Address, "port": cfg.SMTPIn.Port, "protocol": "smtp",
+			"tls_required": cfg.SMTPIn.RequireSTARTTLS, "auth_required": cfg.SMTPIn.RequireAuth,
+		})
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPSubmission.Enabled && cfg.SMTPSubmission.Port > 0 {
+		listeners = append(listeners, map[string]any{
+			"address": cfg.SMTPSubmission.Address, "port": cfg.SMTPSubmission.Port, "protocol": "smtp-submission-starttls",
+			"tls_required": true, "auth_required": true,
+		})
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPS.Enabled && cfg.SMTPS.Port > 0 {
+		listeners = append(listeners, map[string]any{
+			"address": cfg.SMTPS.Address, "port": cfg.SMTPS.Port, "protocol": "smtps",
+			"tls_required": true, "auth_required": true,
+		})
 	}
 	tor, i2p := a.overlayManager.Snapshot()
 	return map[string]any{
-		"settings":         map[string]any{"server.address": settings.Address, "server.port": settings.Port, "server.trusted_proxies": settings.TrustedProxies},
+		"settings":         map[string]any{"address": settings.Address, "port": settings.Port, "trusted_proxies": map[string]any{"additional": settings.TrustedProxies, "client_ip_header": settings.ClientIPHeader}},
 		"listeners":        listeners,
 		"tls":              map[string]any{"enabled": cfg.Server.SSL.Enabled, "minimum_version": cfg.Server.SSL.MinVersion},
-		"trusted_proxies":  settings.TrustedProxies,
+		"trusted_proxies":  map[string]any{"additional": settings.TrustedProxies, "client_ip_header": settings.ClientIPHeader},
 		"tor":              map[string]any{"enabled": tor.Enabled, "running": tor.Running, "status": tor.State, "provider": tor.Provider, "hostname": tor.Hostname},
 		"i2p":              map[string]any{"enabled": i2p.Enabled, "running": i2p.Running, "status": i2p.State, "provider": i2p.Provider, "hostname": i2p.Hostname},
 		"restart_required": pending, "restart_reason": reasons,

@@ -13,7 +13,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type updateAdminPageData struct {
@@ -81,9 +80,7 @@ func (a *App) adminUpdatesPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderAdminUpdatesPage(w http.ResponseWriter, r *http.Request, settings config.UpdateConfig, message string, validation []string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var body strings.Builder
 	current := a.version

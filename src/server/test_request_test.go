@@ -9,6 +9,9 @@ import (
 
 func negotiatedTestRequest(method, target string, body io.Reader) *http.Request {
 	request := httptest.NewRequest(method, target, body)
+	if strings.HasPrefix(target, "/") {
+		request.Host = "localhost"
+	}
 	if strings.HasPrefix(target, "/api/") {
 		request.Header.Set("Accept", "application/json")
 	} else {

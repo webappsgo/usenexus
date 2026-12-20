@@ -13,10 +13,10 @@ import (
 
 func TestHTTPRedirectHandlerUsesConfiguredHostsAndPreservesRequestTarget(t *testing.T) {
 	cfg := config.Default()
-	cfg.Server.FQDN = "example.test"
+	cfg.Server.FQDN = "stale.example.test"
 	cfg.Server.HTTPSPort = 8443
 	cfg.Server.SSL.LetsEncrypt.Domains = []string{"custom.example.test"}
-	t.Setenv("DOMAIN", "www.example.test,blog.example.test")
+	t.Setenv("DOMAIN", "public.example.com")
 	app := New(cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", nil)
 	request := httptest.NewRequest(http.MethodPost, "http://untrusted.invalid/path?q=one", strings.NewReader("value=two"))
 	request.Host = "untrusted.invalid"
@@ -25,7 +25,7 @@ func TestHTTPRedirectHandlerUsesConfiguredHostsAndPreservesRequestTarget(t *test
 	app.HTTPRedirectHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("ordinary HTTP request reached the application handler")
 	})).ServeHTTP(response, request)
-	if response.Code != http.StatusPermanentRedirect || response.Header().Get("Location") != "https://example.test:8443/path?q=one" {
+	if response.Code != http.StatusPermanentRedirect || response.Header().Get("Location") != "https://public.example.com:8443/path?q=one" {
 		t.Fatalf("forged-host redirect = %d %q", response.Code, response.Header().Get("Location"))
 	}
 
@@ -36,8 +36,8 @@ func TestHTTPRedirectHandlerUsesConfiguredHostsAndPreservesRequestTarget(t *test
 	app.HTTPRedirectHandler(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {
 		t.Fatal("configured domain request reached the application handler")
 	})).ServeHTTP(response, request)
-	if response.Code != http.StatusPermanentRedirect || response.Header().Get("Location") != "https://custom.example.test:8443/path" {
-		t.Fatalf("configured-domain redirect = %d %q", response.Code, response.Header().Get("Location"))
+	if response.Code != http.StatusPermanentRedirect || response.Header().Get("Location") != "https://public.example.com:8443/path" {
+		t.Fatalf("unlisted certificate-domain redirect = %d %q", response.Code, response.Header().Get("Location"))
 	}
 
 	cfg.Server.HTTPSPort = 443
@@ -46,14 +46,15 @@ func TestHTTPRedirectHandlerUsesConfiguredHostsAndPreservesRequestTarget(t *test
 	request.RemoteAddr = "198.51.100.25:49152"
 	response = httptest.NewRecorder()
 	app.HTTPRedirectHandler(http.NotFoundHandler()).ServeHTTP(response, request)
-	if got := response.Header().Get("Location"); got != "https://example.test/path" {
+	if got := response.Header().Get("Location"); got != "https://public.example.com/path" {
 		t.Fatalf("default HTTPS port was not omitted: %q", got)
 	}
 }
 
 func TestHTTPRedirectHandlerServesACMEAndLoopbackRequestsOverHTTP(t *testing.T) {
+	t.Setenv("DOMAIN", "")
 	cfg := config.Default()
-	cfg.Server.FQDN = "example.test"
+	cfg.Server.FQDN = "stale.example.test"
 	cfg.Server.HTTPSPort = 8443
 	app := New(cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", nil)
 	handler := app.HTTPRedirectHandler(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {

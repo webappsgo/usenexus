@@ -47,6 +47,7 @@ func TestPublicAtomAndRSSFeedsAreSafeAndCacheable(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.SEO.Feed.Title = "News & lists"
 	cfg.Server.SEO.Feed.MaxItems = 10
+	cfg.Server.PublicOrigin = "http://news.example.org"
 	app := New(cfg, database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 
 	atomRequest := negotiatedTestRequest(http.MethodGet, "/feed.xml", nil)
@@ -147,7 +148,9 @@ func TestEmptyFeedAndConditionalLastModified(t *testing.T) {
 			t.Errorf("close database: %v", err)
 		}
 	})
-	app := New(config.Default(), database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
+	cfg := config.Default()
+	cfg.Server.PublicOrigin = "http://news.example.org"
+	app := New(cfg, database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 	request := negotiatedTestRequest(http.MethodGet, "/feed.xml", nil)
 	request.Host = "news.example.org"
 	response := httptest.NewRecorder()
@@ -177,5 +180,20 @@ func TestFeedTextAndEntityTagHelpers(t *testing.T) {
 	}
 	if got := feedText(string([]byte{'a', 0xff, 'b'}), 10); got != "ab" {
 		t.Fatalf("invalid UTF-8 feed text = %q", got)
+	}
+}
+
+func TestPublicFeedsRequireAnAbsoluteOrigin(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
+	app := newPreferenceTestApp(t)
+	for _, path := range []string{"/feed.xml", "/rss.xml"} {
+		request := negotiatedTestRequest(http.MethodGet, path, nil)
+		request.Host = "localhost"
+		response := httptest.NewRecorder()
+		app.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusServiceUnavailable {
+			t.Errorf("feed %s status = %d, want 503", path, response.Code)
+		}
 	}
 }

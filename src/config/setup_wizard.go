@@ -22,7 +22,7 @@ func SaveSetupTimezone(configPath, timezone string) error {
 	if err != nil {
 		return err
 	}
-	scheduler := ensureYAMLMapValue(ensureYAMLMapValue(document.Content[0], "server"), "scheduler")
+	scheduler := ensureYAMLMapValue(document.Content[0], "scheduler")
 	setYAMLScalar(scheduler, "timezone", timezone, "!!str")
 	return saveAreaDocument(configPath, "maintenance.yml", document)
 }
@@ -35,7 +35,7 @@ func SaveSetupUsersEnabled(configPath string, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	users := ensureYAMLMapValue(ensureYAMLMapValue(document.Content[0], "server"), "users")
+	users := ensureYAMLMapValue(document.Content[0], "user")
 	setYAMLScalar(users, "enabled", fmt.Sprint(enabled), "!!bool")
 	return saveAreaDocument(configPath, "accounts.yml", document)
 }

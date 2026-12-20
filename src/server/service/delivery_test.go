@@ -28,7 +28,7 @@ func TestFormatOutboundArticleAppliesGroupMailSettings(t *testing.T) {
 	if message.To != delivery.To || message.Subject != "[announce] Original subject" || message.ReplyTo != delivery.ReplyTo || message.Text != "Article body\n\nList footer" {
 		t.Fatalf("formatted message = %+v", message)
 	}
-	message.Headers = mailingListHeaders(delivery.GroupName, "example.test", "https://news.example.test", delivery.ReplyTo)
+	message.Headers = mailingListHeaders(delivery.GroupName, "example.test", "https://news.example.test", delivery.ReplyTo, "")
 	for key, expected := range map[string]string{
 		"List-Id":      "<comp.announce.example.test>",
 		"List-Post":    "<mailto:list+comp.announce@example.test>",
@@ -40,6 +40,16 @@ func TestFormatOutboundArticleAppliesGroupMailSettings(t *testing.T) {
 	}
 	if !strings.Contains(message.Headers["List-Unsubscribe"], "body=UNSUBSCRIBE+comp.announce") || !strings.Contains(message.Headers["List-Subscribe"], "body=SUBSCRIBE+comp.announce") {
 		t.Fatalf("mailing-list command headers do not include their commands: %+v", message.Headers)
+	}
+	oneClick := mailingListHeaders(delivery.GroupName, "example.test", "https://news.example.test", delivery.ReplyTo, "https://news.example.test/users/unsubscribe/token")
+	if !strings.Contains(oneClick["List-Unsubscribe"], "<https://news.example.test/users/unsubscribe/token>") || oneClick["List-Unsubscribe-Post"] != "List-Unsubscribe=One-Click" {
+		t.Fatalf("one-click unsubscribe headers = %+v", oneClick)
+	}
+	for _, invalid := range []string{"http://news.example.test/users/unsubscribe/token", "https://user@news.example.test/users/unsubscribe/token", "https://news.example.test/users/unsubscribe/token?next=/"} {
+		headers := mailingListHeaders(delivery.GroupName, "example.test", "https://news.example.test", delivery.ReplyTo, invalid)
+		if _, ok := headers["List-Unsubscribe-Post"]; ok {
+			t.Errorf("invalid one-click URL %q emitted the POST header", invalid)
+		}
 	}
 	delivery.ReplyTo = "original"
 	message, err = formatOutboundArticle(delivery, "example.test")
@@ -104,7 +114,12 @@ func TestArticleFanoutQueuesDurableRetries(t *testing.T) {
 		t.Fatalf("queued deliveries = %d, %v; duplicate ingest must not enqueue again", count, err)
 	}
 	sender := &deliveryTestSender{err: errors.New("temporary SMTP failure")}
-	worker := OutboundDeliveryWorker{Store: database, Sender: sender}
+	worker := OutboundDeliveryWorker{Store: database, Sender: sender, FQDN: "example.test", PublicOrigin: "https://lists.example.test", OneClickUnsubscribeURL: func(_ context.Context, userID, groupID string) (string, bool) {
+		if userID != user.ID || groupID != group.ID {
+			t.Fatalf("one-click callback received user=%q group=%q", userID, groupID)
+		}
+		return "https://lists.example.test/users/unsubscribe/token", true
+	}}
 	if processed, err := worker.DeliverBatch(ctx, 1); err != nil || processed != 1 {
 		t.Fatalf("failed delivery batch = %d, %v", processed, err)
 	}
@@ -120,6 +135,9 @@ func TestArticleFanoutQueuesDurableRetries(t *testing.T) {
 	}
 	if len(sender.messages) != 1 || sender.messages[0].To != user.Email || sender.messages[0].Subject != "Queue test" || sender.messages[0].Text != "article body" {
 		t.Fatalf("delivered email = %+v", sender.messages)
+	}
+	if sender.messages[0].Headers["List-Unsubscribe-Post"] != "List-Unsubscribe=One-Click" {
+		t.Fatalf("delivered message lacks RFC 8058 headers: %+v", sender.messages[0].Headers)
 	}
 	if count, err := database.OutboundDeliveryCount(ctx); err != nil || count != 0 {
 		t.Fatalf("remaining queued deliveries = %d, %v", count, err)

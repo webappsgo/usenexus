@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -69,9 +68,7 @@ func (a *App) adminUserInvitesPage(w http.ResponseWriter, r *http.Request) {
 	}
 	pageURL := "/server/" + a.configSnapshot().Server.AdminPath + "/users/invites"
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	if r.Method == http.MethodPost {
 		if err := parseLimitedForm(w, r, 8192); err != nil || !a.validSessionCSRF(r, session) {
 			http.Error(w, "The form expired.", http.StatusForbidden)
@@ -252,7 +249,7 @@ func (a *App) adminUserInvitesAPI(w http.ResponseWriter, r *http.Request) {
 			Username  string     `json:"username"`
 			ExpiresAt *time.Time `json:"expires_at"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096))
+		decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 4096))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&input); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid user invite request.")

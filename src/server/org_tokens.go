@@ -2,7 +2,6 @@ package server
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -91,7 +90,7 @@ func (a *App) organizationTokensAPI(w http.ResponseWriter, r *http.Request) {
 		Scope      string `json:"scope"`
 		Expiration string `json:"expiration"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid token request.")

@@ -9,7 +9,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"sort"
 	"strings"
@@ -62,7 +61,7 @@ func (a *App) mcp(w http.ResponseWriter, r *http.Request) {
 	}
 	scope, operator, ok := a.authenticateMCP(r)
 	if !ok {
-		w.Header().Set("WWW-Authenticate", "Bearer")
+		setBearerUnauthorizedChallenge(w, r)
 		a.writeMCPError(w, http.StatusUnauthorized, nil, -32001, "Bearer authentication is required.", nil)
 		return
 	}
@@ -122,7 +121,7 @@ func (a *App) mcp(w http.ResponseWriter, r *http.Request) {
 
 func readMCPRequest(w http.ResponseWriter, r *http.Request) (mcpRequest, error) {
 	var request mcpRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	err := decoder.Decode(&request)
 	if err != nil {
@@ -227,42 +226,11 @@ func (a *App) validMCPOrigin(r *http.Request) bool {
 		return false
 	}
 	requestedOrigin := normalizeOrigin(parsed)
-	scheme := "http"
-	if r.TLS != nil {
-		scheme = "https"
-	} else if a.isTrustedPeer(r) {
-		scheme = forwardedScheme(r)
-	}
-	if requestedOrigin == normalizeOrigin(&url.URL{Scheme: scheme, Host: r.Host}) {
+	if a.isOwnOrigin(r, requestedOrigin) {
 		return true
 	}
-	if fqdn := strings.TrimSpace(a.configSnapshot().Server.FQDN); fqdn != "" && requestedOrigin == normalizeOrigin(&url.URL{Scheme: scheme, Host: fqdn}) {
-		return true
-	}
-	if publicURL := a.BuildURL(r, ""); publicURL != "" {
-		if configured, err := url.Parse(publicURL); err == nil && requestedOrigin == normalizeOrigin(configured) {
-			return true
-		}
-	}
-	for _, domain := range domainListForMode(os.Getenv("DOMAIN"), a.configSnapshot().Server.Mode) {
-		if requestedOrigin == "https://"+strings.ToLower(domain) {
-			return true
-		}
-	}
-	if requestedOrigin == a.trustedProxyLearnedOrigin(r) {
-		return true
-	}
-	for _, configuredOrigin := range strings.Split(a.configSnapshot().Web.CORS, ",") {
-		configuredOrigin = strings.TrimSpace(configuredOrigin)
-		if configuredOrigin == "" || configuredOrigin == "*" {
-			continue
-		}
-		configured, err := url.Parse(configuredOrigin)
-		if err == nil && configured.Scheme != "" && configured.Host != "" && configured.User == nil && configured.Path == "" && configured.RawQuery == "" && configured.Fragment == "" && requestedOrigin == normalizeOrigin(configured) {
-			return true
-		}
-	}
-	return false
+	_, allowed := a.resolvedCORSOrigins(r).allowed[requestedOrigin]
+	return allowed
 }
 
 func normalizeOrigin(origin *url.URL) string {

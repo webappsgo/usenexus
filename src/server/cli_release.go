@@ -182,7 +182,7 @@ func (a *App) autodiscoverOrigins(r *http.Request) []string {
 		seen[origin] = struct{}{}
 		origins = append(origins, origin)
 	}
-	add(a.publicURL(r, "/"))
+	add(a.BuildURL(r, "/"))
 	for _, domain := range domainListForMode(os.Getenv("DOMAIN"), a.configSnapshot().Server.Mode) {
 		add(scheme + "://" + domain)
 	}

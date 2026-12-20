@@ -3,6 +3,10 @@ package service
 import (
 	"bufio"
 	"context"
+	"crypto/rand"
+	"crypto/rsa"
+	"crypto/x509"
+	"encoding/base64"
 	"fmt"
 	"io"
 	"mime"
@@ -12,6 +16,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/emersion/go-msgauth/dkim"
 )
 
 func TestEmailMessageStandards(t *testing.T) {
@@ -71,6 +77,78 @@ func TestEmailMessageStandards(t *testing.T) {
 		}
 		if len(body) == 0 {
 			t.Fatalf("%s part is empty", expected)
+		}
+	}
+}
+
+func TestEmailSenderSignsMatchingEnabledDKIMDomain(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sender := EmailSender{
+		DKIMKeys: []DKIMSigningKey{{Domain: "EXAMPLE.TEST.", Selector: "mail-1", Signer: key, Enabled: true}},
+	}
+	raw, err := sender.message("no-reply@example.test", "user@example.test", EmailMessage{
+		To: "user@example.test", Subject: "List message", Text: "body",
+		Headers: map[string]string{
+			"List-Unsubscribe":      "<https://example.test/unsubscribe/token>",
+			"List-Unsubscribe-Post": "List-Unsubscribe=One-Click",
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	signed, err := sender.signMessage(raw)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := mail.ReadMessage(strings.NewReader(string(signed)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	signature := message.Header.Get("DKIM-Signature")
+	if signature == "" || !strings.Contains(strings.ToLower(signature), "list-unsubscribe:") || !strings.Contains(strings.ToLower(signature), "list-unsubscribe-post:") {
+		t.Fatalf("DKIM signature does not cover both unsubscribe headers: %q", signature)
+	}
+	publicKey := base64.StdEncoding.EncodeToString(x509.MarshalPKCS1PublicKey(&key.PublicKey))
+	verifications, err := dkim.VerifyWithOptions(strings.NewReader(string(signed)), &dkim.VerifyOptions{
+		LookupTXT: func(name string) ([]string, error) {
+			if name != "mail-1._domainkey.example.test" {
+				t.Fatalf("DKIM lookup name = %q", name)
+			}
+			return []string{"v=DKIM1; k=rsa; p=" + publicKey}, nil
+		},
+	})
+	if err != nil || len(verifications) != 1 || verifications[0].Err != nil {
+		t.Fatalf("signed email verification = %#v, %v", verifications, err)
+	}
+}
+
+func TestUnsignedMailRemovesOneClickPOSTAndHTTPSUnsubscribeURI(t *testing.T) {
+	got := withoutHTTPSListUnsubscribeURI("<mailto:list-request@example.test?body=UNSUBSCRIBE>, <https://example.test/users/unsubscribe/token>")
+	want := "<mailto:list-request@example.test?body=UNSUBSCRIBE>"
+	if got != want {
+		t.Fatalf("unsubscribe URI without DKIM = %q, want %q", got, want)
+	}
+}
+
+func TestEmailSenderDoesNotSignUnmatchedOrDisabledDKIMDomain(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 1024)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte("From: no-reply@example.test\r\nSubject: test\r\n\r\nbody\r\n")
+	for _, candidate := range []DKIMSigningKey{
+		{Domain: "other.example.test", Selector: "mail", Signer: key, Enabled: true},
+		{Domain: "example.test", Selector: "mail", Signer: key, Enabled: false},
+	} {
+		signed, err := (EmailSender{DKIMKeys: []DKIMSigningKey{candidate}}).signMessage(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if string(signed) != string(raw) {
+			t.Fatalf("unmatched or disabled DKIM key changed message: %q", signed)
 		}
 	}
 }

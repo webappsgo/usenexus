@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"html/template"
 	"io"
@@ -15,7 +14,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -44,9 +42,7 @@ func (a *App) adminSecurityDisclosurePage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	data := securityDisclosureAdminData{Base: base, CSRF: csrf, View: view}
 	if r.Method == http.MethodPost {
 		if parseLimitedForm(w, r, 65536+4096) != nil || !a.validSessionCSRF(r, session) {
@@ -160,7 +156,7 @@ func (a *App) adminSecurityPolicyAPI(w http.ResponseWriter, r *http.Request) {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid UTF-8 JSON policy object is required.")
 			return
 		}
-		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder := newRequestJSONDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&request); err != nil || decoder.Decode(new(any)) != io.EOF || request.Policy == nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A JSON policy string is required.")

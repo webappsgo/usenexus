@@ -29,7 +29,7 @@ func TestAdminBlocklistSourceForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.ConfigPath = configPath
-	sessionToken, csrf := "blocklist-form-session", "blocklist-form-csrf"
+	sessionToken, csrf := "blocklist-form-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(t.Context(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -37,7 +37,7 @@ func TestAdminBlocklistSourceForms(t *testing.T) {
 		req := negotiatedTestRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-		req.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, req)
 		return response

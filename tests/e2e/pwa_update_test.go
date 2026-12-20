@@ -17,7 +17,7 @@ import (
 	"github.com/chromedp/chromedp"
 )
 
-func TestTier3PWAInstalledUpdateWaitsForApprovalAndReloadsOnce(t *testing.T) {
+func TestTier3PWAInstalledWaitingWorkerActivatesAndReloadsOnce(t *testing.T) {
 	ctx := browserContextWithTimeout(t, false, 30*time.Second)
 	script := `(() => {
   const loadKey = 'usenexus_pwa_update_loads';
@@ -68,19 +68,9 @@ func TestTier3PWAInstalledUpdateWaitsForApprovalAndReloadsOnce(t *testing.T) {
 	})); err != nil {
 		t.Fatalf("install isolated service-worker update fixture: %v", err)
 	}
-	if err := chromedp.Run(ctx, chromedp.Navigate(suite.browserBaseURL+"/server/about"), chromedp.WaitVisible("#banner-dock", chromedp.ByQuery), chromedp.WaitVisible("[data-pwa-update]", chromedp.ByQuery)); err != nil {
-		captureFailure(t, ctx, "pwa-installed-update-prompt")
-		t.Fatalf("wait for installed-app update prompt: %v", err)
-	}
-	var promptState string
-	if err := chromedp.Run(ctx, chromedp.Evaluate(`JSON.stringify({text: document.querySelector('[data-pwa-update]').innerText, buttons: Array.from(document.querySelectorAll('[data-pwa-update] button'), button => button.textContent), message: sessionStorage.getItem('usenexus_pwa_update_message')})`, &promptState)); err != nil {
-		t.Fatal(err)
-	}
-	if promptState == "" || !containsAll(promptState, "available", "Update now", "Later") || containsAll(promptState, "SKIP_WAITING") {
-		t.Fatalf("installed app did not wait for explicit update approval: %s", promptState)
-	}
-	if err := chromedp.Run(ctx, chromedp.Click("[data-pwa-update] button:first-of-type", chromedp.ByQuery)); err != nil {
-		t.Fatalf("accept installed-app update: %v", err)
+	if err := chromedp.Run(ctx, chromedp.Navigate(suite.browserBaseURL+"/server/about"), chromedp.WaitVisible("#banner-dock", chromedp.ByQuery)); err != nil {
+		captureFailure(t, ctx, "pwa-installed-update-activation")
+		t.Fatalf("wait for installed-app page: %v", err)
 	}
 	deadline := time.Now().Add(10 * time.Second)
 	for time.Now().Before(deadline) {

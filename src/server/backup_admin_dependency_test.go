@@ -52,7 +52,7 @@ func TestAdminBackupDeleteRejectsRetainedIncrementalBase(t *testing.T) {
 	}
 	request := negotiatedTestRequest(http.MethodDelete, "/api/v1/server/administration/backup/"+baseName, nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	request.Header.Set("X-CSRF-Token", csrfToken)
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)

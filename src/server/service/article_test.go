@@ -291,7 +291,7 @@ func TestArticleIngestRejectsInvalidOriginAndMessageID(t *testing.T) {
 		t.Fatal("malformed article was accepted")
 	}
 	article := []byte("From: User <user@example.test>\r\nSubject: A test article\r\nMessage-ID: invalid\r\nNewsgroups: comp.test\r\n\r\nbody")
-	if _, err := service.Ingest(context.Background(), article, "nntp"); err == nil {
+	if _, err := service.Ingest(context.Background(), article, "nntp"); !errors.Is(err, ErrRejectedArticle) {
 		t.Fatal("article with malformed Message-ID was accepted")
 	}
 }
@@ -428,7 +428,7 @@ func TestArticleIngestAppliesSubscriberTrustSenderOverridesAndEmergencyModeratio
 			}
 		})
 	}
-	if _, err := service.Ingest(ctx, post("sender-reject", "comp.sender-reject", "blocked@example.test"), "nntp"); err == nil || !strings.Contains(err.Error(), "not permitted") {
+	if _, err := service.Ingest(ctx, post("sender-reject", "comp.sender-reject", "blocked@example.test"), "nntp"); !errors.Is(err, ErrRejectedArticle) || !strings.Contains(err.Error(), "not permitted") {
 		t.Fatalf("reject override error = %v", err)
 	}
 	result, err := service.Ingest(ctx, post("sender-discard", "comp.sender-discard", "discard@example.test"), "nntp")
@@ -544,13 +544,13 @@ func TestArticleIngestEnforcesGroupSizeMIMEAndAnnouncementSettings(t *testing.T)
 		}
 		return []byte("From: sender@example.test\r\nSubject: Settings test\r\nMessage-ID: <" + id + "@example.test>\r\nNewsgroups: " + group + "\r\n" + typeHeader + "\r\n" + body + "\r\n")
 	}
-	if _, err := service.Ingest(ctx, article("too-large", "comp.size", "", strings.Repeat("x", 200)), "nntp"); err == nil || !strings.Contains(err.Error(), "size limit") {
+	if _, err := service.Ingest(ctx, article("too-large", "comp.size", "", strings.Repeat("x", 200)), "nntp"); !errors.Is(err, ErrRejectedArticle) || !strings.Contains(err.Error(), "size limit") {
 		t.Fatalf("size policy error = %v", err)
 	}
-	if _, err := service.Ingest(ctx, article("wrong-type", "comp.mime", "text/html", "body"), "nntp"); err == nil || !strings.Contains(err.Error(), "not permitted") {
+	if _, err := service.Ingest(ctx, article("wrong-type", "comp.mime", "text/html", "body"), "nntp"); !errors.Is(err, ErrRejectedArticle) || !strings.Contains(err.Error(), "not permitted") {
 		t.Fatalf("MIME policy error = %v", err)
 	}
-	if _, err := service.Ingest(ctx, article("anonymous-announcement", "comp.announce", "", "body"), "nntp"); err == nil || !strings.Contains(err.Error(), "only group moderators") {
+	if _, err := service.Ingest(ctx, article("anonymous-announcement", "comp.announce", "", "body"), "nntp"); !errors.Is(err, ErrRejectedArticle) || !strings.Contains(err.Error(), "only group moderators") {
 		t.Fatalf("announcement policy error = %v", err)
 	}
 	if err := database.CreateUser(ctx, store.User{Username: "announce-moderator", Email: "moderator@example.test", PasswordHash: "unused", Verified: true}); err != nil {

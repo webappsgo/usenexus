@@ -29,7 +29,7 @@ func TestAdminSecuritySettingsPageSavesSettingsWithoutJavaScript(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.ConfigPath = configPath
-	const sessionToken, csrf = "security-settings-session", "security-settings-csrf"
+	sessionToken, csrf := "security-settings-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(t.Context(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -40,8 +40,8 @@ func TestAdminSecuritySettingsPageSavesSettingsWithoutJavaScript(t *testing.T) {
 		}
 		req := negotiatedTestRequest(method, "/server/administration/security/settings", body)
 		req.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		if method == http.MethodPost {
-			req.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		response := httptest.NewRecorder()

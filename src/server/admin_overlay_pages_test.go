@@ -158,14 +158,14 @@ func TestAdminI2PPageRendersNoJavaScriptStateAndProtectedForm(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "overlay-page-session", "overlay-page-csrf"
+	sessionToken, csrf := "overlay-page-session", signedTestCSRF(t, app.Store)
 	now := time.Now().UTC()
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: now.Add(time.Hour), LastActive: now}); err != nil {
 		t.Fatal(err)
 	}
 	request := negotiatedTestRequest(http.MethodGet, "/server/administration/network/i2p", nil)
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	body := response.Body.String()
@@ -189,7 +189,7 @@ func TestAdminTorNoJavaScriptSettingsPostRendersValidationWithoutApplying(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "overlay-tor-session", "overlay-tor-csrf"
+	sessionToken, csrf := "overlay-tor-session", signedTestCSRF(t, app.Store)
 	now := time.Now().UTC()
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: now.Add(time.Hour), LastActive: now}); err != nil {
 		t.Fatal(err)
@@ -202,7 +202,7 @@ func TestAdminTorNoJavaScriptSettingsPostRendersValidationWithoutApplying(t *tes
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/network/tor", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.adminTorPage(response, request)
 	if response.Code != http.StatusUnprocessableEntity || !strings.Contains(response.Body.String(), "max_circuits") || !strings.Contains(response.Body.String(), `method="post"`) {

@@ -121,6 +121,7 @@ type Plan struct {
 	ImportedPeers    int       `json:"imported_peers"`
 	Duplicates       int       `json:"duplicates"`
 	Errors           []string  `json:"errors,omitempty"`
+	Warnings         []string  `json:"warnings,omitempty"`
 	DryRun           bool      `json:"dry_run"`
 }
 
@@ -221,6 +222,12 @@ func Run(ctx context.Context, options Options, repository Repository) (Plan, err
 func appendPlanError(plan *Plan, message string) {
 	if len(plan.Errors) < 100 {
 		plan.Errors = append(plan.Errors, message)
+	}
+}
+
+func appendPlanWarning(plan *Plan, message string) {
+	if len(plan.Warnings) < 100 {
+		plan.Warnings = append(plan.Warnings, message)
 	}
 }
 

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"encoding/base64"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -82,7 +81,7 @@ func (a *App) adminSecurityAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) adminSecurityTOTPSetupAPI(w http.ResponseWriter, r *http.Request, admin store.Admin) {
 	var request struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &request); err != nil || !service.VerifyPassword(admin.PasswordHash, request.Password) {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Current password is required to set up an authenticator.")
@@ -120,7 +119,7 @@ func (a *App) adminSecurityTOTPEnableAPI(w http.ResponseWriter, r *http.Request,
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "The authenticator code is invalid or setup expired.")
 		return
 	}
-	encrypted, err := service.EncryptSecret(a.installationKey, []byte(pending.Secret))
+	encrypted, err := service.EncryptSecret(a.installationSecret(), []byte(pending.Secret))
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -187,7 +186,7 @@ func (a *App) adminSecurityRecoveryAckAPI(w http.ResponseWriter, r *http.Request
 
 func (a *App) adminSecurityTOTPDisableAPI(w http.ResponseWriter, r *http.Request, admin store.Admin) {
 	var request struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 		Code     string `json:"code"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &request); err != nil || !service.VerifyPassword(admin.PasswordHash, request.Password) {
@@ -196,7 +195,7 @@ func (a *App) adminSecurityTOTPDisableAPI(w http.ResponseWriter, r *http.Request
 	}
 	valid := false
 	if len(admin.TOTPSecret) > 0 {
-		secret, err := service.DecryptSecret(a.installationKey, admin.TOTPSecret)
+		secret, _, err := a.decryptInstallationSecret(r.Context(), admin.TOTPSecret)
 		if err != nil {
 			a.internalError(w, r, err)
 			return
@@ -225,7 +224,7 @@ func (a *App) adminSecurityTOTPDisableAPI(w http.ResponseWriter, r *http.Request
 
 func (a *App) adminSecurityRecoveryKeysAPI(w http.ResponseWriter, r *http.Request, admin store.Admin) {
 	var request struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 		Code     string `json:"code"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &request); err != nil || !service.VerifyPassword(admin.PasswordHash, request.Password) {
@@ -236,7 +235,7 @@ func (a *App) adminSecurityRecoveryKeysAPI(w http.ResponseWriter, r *http.Reques
 		writeAPIError(w, http.StatusConflict, "CONFLICT", "TOTP is not enabled for this administrator.")
 		return
 	}
-	secret, err := service.DecryptSecret(a.installationKey, admin.TOTPSecret)
+	secret, _, err := a.decryptInstallationSecret(r.Context(), admin.TOTPSecret)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -262,7 +261,7 @@ func (a *App) adminSecurityRecoveryKeysAPI(w http.ResponseWriter, r *http.Reques
 
 func decodeAdminSecurityJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err
@@ -274,7 +273,7 @@ func decodeAdminSecurityJSON(w http.ResponseWriter, r *http.Request, target any)
 		}
 		return err
 	}
-	return nil
+	return normalizeRequestModel(target)
 }
 
 func clearAdminTOTP(ctx context.Context, database *store.Store, adminID string) error {

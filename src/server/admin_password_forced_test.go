@@ -44,18 +44,29 @@ func TestForcedAdminPasswordChangeRestrictsAndRotatesSession(t *testing.T) {
 	page := httptest.NewRequest(http.MethodGet, "/server/auth/password/change-required", nil)
 	page.Header.Set("Accept", "text/html")
 	page.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: rawSession})
-	page.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	page.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	pageResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || !bytes.Contains(pageResponse.Body.Bytes(), []byte(`name="new_password"`)) {
 		t.Fatalf("forced administrator password page returned %d or omitted the server form", pageResponse.Code)
+	}
+	invalid := httptest.NewRequest(http.MethodPost, "/api/v1/server/auth/password/change-required", bytes.NewBufferString(`{"new_password":" Passphrase New 9!"}`))
+	invalid.Header.Set("Content-Type", "application/json")
+	invalid.Header.Set("Accept", "application/json")
+	invalid.Header.Set("X-CSRF-Token", csrf)
+	invalid.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: rawSession})
+	invalid.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
+	invalidResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(invalidResponse, invalid)
+	if invalidResponse.Code != http.StatusUnprocessableEntity || !bytes.Contains(invalidResponse.Body.Bytes(), []byte("Passwords must not begin or end with whitespace.")) {
+		t.Fatalf("forced password API accepted surrounding whitespace: %d %s", invalidResponse.Code, invalidResponse.Body.String())
 	}
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/auth/password/change-required", bytes.NewBufferString(`{"new_password":"Passphrase New 9!"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Accept", "application/json")
 	request.Header.Set("X-CSRF-Token", csrf)
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: rawSession})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK || response.Body.String() != "{\"changed\":true}\n" {
@@ -104,7 +115,11 @@ func TestForcedUserPasswordChangeRestrictsAndRotatesSession(t *testing.T) {
 	if err := app.Store.SetUserPasswordTemporary(ctx, user.ID, oldHash, time.Now()); err != nil {
 		t.Fatal(err)
 	}
-	const rawSession, csrf = "restricted-user-session", "restricted-user-csrf"
+	const rawSession = "restricted-user-session"
+	csrf, err := app.newCSRFToken(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := app.Store.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(rawSession), UserID: user.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour), MustChangePassword: true}); err != nil {
 		t.Fatal(err)
 	}

@@ -10,7 +10,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -38,7 +37,7 @@ func (a *App) adminCacheSettingsPage(w http.ResponseWriter, r *http.Request) {
 	cfg := a.configSnapshot()
 	settings := cfg.Server.Cache
 	if r.Method == http.MethodPost {
-		if err := parseLimitedForm(w, r, 16*1024); err != nil || !a.validSessionCSRF(r, session) {
+		if err := parseLimitedForm(w, r, 16*1024, "password"); err != nil || !a.validSessionCSRF(r, session) {
 			a.renderAdminCacheSettingsPage(w, r, session, settings, "", "The form expired or could not be read.", http.StatusForbidden)
 			return
 		}
@@ -82,9 +81,7 @@ func (a *App) adminCacheSettingsPage(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) renderAdminCacheSettingsPage(w http.ResponseWriter, r *http.Request, session store.Session, settings config.CacheConfig, message, problem string, status int) {
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	data := cacheSettingsPageDataFromConfig(settings)
 	data.CSRF = csrf
 	data.Action = "/server/" + a.configSnapshot().Server.AdminPath + "/settings/cache"

@@ -73,7 +73,7 @@ func TestAdminOwnSessionsAPIAndPage(t *testing.T) {
 	}
 	currentRequest := httptest.NewRequest(http.MethodDelete, base+"/"+adminSessionID(store.Session{TokenHash: service.HashToken(currentToken)}), nil)
 	currentRequest.AddCookie(&http.Cookie{Name: "admin_session", Value: currentToken})
-	currentRequest.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	currentRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	currentRequest.Header.Set("X-CSRF-Token", csrf)
 	currentResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(currentResponse, currentRequest)
@@ -96,7 +96,7 @@ func TestAdminOwnSessionsAPIAndPage(t *testing.T) {
 
 	page := httptest.NewRequest(http.MethodGet, "/server/administration/session-admin/profile/security", nil)
 	page.AddCookie(&http.Cookie{Name: "admin_session", Value: currentToken})
-	page.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	page.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	pageResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "Active sessions") || !strings.Contains(pageResponse.Body.String(), "Current browser") {

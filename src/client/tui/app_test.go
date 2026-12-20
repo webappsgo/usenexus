@@ -62,7 +62,6 @@ func TestDashboardViewKeepsPipeOutputPlainWhenColorIsForced(t *testing.T) {
 	model := newDashboardModel("https://server.example", "", "v1", time.Second, "dark")
 	model.colorOverride = &enabled
 	model.configuredColor = &enabled
-	model.outputEmoji = &enabled
 	content := model.View().Content
 	for _, forbidden := range []string{"\x1b[", "🚀", "📡", "╭", "╮", "╰", "╯"} {
 		if strings.Contains(content, forbidden) {
@@ -94,8 +93,13 @@ func TestTerminalSizeModesAndHelp(t *testing.T) {
 func TestDashboardResizesFiltersAndNavigates(t *testing.T) {
 	model := newDashboardModel("https://server.example", "", "v1", time.Second, "dark")
 	header := model.View().Content
-	if !strings.Contains(header, "usenexus-cli · devel") || !strings.Contains(header, "Server: https://server.example") {
-		t.Fatalf("TUI header omitted the shared client banner lines: %q", header)
+	if !strings.Contains(header, "usenexus-cli · devel · https://server.example") {
+		t.Fatalf("TUI title bar omitted the binary, version, or server: %q", header)
+	}
+	for _, decoration := range []string{"🚀", "📡", "╭", "╮", "╰", "╯"} {
+		if strings.Contains(header, decoration) {
+			t.Errorf("TUI title bar contains banner decoration %q: %q", decoration, header)
+		}
 	}
 	wantMenu := []string{"API root", "Server health", "Public groups", "Show group details", "Create a group", "Update group settings", "Delete a group", "Group articles", "Article by Message-ID", "Search articles", "Cancel an article", "List API tokens", "Create API token", "Revoke API token", "List NNTP peers", "Show peer status", "Add NNTP peer", "Update NNTP peer", "Remove NNTP peer", "Test NNTP peer", "List group subscribers", "Add a group subscriber", "Invite a subscriber by email", "Import subscribers from CSV", "Change subscriber delivery mode", "Remove a group subscriber", "List held articles", "Approve a held article", "Reject a held article", "Hold a sender", "Unhold a sender", "List users", "Invite a user", "Suspend a user", "Unsuspend a user", "List organizations", "Show an organization", "Create an organization", "Delete an organization", "List organization members", "Add an organization member", "Change an organization role", "Remove an organization member", "List webhooks", "Add webhook", "Show webhook", "Webhook delivery logs", "Enable webhook", "Disable webhook", "Delete webhook", "Search audit log", "Export audit log", "Reload server configuration", "Help", "Quit"}
 	if strings.Join(model.filtered, "|") != strings.Join(wantMenu, "|") {
@@ -422,6 +426,15 @@ func TestDashboardRequestsAndResponseRendering(t *testing.T) {
 	if response.err != nil || response.method != http.MethodPost || response.path != "/peers" || !strings.Contains(peerCreateBody, `"password":"private-secret"`) {
 		t.Fatalf("peer create command failed: %#v body=%q", response, peerCreateBody)
 	}
+	whitespacePassword := filepath.Join(t.TempDir(), "peer-password")
+	if err := os.WriteFile(whitespacePassword, []byte("private-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	message = model.commandForInput("peer_create", "hostname=nntp.example.test auth_user=feed password_file="+whitespacePassword)()
+	response = message.(responseMsg)
+	if response.err == nil || response.err.Error() != model.tr("peer_password_file_whitespace") {
+		t.Fatalf("peer password file with trailing whitespace was accepted: %#v", response)
+	}
 	message = model.commandForInput("peer_update", "peer-42 enabled=false")()
 	response = message.(responseMsg)
 	if response.err != nil || response.method != http.MethodPatch || response.path != "/peers/peer-42" {
@@ -449,7 +462,7 @@ func updateModel(model dashboardModel, message tea.Msg) (dashboardModel, tea.Cmd
 func writeProtectedTUITestPassword(t *testing.T) string {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "peer-password")
-	if err := os.WriteFile(path, []byte("private-secret\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("private-secret"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	return path

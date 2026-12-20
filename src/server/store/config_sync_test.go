@@ -21,6 +21,17 @@ func TestConfigSyncEnabledOnlyForClusterSQLDrivers(t *testing.T) {
 	}
 }
 
+func TestWriteConfigChangesRequiresDefaultsInsteadOfDeletingSharedKeys(t *testing.T) {
+	shared := &Store{driver: "pgx"}
+	expected := ConfigSnapshot{Values: map[string]ConfigValue{
+		"branding.title": {Key: "branding.title", Value: `"UseNexus"`, Revision: 1},
+	}}
+	err := shared.WriteConfigChanges(context.Background(), expected, map[string]string{}, "node:node-1")
+	if err == nil || !strings.Contains(err.Error(), "reset it to its default value") {
+		t.Fatalf("deleting a shared key error = %v, want reset-to-default rejection", err)
+	}
+}
+
 func TestConfigInitializationLockReleasesSessionForEveryClusterDriver(t *testing.T) {
 	for _, dialect := range []string{"pgx", "mysql", "sqlserver"} {
 		t.Run(dialect, func(t *testing.T) {

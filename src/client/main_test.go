@@ -161,12 +161,18 @@ func TestPeerManagementCommands(t *testing.T) {
 	}
 
 	passwordFile := filepath.Join(t.TempDir(), "peer-password")
-	if err := os.WriteFile(passwordFile, []byte("private-secret\n"), 0600); err != nil {
+	if err := os.WriteFile(passwordFile, []byte("private-secret"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	create, err := resolveCommand([]string{"peers", "create", "hostname=nntp.example.test", "auth_user=feed", "password_file=" + passwordFile, "port=563"})
 	if err != nil || create.method != http.MethodPost || !create.serverAdmin || !strings.Contains(create.body, `"hostname":"nntp.example.test"`) || !strings.Contains(create.body, `"password":"private-secret"`) {
 		t.Fatalf("peer create command = %+v, %v", create, err)
+	}
+	if err := os.WriteFile(passwordFile, []byte("private-secret\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveCommand([]string{"peers", "create", "hostname=nntp.example.test", "auth_user=feed", "password_file=" + passwordFile, "port=563"}); err == nil {
+		t.Fatal("peer password file with a trailing newline was accepted")
 	}
 	update, err := resolveCommand([]string{"peers", "update", "peer-42", "enabled=false", "tls=true", "wildmat=comp.*"})
 	if err != nil || update.method != http.MethodPatch || !strings.Contains(update.body, `"enabled":false`) || !update.serverAdmin {
@@ -210,6 +216,32 @@ func TestImportCommands(t *testing.T) {
 			t.Errorf("resolveCommand(%v) accepted invalid import arguments", args)
 		}
 	}
+}
+
+func TestWriteImportProgressPrintsSourceWarnings(t *testing.T) {
+	var output strings.Builder
+	if err := writeImportProgress(&output, []byte(`{"data":{"dry_run":true,"planned":{"groups":2,"members":3,"articles":4},"warnings":["Mailman 3 list \"announce\" archive_policy=\"private\" has no target mapping"]}}`)); err != nil {
+		t.Fatal(err)
+	}
+	text := output.String()
+	if !strings.Contains(text, "Import plan: 2 groups, 3 members, 4 articles; no records changed.") || !strings.Contains(text, "Warning: Mailman 3 list \"announce\" archive_policy=\"private\" has no target mapping") {
+		t.Fatalf("import progress = %q", text)
+	}
+}
+
+func TestWriteImportProgressReturnsWriterError(t *testing.T) {
+	want := errors.New("output unavailable")
+	if err := writeImportProgress(errorWriter{err: want}, []byte(`{"data":{"dry_run":true}}`)); !errors.Is(err, want) {
+		t.Fatalf("writeImportProgress() error = %v, want %v", err, want)
+	}
+}
+
+type errorWriter struct {
+	err error
+}
+
+func (w errorWriter) Write([]byte) (int, error) {
+	return 0, w.err
 }
 
 func TestClientDiagnosticsUseSelectedLocale(t *testing.T) {
@@ -471,6 +503,76 @@ func TestRunSendsRequestsAndFormatsResponses(t *testing.T) {
 		if err := run(args); err != nil {
 			t.Fatalf("run(%v): %v", args, err)
 		}
+	}
+}
+
+func TestRunOneShotOutputRemainsPlainAcrossColorOverrides(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/autodiscover" {
+			_, _ = fmt.Fprint(w, `{"ok":true,"data":{"name":"usenexus"}}`)
+			return
+		}
+		if r.URL.Path != "/api/v1/groups" {
+			http.NotFound(w, r)
+			return
+		}
+		_, _ = fmt.Fprint(w, `{"data":[{"name":"comp.test"}]}`)
+	}))
+	defer server.Close()
+
+	for _, test := range []struct {
+		name        string
+		term        string
+		noColor     string
+		colorFlag   string
+		colorEnv    string
+		configColor string
+	}{
+		{name: "dumb terminal with configured color", term: "dumb", colorEnv: "true", configColor: "true"},
+		{name: "NO_COLOR defeats forced color", term: "xterm-256color", noColor: "1", colorFlag: "on", colorEnv: "true", configColor: "true"},
+		{name: "pipe defeats explicit color", term: "xterm-256color", colorFlag: "on", configColor: "true"},
+		{name: "pipe remains plain when color is disabled", term: "xterm-256color", colorFlag: "off", configColor: "true"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+			t.Setenv("USENEXUS_TOKEN", "")
+			t.Setenv("USENEXUS_SERVER_PRIMARY", "")
+			t.Setenv("USENEXUS_OUTPUT_FORMAT", "")
+			t.Setenv("USENEXUS_OUTPUT_COLOR", test.colorEnv)
+			t.Setenv("USENEXUS_OUTPUT_EMOJI", "true")
+			t.Setenv("NO_COLOR", test.noColor)
+			t.Setenv("TERM", test.term)
+			t.Setenv("DOMAIN", "")
+			t.Setenv("PORT", "")
+
+			configPath := filepath.Join(t.TempDir(), "cli.yml")
+			cfg, err := loadCLIConfig(configPath)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cfg.Output.Format = "json"
+			cfg.Output.Color = test.configColor
+			if err := saveCLIConfig(configPath, cfg); err != nil {
+				t.Fatal(err)
+			}
+			args := []string{"--config", configPath, "--server", server.URL, "--output", "json"}
+			if test.colorFlag != "" {
+				args = append(args, "--color", test.colorFlag)
+			}
+			args = append(args, "groups")
+
+			var runErr error
+			output := captureClientStdout(t, func() { runErr = run(args) })
+			if runErr != nil {
+				t.Fatalf("run(%v): %v", args, runErr)
+			}
+			if !strings.Contains(output, `"name": "comp.test"`) {
+				t.Fatalf("CLI response missing from output: %q", output)
+			}
+			if strings.Contains(output, "\x1b[") || strings.Contains(output, "usenexus:") {
+				t.Fatalf("one-shot output contains terminal decoration or a startup banner: %q", output)
+			}
+		})
 	}
 }
 

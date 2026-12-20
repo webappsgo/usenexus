@@ -36,7 +36,7 @@ func TestAdminAnnouncementsPageRendersNoJavaScriptManagementForms(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "announcement-view-session", "announcement-view-csrf"
+	sessionToken, csrf := "announcement-view-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -45,7 +45,7 @@ func TestAdminAnnouncementsPageRendersNoJavaScriptManagementForms(t *testing.T) 
 	})
 	request := negotiatedTestRequest(http.MethodGet, "/server/administration/announcements", nil)
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
@@ -55,7 +55,7 @@ func TestAdminAnnouncementsPageRendersNoJavaScriptManagementForms(t *testing.T) 
 	for _, expected := range []string{
 		"Announcement settings", "Announcement list", "Add announcement", "Edit Planned maintenance",
 		"name=\"action\" value=\"add\"", "name=\"action\" value=\"update\"", "name=\"action\" value=\"delete\"",
-		"method=\"post\" action=\"/server/administration/announcements\"", "name=\"csrf_token\" value=\"announcement-view-csrf\"",
+		"method=\"post\" action=\"/server/administration/announcements\"", `name="csrf_token" value="` + csrf + `"`,
 		"Service &lt;b&gt;will pause&lt;/b&gt;.", "name=\"confirm_delete\"",
 	} {
 		if !strings.Contains(body, expected) {
@@ -75,7 +75,7 @@ func TestAdminAnnouncementsCreateAndPersistWithCSRF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "announcement-admin-session", "announcement-admin-csrf"
+	sessionToken, csrf := "announcement-admin-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestAdminAnnouncementsCreateAndPersistWithCSRF(t *testing.T) {
 	request := negotiatedTestRequest(http.MethodPost, "/server/administration/announcements", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther || !strings.Contains(response.Header().Get("Location"), "Announcement+settings+saved") {

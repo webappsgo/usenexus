@@ -32,45 +32,46 @@ import (
 )
 
 type Store struct {
-	serverWriteDB       *sql.DB
-	usersWriteDB        *sql.DB
-	serverReadDB        *sql.DB
-	usersReadDB         *sql.DB
-	combinedRead        *sql.Conn
-	mirrorDB            *sql.DB
-	mirrorPath          string
-	mirrorSyncEvery     time.Duration
-	mirrorMaxAge        time.Duration
-	mirrorStop          chan struct{}
-	mirrorDone          chan struct{}
-	mirrorStateMu       sync.RWMutex
-	mirrorLastSync      time.Time
-	mirrorDirty         bool
-	degraded            bool
-	mirrorSyncing       bool
-	mirrorFailure       string
-	mirrorConflicts     int64
-	mirrorEventHandler  func(MirrorEvent)
-	pendingMirrorEvents []MirrorEvent
-	mirrorCloseOnce     sync.Once
-	combinedMu          sync.Mutex
-	articleExpiryMu     sync.Mutex
-	driver              string
-	rateMu              sync.Mutex
-	rateLocks           map[string]*rateLimitLock
-	hotRateLimitMu      sync.Mutex
-	hotRateLimits       map[string]RateLimitCounter
-	rateFlushStop       chan struct{}
-	rateFlushDone       chan struct{}
-	rateFlushOnce       sync.Once
-	closeOnce           sync.Once
-	closeErr            error
-	metrics             *dbMetricObserver
-	dataDir             string
-	serverPath          string
-	usersPath           string
-	defaultUserRole     string
-	defaultUserRoleID   int64
+	serverWriteDB         *sql.DB
+	usersWriteDB          *sql.DB
+	serverReadDB          *sql.DB
+	usersReadDB           *sql.DB
+	combinedRead          *sql.Conn
+	mirrorDB              *sql.DB
+	mirrorPath            string
+	mirrorSyncEvery       time.Duration
+	mirrorMaxAge          time.Duration
+	mirrorStop            chan struct{}
+	mirrorDone            chan struct{}
+	mirrorStateMu         sync.RWMutex
+	mirrorLastSync        time.Time
+	mirrorDirty           bool
+	degraded              bool
+	mirrorSyncing         bool
+	mirrorFailure         string
+	mirrorConflicts       int64
+	mirrorEventHandler    func(MirrorEvent)
+	pendingMirrorEvents   []MirrorEvent
+	mirrorCloseOnce       sync.Once
+	combinedMu            sync.Mutex
+	articleExpiryMu       sync.Mutex
+	driver                string
+	postgresAdvisoryLocks bool
+	rateMu                sync.Mutex
+	rateLocks             map[string]*rateLimitLock
+	hotRateLimitMu        sync.Mutex
+	hotRateLimits         map[string]RateLimitCounter
+	rateFlushStop         chan struct{}
+	rateFlushDone         chan struct{}
+	rateFlushOnce         sync.Once
+	closeOnce             sync.Once
+	closeErr              error
+	metrics               *dbMetricObserver
+	dataDir               string
+	serverPath            string
+	usersPath             string
+	defaultUserRole       string
+	defaultUserRoleID     int64
 }
 
 type rateLimitLock struct {
@@ -770,6 +771,7 @@ type UserCredential struct {
 type Session struct {
 	TokenHash          string
 	AdminID            string
+	AuthMethod         string
 	CSRFHash           string
 	ExpiresAt          time.Time
 	CreatedAt          time.Time
@@ -819,18 +821,21 @@ var schema = []string{
 	`CREATE INDEX IF NOT EXISTS idx_security_reports_status ON security_reports(status, created_at)`,
 	`CREATE TABLE IF NOT EXISTS security_thanks (tracking_id VARCHAR(32) PRIMARY KEY, credit VARCHAR(120) NOT NULL, handle VARCHAR(120), visible BOOLEAN NOT NULL DEFAULT TRUE, severity VARCHAR(16) NOT NULL, disclosed_on DATE NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS security_settings (name VARCHAR(64) PRIMARY KEY, value TEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE IF NOT EXISTS dkim_signing_keys (id VARCHAR(64) PRIMARY KEY, algorithm VARCHAR(32) NOT NULL, public_key TEXT NOT NULL, private_key_ciphertext BLOB NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE IF NOT EXISTS dkim_domains (domain VARCHAR(253) PRIMARY KEY, current_key_id VARCHAR(64) NOT NULL, selector VARCHAR(63) NOT NULL, enabled BOOLEAN NOT NULL DEFAULT FALSE, previous_key_id VARCHAR(64), previous_selector VARCHAR(63), overlap_until TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS ip_blocks (ip TEXT PRIMARY KEY, cidr TEXT NOT NULL DEFAULT '', type TEXT NOT NULL, reason TEXT NOT NULL, blocked_at TEXT NOT NULL, expires_at TEXT, offense_count INTEGER NOT NULL DEFAULT 1, auto_blocked INTEGER NOT NULL DEFAULT 0, blocked_by TEXT NOT NULL DEFAULT '', released_at TEXT)`,
 	`CREATE INDEX IF NOT EXISTS idx_ip_blocks_expiry ON ip_blocks(expires_at)`,
 	`CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, count INTEGER NOT NULL DEFAULT 1, prev_count INTEGER NOT NULL DEFAULT 0, window_start INTEGER NOT NULL, updated_at INTEGER NOT NULL)`,
 	`CREATE INDEX IF NOT EXISTS idx_rate_limits_window ON rate_limits(window_start)`,
 	`CREATE TABLE IF NOT EXISTS admins (id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT NOT NULL UNIQUE, email TEXT NOT NULL UNIQUE, email_verified INTEGER NOT NULL DEFAULT 1, notification_email TEXT NOT NULL DEFAULT '', notification_email_verified INTEGER NOT NULL DEFAULT 1, password_hash TEXT NOT NULL, totp_secret BLOB, is_primary INTEGER NOT NULL DEFAULT 0, disabled INTEGER NOT NULL DEFAULT 0, password_changed_at TIMESTAMP, temporary_password INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS password_history (id INTEGER PRIMARY KEY AUTOINCREMENT, account_kind TEXT NOT NULL, account_id TEXT NOT NULL, hash TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE IF NOT EXISTS admin_credential_recovery_steps (setup_token_hash TEXT PRIMARY KEY, admin_id TEXT NOT NULL, applied_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS admin_username_migrations (id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id TEXT NOT NULL, old_username TEXT NOT NULL, new_username TEXT NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, logged INTEGER NOT NULL DEFAULT 0)`,
 	`CREATE TABLE IF NOT EXISTS admin_preferences (id INTEGER PRIMARY KEY AUTOINCREMENT, admin_id INTEGER NOT NULL UNIQUE, theme TEXT NOT NULL DEFAULT 'dark', font_size TEXT NOT NULL DEFAULT 'medium', reduce_motion INTEGER NOT NULL DEFAULT 0, date_format TEXT NOT NULL DEFAULT 'YYYY-MM-DD', time_format TEXT NOT NULL DEFAULT '24h', notifications TEXT NOT NULL DEFAULT '{}', created_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')), updated_at INTEGER NOT NULL DEFAULT (strftime('%s', 'now')))`,
 	`CREATE TABLE IF NOT EXISTS admin_notifications (id VARCHAR(64) PRIMARY KEY, admin_id INTEGER NOT NULL, type VARCHAR(16) NOT NULL, title VARCHAR(255) NOT NULL, message TEXT NOT NULL, link VARCHAR(2048) NOT NULL DEFAULT '', is_read INTEGER NOT NULL DEFAULT 0, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE INDEX IF NOT EXISTS idx_admin_notifications_owner_created ON admin_notifications(admin_id, created_at)`,
-	`CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, admin_id TEXT NOT NULL, csrf_hash TEXT NOT NULL, expires_at TIMESTAMP NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, last_active_at TIMESTAMP NULL, ip_address TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', must_change_password INTEGER NOT NULL DEFAULT 0)`,
-	`CREATE TABLE IF NOT EXISTS partial_sessions (token_hash TEXT PRIMARY KEY, account_type TEXT NOT NULL, account_id TEXT NOT NULL, expires_at TIMESTAMP NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE IF NOT EXISTS admin_sessions (token_hash TEXT PRIMARY KEY, admin_id TEXT NOT NULL, csrf_hash TEXT NOT NULL, expires_at TIMESTAMP NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, last_active_at TIMESTAMP NULL, ip_address TEXT NOT NULL DEFAULT '', user_agent TEXT NOT NULL DEFAULT '', must_change_password INTEGER NOT NULL DEFAULT 0, auth_method TEXT NOT NULL DEFAULT 'password' CHECK (auth_method IN ('password', 'server_token')))`,
+	`CREATE TABLE IF NOT EXISTS partial_sessions (token_hash TEXT PRIMARY KEY, account_type TEXT NOT NULL, account_id TEXT NOT NULL, expires_at TIMESTAMP NOT NULL, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, auth_method TEXT NOT NULL DEFAULT 'password' CHECK (auth_method IN ('password', 'server_token')))`,
 	`CREATE INDEX IF NOT EXISTS idx_partial_sessions_expiry ON partial_sessions(expires_at)`,
 	`CREATE TABLE IF NOT EXISTS admin_recovery_keys (id TEXT PRIMARY KEY, admin_id TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, used_at TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS user_recovery_keys (id TEXT PRIMARY KEY, user_id TEXT NOT NULL, key_hash TEXT NOT NULL UNIQUE, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, used_at TIMESTAMP)`,
@@ -889,13 +894,18 @@ var schema = []string{
 	`CREATE TABLE IF NOT EXISTS peer_control_messages (id TEXT PRIMARY KEY, message_id TEXT NOT NULL UNIQUE, peer_id TEXT NOT NULL, control_type TEXT NOT NULL, control_value TEXT NOT NULL DEFAULT '', article TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TIMESTAMP, reviewed_by TEXT NOT NULL DEFAULT '')`,
 	`CREATE INDEX IF NOT EXISTS idx_peer_control_messages_status ON peer_control_messages(status, created_at)`,
 	`CREATE TABLE IF NOT EXISTS moderation_queue (id TEXT PRIMARY KEY, group_id TEXT NOT NULL, message_id TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending', reason TEXT NOT NULL DEFAULT '', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TIMESTAMP)`,
+	`CREATE TABLE IF NOT EXISTS moderation_link_tokens (token_hash TEXT PRIMARY KEY, queue_id TEXT NOT NULL, group_id TEXT NOT NULL, user_id TEXT NOT NULL, decision TEXT NOT NULL, expires_at TIMESTAMP NOT NULL, consumed_at TIMESTAMP, created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE INDEX IF NOT EXISTS idx_moderation_link_tokens_expiry ON moderation_link_tokens(expires_at)`,
 	`CREATE UNIQUE INDEX IF NOT EXISTS idx_moderation_queue_group_message ON moderation_queue(group_id, message_id)`,
 	`CREATE TABLE IF NOT EXISTS audit_logs (id TEXT PRIMARY KEY, actor_id TEXT NOT NULL DEFAULT '', event TEXT NOT NULL, resource_type TEXT NOT NULL, resource_id TEXT NOT NULL DEFAULT '', details TEXT NOT NULL DEFAULT '', created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS app_secrets (name TEXT PRIMARY KEY, value TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS config (key VARCHAR(255) PRIMARY KEY, value TEXT NOT NULL, revision BIGINT NOT NULL DEFAULT 1, updated_by VARCHAR(255) NOT NULL DEFAULT 'admin', updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS config_meta (id INTEGER PRIMARY KEY CHECK (id = 1), version BIGINT NOT NULL DEFAULT 0, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
+	`CREATE TABLE IF NOT EXISTS secrets (key VARCHAR(512) PRIMARY KEY, value_enc TEXT NOT NULL, version BIGINT NOT NULL DEFAULT 1, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_by VARCHAR(63) NOT NULL DEFAULT '')`,
+	`CREATE TABLE IF NOT EXISTS secrets_meta (id INTEGER PRIMARY KEY CHECK (id = 1), version BIGINT NOT NULL DEFAULT 0, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)`,
 	`CREATE TABLE IF NOT EXISTS app_secret_revocations (name TEXT NOT NULL, version INTEGER NOT NULL, node_id TEXT NOT NULL, revoked_at TEXT NOT NULL, PRIMARY KEY (name, version, node_id))`,
 	`CREATE TABLE IF NOT EXISTS cluster_nodes (id VARCHAR(63) PRIMARY KEY, display_name VARCHAR(80) NOT NULL, hostname VARCHAR(255) NOT NULL, ip_address VARCHAR(128) NOT NULL DEFAULT '', public_url VARCHAR(2048) NOT NULL DEFAULT '', version VARCHAR(64) NOT NULL DEFAULT '', commit_hash VARCHAR(64) NOT NULL DEFAULT '', status VARCHAR(16) NOT NULL DEFAULT 'healthy', last_heartbeat TIMESTAMP NOT NULL, joined_at TIMESTAMP NOT NULL, system_info TEXT NOT NULL DEFAULT '{}', installation_secret_version INTEGER NOT NULL DEFAULT 0, server_security_encryption_key_version INTEGER NOT NULL DEFAULT 0, cookie_signing_key_version INTEGER NOT NULL DEFAULT 0, csrf_token_secret_version INTEGER NOT NULL DEFAULT 0, learned_origins_version TIMESTAMP)`,
+	`CREATE TABLE IF NOT EXISTS cluster_locks (lock_key VARCHAR(255) PRIMARY KEY, owner VARCHAR(63) NOT NULL, acquired_at TIMESTAMP NOT NULL)`,
 	`CREATE TABLE IF NOT EXISTS cluster_state (key VARCHAR(255) NOT NULL, node_id VARCHAR(255) NOT NULL DEFAULT '', value TEXT NOT NULL, updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY (key, node_id))`,
 	`CREATE INDEX IF NOT EXISTS idx_cluster_nodes_heartbeat ON cluster_nodes(last_heartbeat)`,
 	`CREATE TABLE IF NOT EXISTS cluster_join_tokens (id VARCHAR(36) PRIMARY KEY, token_hash VARCHAR(64) NOT NULL UNIQUE, created_by VARCHAR(63) NOT NULL, hostname VARCHAR(253) NOT NULL DEFAULT '', label VARCHAR(80) NOT NULL DEFAULT '', created_at TIMESTAMP NOT NULL, expires_at TIMESTAMP NOT NULL, used_at TIMESTAMP, used_by VARCHAR(63) NOT NULL DEFAULT '', lockout_until TIMESTAMP)`,
@@ -935,7 +945,7 @@ var schema = []string{
 var userOwnedTables = map[string]struct{}{
 	"user_consents": {},
 	"avatars":       {}, "password_history": {}, "server_roles": {},
-	"admins": {}, "admin_preferences": {}, "admin_notifications": {}, "admin_username_migrations": {}, "admin_recovery_keys": {}, "user_recovery_keys": {}, "user_totp_secrets": {}, "admin_invites": {},
+	"admins": {}, "admin_preferences": {}, "admin_notifications": {}, "admin_username_migrations": {}, "admin_recovery_keys": {}, "admin_credential_recovery_steps": {}, "user_recovery_keys": {}, "user_totp_secrets": {}, "admin_invites": {},
 	"users": {}, "user_preferences": {}, "user_notifications": {}, "name_registry": {}, "user_sessions": {}, "user_invites": {},
 	"account_login_failures": {}, "account_login_locks": {},
 	"user_email_verifications": {}, "user_password_resets": {}, "tokens": {}, "totp_secrets": {},
@@ -948,12 +958,12 @@ var userOwnedTables = map[string]struct{}{
 
 var serverOwnedTables = map[string]struct{}{
 	"captcha_challenges": {}, "compliance_audit": {}, "compliance_breaches": {}, "compliance_reports": {},
-	"ip_blocks": {}, "partial_sessions": {}, "security_reports": {}, "security_settings": {}, "security_thanks": {}, "webhook_deliveries": {},
+	"ip_blocks": {}, "partial_sessions": {}, "security_reports": {}, "security_settings": {}, "security_thanks": {}, "webhook_deliveries": {}, "dkim_signing_keys": {}, "dkim_domains": {},
 	"rate_limits": {}, "admin_sessions": {}, "audit_log": {}, "audit_logs": {}, "learned_origins": {},
-	"config": {}, "config_meta": {},
+	"config": {}, "config_meta": {}, "secrets": {}, "secrets_meta": {},
 	"scheduler_tasks": {}, "scheduler_history": {}, "update_check_state": {}, "backups": {}, "app_secrets": {},
 	"app_secret_revocations": {}, "cluster_locks": {}, "cluster_nodes": {}, "cluster_join_tokens": {}, "cluster_state": {}, "groups": {}, "group_digest_settings": {}, "group_sender_rules": {}, "articles": {},
-	"group_articles": {}, "article_message_ids": {}, "peers": {}, "peer_outbound_deliveries": {}, "peer_sync_state": {}, "peer_control_messages": {}, "moderation_queue": {},
+	"group_articles": {}, "article_message_ids": {}, "peers": {}, "peer_outbound_deliveries": {}, "peer_sync_state": {}, "peer_control_messages": {}, "moderation_queue": {}, "moderation_link_tokens": {},
 	"webhooks": {}, "group_delete_jobs": {},
 	"article_delivery_fanout": {},
 	"security_breaches":       {}, "security_breach_events": {},
@@ -1202,7 +1212,7 @@ func openStore(ctx context.Context, driver, dsn, dataDir string, databaseConnect
 		_ = db.Close()
 		return nil, err
 	}
-	store := &Store{serverWriteDB: db, usersWriteDB: db, serverReadDB: db, usersReadDB: db, driver: driver, metrics: observer, dataDir: databaseDir, defaultUserRole: "user"}
+	store := &Store{serverWriteDB: db, usersWriteDB: db, serverReadDB: db, usersReadDB: db, driver: driver, postgresAdvisoryLocks: driver == "pgx", metrics: observer, dataDir: databaseDir, defaultUserRole: "user"}
 	if err := store.initializeRateLimits(ctx); err != nil {
 		_ = store.Close()
 		return nil, err
@@ -1236,14 +1246,14 @@ func OpenConfigured(ctx context.Context, cfg config.Config, configDir, dataDir s
 	if value := strings.TrimSpace(cfg.Database.Cache.SyncInterval); value != "" {
 		syncEvery, err = time.ParseDuration(value)
 		if err != nil || syncEvery <= 0 {
-			return nil, errors.New("server.database.cache.sync_interval must be a positive duration")
+			return nil, errors.New("db.cache.sync_interval must be a positive duration")
 		}
 	}
 	maxAge := time.Hour
 	if value := strings.TrimSpace(cfg.Database.Cache.MaxAge); value != "" {
 		maxAge, err = time.ParseDuration(value)
 		if err != nil || maxAge <= 0 {
-			return nil, errors.New("server.database.cache.max_age must be a positive duration")
+			return nil, errors.New("db.cache.max_age must be a positive duration")
 		}
 	}
 	opened, err := openStore(ctx, driver, dsn, dataDir, connector)
@@ -1289,17 +1299,17 @@ func openDegradedStore(ctx context.Context, driver, dsn, dataDir, mirrorPath str
 }
 
 func sqlServerClientCertificateConnector(dsn string, database config.DatabaseConfig, configDir string) (sqldriver.Connector, error) {
-	certPath, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "server.database.ssl_cert")
+	certPath, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "db.ssl_cert")
 	if err != nil {
 		return nil, err
 	}
-	keyPath, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "server.database.ssl_key")
+	keyPath, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "db.ssl_key")
 	if err != nil {
 		return nil, err
 	}
 	certificate, err := tls.LoadX509KeyPair(certPath, keyPath)
 	if err != nil {
-		return nil, errors.New("server.database.ssl_cert and server.database.ssl_key are invalid")
+		return nil, errors.New("db.ssl_cert and db.ssl_key are invalid")
 	}
 	parsed, err := msdsn.Parse(dsn)
 	if err != nil {
@@ -1662,20 +1672,13 @@ func ensureDir(path string) error {
 }
 
 func ensureSchema(ctx context.Context, db *sql.DB, driver, target string) error {
-	canonicalRenamesApplied := false
-	for i, statement := range schema {
+	executeSchemaStatement := func(i int, statement string) error {
 		if driver == "sqlite" && (strings.EqualFold(schemaTableName(statement), "config") || strings.EqualFold(schemaTableName(statement), "config_meta")) {
-			continue
-		}
-		if target != "users" && !canonicalRenamesApplied && strings.Contains(strings.ToUpper(statement), " INDEX ") && strings.EqualFold(schemaTableName(statement), "scheduler_history") {
-			if err := ensureCanonicalColumnRenames(ctx, db, driver); err != nil {
-				return err
-			}
-			canonicalRenamesApplied = true
+			return nil
 		}
 		table := schemaTableName(statement)
 		if target == "server" && userOwnedTable(table) || target == "users" && serverOwnedTable(table) {
-			continue
+			return nil
 		}
 		if driver != "sqlite" {
 			if driver == "mysql" || driver == "sqlserver" {
@@ -1698,8 +1701,17 @@ func ensureSchema(ctx context.Context, db *sql.DB, driver, target string) error 
 		if err != nil && (driver != "mysql" || !isDuplicateIndexError(err)) {
 			return fmt.Errorf("initialize database schema statement %d: %w", i+1, err)
 		}
+		return nil
 	}
-	if target != "users" && !canonicalRenamesApplied {
+	for i, statement := range schema {
+		if schemaStatementIsIndex(statement) {
+			continue
+		}
+		if err := executeSchemaStatement(i, statement); err != nil {
+			return err
+		}
+	}
+	if target != "users" {
 		if err := ensureCanonicalColumnRenames(ctx, db, driver); err != nil {
 			return err
 		}
@@ -1721,6 +1733,12 @@ func ensureSchema(ctx context.Context, db *sql.DB, driver, target string) error 
 			return err
 		}
 		if err := ensureAdminSessionMetadataColumns(ctx, db, driver); err != nil {
+			return err
+		}
+		if err := ensureAdminSessionAuthMethodColumn(ctx, db, driver); err != nil {
+			return err
+		}
+		if err := ensurePartialSessionAuthMethodColumn(ctx, db, driver); err != nil {
 			return err
 		}
 	}
@@ -1849,7 +1867,20 @@ func ensureSchema(ctx context.Context, db *sql.DB, driver, target string) error 
 			return err
 		}
 	}
+	for i, statement := range schema {
+		if !schemaStatementIsIndex(statement) {
+			continue
+		}
+		if err := executeSchemaStatement(i, statement); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+func schemaStatementIsIndex(statement string) bool {
+	upper := strings.ToUpper(strings.TrimSpace(statement))
+	return strings.HasPrefix(upper, "CREATE INDEX ") || strings.HasPrefix(upper, "CREATE UNIQUE INDEX ") || strings.HasPrefix(upper, "CREATE VIEW ") || strings.HasPrefix(upper, "CREATE TRIGGER ")
 }
 
 func ensureLearnedOriginSchemeColumn(ctx context.Context, db *sql.DB, driver string) error {
@@ -2219,6 +2250,34 @@ func ensureAdminSessionMetadataColumns(ctx context.Context, db *sql.DB, driver s
 				return fmt.Errorf("add admin_sessions.%s: %w", column.name, err)
 			}
 		}
+	}
+	return nil
+}
+
+func ensureAdminSessionAuthMethodColumn(ctx context.Context, db *sql.DB, driver string) error {
+	exists, err := tableColumnExists(ctx, db, driver, "admin_sessions", "auth_method")
+	if err != nil {
+		return fmt.Errorf("inspect admin_sessions.auth_method: %w", err)
+	}
+	if exists {
+		return nil
+	}
+	if _, err := db.ExecContext(ctx, addColumnSQL(driver, "admin_sessions", "auth_method", `TEXT NOT NULL DEFAULT 'password'`)); err != nil && !isDuplicateColumnError(err) {
+		return fmt.Errorf("add admin_sessions.auth_method: %w", err)
+	}
+	return nil
+}
+
+func ensurePartialSessionAuthMethodColumn(ctx context.Context, db *sql.DB, driver string) error {
+	exists, err := tableColumnExists(ctx, db, driver, "partial_sessions", "auth_method")
+	if err != nil {
+		return fmt.Errorf("inspect partial_sessions.auth_method: %w", err)
+	}
+	if exists {
+		return nil
+	}
+	if _, err := db.ExecContext(ctx, addColumnSQL(driver, "partial_sessions", "auth_method", `TEXT NOT NULL DEFAULT 'password'`)); err != nil && !isDuplicateColumnError(err) {
+		return fmt.Errorf("add partial_sessions.auth_method: %w", err)
 	}
 	return nil
 }
@@ -2994,6 +3053,9 @@ func (s *Store) DeleteGroup(ctx context.Context, name string) error {
 		if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM article_delivery_fanout WHERE group_id = ?`), groupID); err != nil {
 			return fmt.Errorf("remove pending subscriber fanout: %w", err)
 		}
+		if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM moderation_link_tokens WHERE group_id = ?`), groupID); err != nil {
+			return fmt.Errorf("remove group moderation links: %w", err)
+		}
 		for _, table := range []string{"group_articles", "moderation_queue", "group_digest_settings", "group_sender_rules"} {
 			if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM `+table+` WHERE group_id = ?`), groupID); err != nil {
 				return fmt.Errorf("remove group %s records: %w", table, err)
@@ -3210,6 +3272,19 @@ func (s *Store) AdminByID(ctx context.Context, id string) (Admin, error) {
 	return admin, nil
 }
 
+func (s *Store) PrimaryAdmin(ctx context.Context) (Admin, error) {
+	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
+	defer cancel()
+	query := s.Bind(`SELECT id, username, email, email_verified, notification_email, notification_email_verified, password_hash, totp_secret, disabled FROM admins WHERE is_primary = 1`)
+	var admin Admin
+	var emailVerified, notificationEmailVerified bool
+	if err := s.usersRead().QueryRowContext(queryCtx, query).Scan(&admin.ID, &admin.Username, &admin.Email, &emailVerified, &admin.NotificationEmail, &notificationEmailVerified, &admin.PasswordHash, &admin.TOTPSecret, &admin.Disabled); err != nil {
+		return Admin{}, err
+	}
+	admin.EmailVerified, admin.NotificationEmailVerified = emailVerified, notificationEmailVerified
+	return admin, nil
+}
+
 func (s *Store) SetAdminTOTP(ctx context.Context, id string, encryptedSecret []byte) error {
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
@@ -3309,6 +3384,12 @@ func (s *Store) ConsumeRecoveryKey(ctx context.Context, adminID, hash string) (b
 }
 
 func (s *Store) CreateSession(ctx context.Context, session Session) error {
+	if session.AuthMethod == "" {
+		session.AuthMethod = "password"
+	}
+	if session.AuthMethod != "password" && session.AuthMethod != "server_token" {
+		return errors.New("invalid administrator session authentication method")
+	}
 	if session.CreatedAt.IsZero() {
 		session.CreatedAt = time.Now()
 	}
@@ -3317,8 +3398,8 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 	}
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	query := s.Bind(`INSERT INTO admin_sessions (token_hash, admin_id, csrf_hash, expires_at, created_at, last_active_at, ip_address, user_agent, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-	if _, err := s.execWriteServer(queryCtx, query, session.TokenHash, session.AdminID, session.CSRFHash, session.ExpiresAt, session.CreatedAt, session.LastActive, session.IPAddress, session.UserAgent, session.MustChangePassword); err != nil {
+	query := s.Bind(`INSERT INTO admin_sessions (token_hash, admin_id, csrf_hash, expires_at, created_at, last_active_at, ip_address, user_agent, must_change_password, auth_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+	if _, err := s.execWriteServer(queryCtx, query, session.TokenHash, session.AdminID, session.CSRFHash, session.ExpiresAt, session.CreatedAt, session.LastActive, session.IPAddress, session.UserAgent, session.MustChangePassword, session.AuthMethod); err != nil {
 		return fmt.Errorf("create admin session: %w", err)
 	}
 	return nil
@@ -3327,9 +3408,9 @@ func (s *Store) CreateSession(ctx context.Context, session Session) error {
 func (s *Store) SessionByToken(ctx context.Context, tokenHash string) (Session, error) {
 	queryCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
-	query := s.Bind(`SELECT token_hash, admin_id, csrf_hash, expires_at, created_at, last_active_at, ip_address, user_agent, must_change_password FROM admin_sessions WHERE token_hash = ?`)
+	query := s.Bind(`SELECT token_hash, admin_id, csrf_hash, expires_at, created_at, last_active_at, ip_address, user_agent, must_change_password, auth_method FROM admin_sessions WHERE token_hash = ?`)
 	var session Session
-	if err := s.serverRead().QueryRowContext(queryCtx, query, tokenHash).Scan(&session.TokenHash, &session.AdminID, &session.CSRFHash, &session.ExpiresAt, &session.CreatedAt, &session.LastActive, &session.IPAddress, &session.UserAgent, &session.MustChangePassword); err != nil {
+	if err := s.serverRead().QueryRowContext(queryCtx, query, tokenHash).Scan(&session.TokenHash, &session.AdminID, &session.CSRFHash, &session.ExpiresAt, &session.CreatedAt, &session.LastActive, &session.IPAddress, &session.UserAgent, &session.MustChangePassword, &session.AuthMethod); err != nil {
 		return Session{}, err
 	}
 	return session, nil
@@ -3343,7 +3424,24 @@ func (s *Store) TouchSession(ctx context.Context, tokenHash string, now time.Tim
 	return requireOneRow(result)
 }
 
+func (s *Store) UpdateSessionCSRF(ctx context.Context, tokenHash, csrfHash string, now time.Time) error {
+	if tokenHash == "" || csrfHash == "" {
+		return errors.New("administrator session and CSRF hashes are required")
+	}
+	result, err := s.execWriteServer(ctx, s.Bind(`UPDATE admin_sessions SET csrf_hash = ? WHERE token_hash = ? AND expires_at > ?`), csrfHash, tokenHash, now)
+	if err != nil {
+		return fmt.Errorf("refresh administrator session CSRF token: %w", err)
+	}
+	return requireOneRow(result)
+}
+
 func (s *Store) RotateSession(ctx context.Context, previousHash string, session Session, now time.Time) error {
+	if session.AuthMethod == "" {
+		session.AuthMethod = "password"
+	}
+	if session.AuthMethod != "password" && session.AuthMethod != "server_token" {
+		return errors.New("invalid administrator session authentication method")
+	}
 	return s.Write(ctx, ServerOwner, func(ctx context.Context, tx WriteTx) error {
 		result, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM admin_sessions WHERE token_hash = ?`), previousHash)
 		if err != nil {
@@ -3352,7 +3450,7 @@ func (s *Store) RotateSession(ctx context.Context, previousHash string, session 
 		if err := requireOneRow(result); err != nil {
 			return err
 		}
-		_, err = tx.ExecContext(ctx, s.Bind(`INSERT INTO admin_sessions (token_hash, admin_id, csrf_hash, expires_at, created_at, last_active_at, ip_address, user_agent, must_change_password) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`), session.TokenHash, session.AdminID, session.CSRFHash, session.ExpiresAt, session.CreatedAt, session.LastActive, session.IPAddress, session.UserAgent, session.MustChangePassword)
+		_, err = tx.ExecContext(ctx, s.Bind(`INSERT INTO admin_sessions (token_hash, admin_id, csrf_hash, expires_at, created_at, last_active_at, ip_address, user_agent, must_change_password, auth_method) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`), session.TokenHash, session.AdminID, session.CSRFHash, session.ExpiresAt, session.CreatedAt, session.LastActive, session.IPAddress, session.UserAgent, session.MustChangePassword, session.AuthMethod)
 		return err
 	})
 }
@@ -3363,6 +3461,16 @@ func (s *Store) DeleteSession(ctx context.Context, tokenHash string) error {
 	query := s.Bind(`DELETE FROM admin_sessions WHERE token_hash = ?`)
 	if _, err := s.execWriteServer(queryCtx, query, tokenHash); err != nil {
 		return fmt.Errorf("delete admin session: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) DeleteSessionsByAuthMethod(ctx context.Context, authMethod string) error {
+	if authMethod == "" {
+		return errors.New("administrator session authentication method is required")
+	}
+	if _, err := s.execWriteServer(ctx, s.Bind(`DELETE FROM admin_sessions WHERE auth_method = ?`), authMethod); err != nil {
+		return fmt.Errorf("revoke administrator sessions by authentication method: %w", err)
 	}
 	return nil
 }

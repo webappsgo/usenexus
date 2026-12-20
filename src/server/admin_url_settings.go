@@ -14,7 +14,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -56,7 +55,7 @@ func (a *App) adminURLSettingsPage(w http.ResponseWriter, r *http.Request) {
 			a.renderAdminURLSettingsPage(w, r, session, settings, publicOrigin, "", err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
-		if err := config.ValidatePublicOrigin(publicOrigin); err != nil {
+		if err := config.ValidatePublicOriginForMode(publicOrigin, cfg.Server.Mode, "usenexus"); err != nil {
 			a.renderAdminURLSettingsPage(w, r, session, settings, publicOrigin, "", err.Error(), http.StatusUnprocessableEntity)
 			return
 		}
@@ -64,7 +63,7 @@ func (a *App) adminURLSettingsPage(w http.ResponseWriter, r *http.Request) {
 			a.renderAdminURLSettingsPage(w, r, session, settings, publicOrigin, "", "Server configuration path is unavailable.", http.StatusServiceUnavailable)
 			return
 		}
-		if err := config.SaveURLSettings(a.ConfigPath, settings, publicOrigin); err != nil {
+		if err := config.SaveURLSettingsForMode(a.ConfigPath, settings, publicOrigin, cfg.Server.Mode); err != nil {
 			a.renderAdminURLSettingsPage(w, r, session, settings, publicOrigin, "", "URL settings could not be saved.", http.StatusServiceUnavailable)
 			return
 		}
@@ -72,6 +71,7 @@ func (a *App) adminURLSettingsPage(w http.ResponseWriter, r *http.Request) {
 			current.Server.URLDetection = settings
 			current.Server.PublicOrigin = publicOrigin
 		})
+		a.resetTrustedOriginSamples()
 		a.learnedOriginsMu.Lock()
 		a.learnedOriginsAt = time.Time{}
 		a.learnedOriginsMu.Unlock()
@@ -90,11 +90,9 @@ func (a *App) adminURLSettingsPage(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) renderAdminURLSettingsPage(w http.ResponseWriter, r *http.Request, session store.Session, settings config.URLDetectionConfig, publicOrigin, message, problem string, status int) {
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	domains := a.detectedDomains(r)
-	data := adminURLSettingsPageData{Settings: settings, PublicOrigin: publicOrigin, Domains: domains, Wildcard: inferredDomainWildcard(domainListForMode(os.Getenv("DOMAIN"), a.configSnapshot().Server.Mode)), SchemeNotice: a.needsHTTPSOriginNotice(r), CSRF: csrf, Action: "/server/" + a.configSnapshot().Server.AdminPath + "/url", Message: message, Error: problem}
+	data := adminURLSettingsPageData{Settings: settings, PublicOrigin: publicOrigin, Domains: domains, Wildcard: inferredDomainWildcard(domains), SchemeNotice: a.needsHTTPSOriginNotice(r), CSRF: csrf, Action: "/server/" + a.configSnapshot().Server.AdminPath + "/url", Message: message, Error: problem}
 	var body strings.Builder
 	if err := adminURLSettingsTemplate.Execute(&body, data); err != nil {
 		a.internalError(w, r, err)
@@ -150,7 +148,8 @@ func (a *App) adminURLSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	cfg := a.configSnapshot()
 	settings, publicOrigin := cfg.Server.URLDetection, cfg.Server.PublicOrigin
 	if r.Method == http.MethodGet {
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"settings": urlSettingsResponse(settings, publicOrigin, a.detectedDomains(r), inferredDomainWildcard(domainListForMode(os.Getenv("DOMAIN"), cfg.Server.Mode)))}})
+		domains := a.detectedDomains(r)
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"settings": urlSettingsResponse(settings, publicOrigin, domains, inferredDomainWildcard(domains))}})
 		return
 	}
 	if r.Method != http.MethodPatch {
@@ -222,7 +221,7 @@ func (a *App) adminURLSettingsAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", err.Error())
 		return
 	}
-	if err := config.ValidatePublicOrigin(publicOrigin); err != nil {
+	if err := config.ValidatePublicOriginForMode(publicOrigin, cfg.Server.Mode, "usenexus"); err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", err.Error())
 		return
 	}
@@ -230,7 +229,7 @@ func (a *App) adminURLSettingsAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusServiceUnavailable, "UNAVAILABLE", "Server configuration path is unavailable.")
 		return
 	}
-	if err := config.SaveURLSettings(a.ConfigPath, settings, publicOrigin); err != nil {
+	if err := config.SaveURLSettingsForMode(a.ConfigPath, settings, publicOrigin, cfg.Server.Mode); err != nil {
 		a.internalError(w, r, err)
 		return
 	}
@@ -238,12 +237,14 @@ func (a *App) adminURLSettingsAPI(w http.ResponseWriter, r *http.Request) {
 		current.Server.URLDetection = settings
 		current.Server.PublicOrigin = publicOrigin
 	})
+	a.resetTrustedOriginSamples()
 	a.learnedOriginsMu.Lock()
 	a.learnedOriginsAt = time.Time{}
 	a.learnedOriginsMu.Unlock()
 	changedKeys := changedURLSettingKeys(previousSettings, previousOrigin, settings, publicOrigin)
 	a.recordAudit(r, audit.Entry{Event: "config.updated", Category: "configuration", Severity: "info", Actor: audit.Actor{Type: "admin", ID: admin.Username}, Target: map[string]any{"type": "config", "id": "server.url_detection"}, Details: map[string]any{"keys": changedKeys}, Result: "success"})
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"settings": urlSettingsResponse(settings, publicOrigin, a.detectedDomains(r), inferredDomainWildcard(domainListForMode(os.Getenv("DOMAIN"), cfg.Server.Mode)))}})
+	domains := a.detectedDomains(r)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"settings": urlSettingsResponse(settings, publicOrigin, domains, inferredDomainWildcard(domains))}})
 }
 
 func urlSettingsResponse(settings config.URLDetectionConfig, publicOrigin string, domains []string, wildcard string) map[string]any {

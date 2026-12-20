@@ -136,6 +136,13 @@ func setContactWebhook(config *ContactRoleConfig, transport string, value string
 
 // SaveContactCaptchaSecret encrypts and persists the configured CAPTCHA provider secret.
 func SaveContactCaptchaSecret(configPath, value string, security SecurityConfig) error {
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
+	if key, exists, err := currentEncryptionKey(configPath); err != nil {
+		return err
+	} else if exists {
+		security.EncryptionKey = key
+	}
 	secretPath := filepath.Join(filepath.Dir(configPath), "secrets.yml")
 	if err := secureExistingSecretsFile(secretPath); err != nil {
 		return err
@@ -192,6 +199,13 @@ func SaveContactWebhook(configPath, role, transport, endpoint string, security S
 		if !strings.HasPrefix(endpoint, "https://") {
 			return errors.New("contact webhook URL must use HTTPS")
 		}
+	}
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
+	if key, exists, err := currentEncryptionKey(configPath); err != nil {
+		return err
+	} else if exists {
+		security.EncryptionKey = key
 	}
 	secretPath := filepath.Join(filepath.Dir(configPath), "secrets.yml")
 	if err := secureExistingSecretsFile(secretPath); err != nil {

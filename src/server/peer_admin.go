@@ -46,14 +46,12 @@ func (a *App) adminPeersPage(w http.ResponseWriter, r *http.Request) {
 		AdminPath: a.configSnapshot().Server.AdminPath, Username: admin.Username,
 		Theme: a.adminPreferenceTheme(r), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)),
 		Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)),
-		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r),
+		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r, a),
 		Error: r.URL.Query().Get("error"), Status: r.URL.Query().Get("status"),
 	}
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		data.CSRF = cookie.Value
-	}
+	data.CSRF = a.adminCSRFCookie(w, r, session)
 	if r.Method == http.MethodPost {
-		if parseLimitedForm(w, r, 16384) != nil || !a.validSessionCSRF(r, session) {
+		if parseLimitedForm(w, r, 16384, "password") != nil || !a.validSessionCSRF(r, session) {
 			http.Error(w, "The form expired or could not be read.", http.StatusForbidden)
 			return
 		}
@@ -159,7 +157,7 @@ type peerAPIInput struct {
 	TLS           *bool   `json:"tls"`
 	Direction     *string `json:"direction"`
 	AuthUser      *string `json:"auth_user"`
-	Password      *string `json:"password"`
+	Password      *string `json:"password" secret:"true"`
 	Wildmat       *string `json:"wildmat"`
 	Enabled       *bool   `json:"enabled"`
 	ClearPassword bool    `json:"clear_password,omitempty"`
@@ -177,10 +175,10 @@ func (a *App) createPeer(ctx context.Context, input peerAPIInput) (store.Peer, e
 		return store.Peer{}, errors.New("peer authentication requires TLS")
 	}
 	if input.Password != nil && *input.Password != "" {
-		if len(a.installationKey) != 32 {
+		if len(a.installationSecret()) != 32 {
 			return store.Peer{}, errors.New("peer credential encryption is unavailable")
 		}
-		peer.CredentialCiphertext, err = service.EncryptSecret(a.installationKey, []byte(*input.Password))
+		peer.CredentialCiphertext, err = service.EncryptSecret(a.installationSecret(), []byte(*input.Password))
 		if err != nil {
 			return store.Peer{}, fmt.Errorf("encrypt peer credential: %w", err)
 		}
@@ -205,10 +203,10 @@ func (a *App) updatePeer(ctx context.Context, current store.Peer, input peerAPII
 		if *input.Password == "" {
 			peer.CredentialCiphertext = nil
 		} else {
-			if len(a.installationKey) != 32 {
+			if len(a.installationSecret()) != 32 {
 				return store.Peer{}, errors.New("peer credential encryption is unavailable")
 			}
-			peer.CredentialCiphertext, err = service.EncryptSecret(a.installationKey, []byte(*input.Password))
+			peer.CredentialCiphertext, err = service.EncryptSecret(a.installationSecret(), []byte(*input.Password))
 			if err != nil {
 				return store.Peer{}, fmt.Errorf("encrypt peer credential: %w", err)
 			}
@@ -268,6 +266,7 @@ func (a *App) adminPeersAPI(w http.ResponseWriter, r *http.Request) {
 	peerID := chi.URLParam(r, "peer")
 	isTest := strings.HasSuffix(r.URL.Path, "/test") && r.Method == http.MethodPost
 	if r.Method != http.MethodGet && token.Scope == "read" {
+		setBearerInsufficientScopeChallenge(w)
 		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
 		return
 	}
@@ -277,7 +276,7 @@ func (a *App) adminPeersAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	admin, err := a.Store.AdminByID(r.Context(), token.AdminID)
 	if err != nil {
-		writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Administrator authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator authentication is required.")
 		return
 	}
 	if isTest {
@@ -293,17 +292,17 @@ func (a *App) adminPeersAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) authenticatePeerAdminAPI(w http.ResponseWriter, r *http.Request) (store.AdminAPIToken, bool) {
 	if a.Store == nil {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator bearer authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator bearer authentication is required.")
 		return store.AdminAPIToken{}, false
 	}
 	fields := strings.Fields(r.Header.Get("Authorization"))
 	if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") || !strings.HasPrefix(fields[1], "adm_") {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator bearer authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator bearer authentication is required.")
 		return store.AdminAPIToken{}, false
 	}
 	token, err := a.Store.AdminAPITokenByHash(r.Context(), service.HashToken(fields[1]), time.Now())
 	if err != nil {
-		writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Administrator authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator authentication is required.")
 		return store.AdminAPIToken{}, false
 	}
 	return token, true
@@ -467,10 +466,10 @@ func (a *App) testPeerConnection(parent context.Context, peer store.Peer) (resul
 		if !peer.TLS {
 			return errors.New("peer authentication requires TLS")
 		}
-		if len(a.installationKey) != 32 {
+		if len(a.installationSecret()) != 32 {
 			return errors.New("peer credential decryption is unavailable")
 		}
-		password, err := service.DecryptSecret(a.installationKey, peer.CredentialCiphertext)
+		password, _, err := a.decryptInstallationSecret(parent, peer.CredentialCiphertext)
 		if err != nil || strings.ContainsAny(string(password), "\r\n") {
 			return errors.New("peer credential is invalid")
 		}
@@ -552,8 +551,8 @@ var peerAdminTemplate = template.Must(template.New("peer-admin").Parse(`<!doctyp
 <html lang="{{.Lang}}" dir="{{.Dir}}" class="theme-{{.Theme}}">
 <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="dark light"><title>NNTP peers · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/admin.css"></head>
 <body><a class="skip-link" href="#main-content">Skip to main content</a><a class="skip-link" href="#admin-navigation">Skip to navigation</a><input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="Toggle administration navigation"><header class="topbar"><label for="nav-toggle" class="nav-toggle" aria-label="Toggle administration navigation">☰</label><a href="/server/{{.AdminPath}}" class="site-brand">usenexus</a><span class="status status-ok" aria-label="Signed in as {{.Username}}">{{.Username}}</span><form method="post" action="/server/auth/logout"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><button class="btn btn-secondary" type="submit">Sign out</button></form></header><div class="grid"><nav id="admin-navigation" class="sidebar" aria-label="Administration"><label for="nav-toggle" class="nav-toggle" aria-label="Close administration navigation">Close</label><a class="dropdown-item" href="/server/{{.AdminPath}}">Dashboard</a><strong>Server</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/groups">Groups</a><a class="dropdown-item" href="/server/{{.AdminPath}}/users">Users</a><a class="dropdown-item" href="/server/{{.AdminPath}}/domains">Domains</a><a class="dropdown-item" href="/server/{{.AdminPath}}/scheduler">Scheduler</a><a class="dropdown-item" href="/server/{{.AdminPath}}/email">Email</a><a class="dropdown-item" href="/server/{{.AdminPath}}/backup">Backup</a><a class="dropdown-item" href="/server/{{.AdminPath}}/info">Information</a><strong>Security</strong><a class="dropdown-item" href="/server/{{.AdminPath}}/security/ratelimit">Rate limits</a><a class="dropdown-item" href="/server/{{.AdminPath}}/network/geoip">GeoIP</a><a class="dropdown-item" href="/server/{{.AdminPath}}/logs/audit">Audit log</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peers">NNTP peers</a><a class="dropdown-item" href="/server/{{.AdminPath}}/peer-controls">Peer control review</a></nav><main id="main-content" class="site-main"><div class="container container-lg"><header class="page-header"><h1 class="page-title">NNTP peers</h1></header><p>Signed in as {{.Username}}</p>{{if .Status}}<p role="status">{{.Status}}</p>{{end}}{{if .Error}}<p role="alert" class="error">{{.Error}}</p>{{end}}
-<section class="section-card"><h2>Add peer</h2><form method="post"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><label for="new-hostname">Hostname</label><input id="new-hostname" name="hostname" type="text" required maxlength="253"><label for="new-port">Port</label><input id="new-port" name="port" type="number" min="1" max="65535" value="563" required><label><input name="tls" type="checkbox" value="1" checked> Use TLS</label><label for="new-direction">Feed direction</label><select id="new-direction" name="direction"><option value="both">Both</option><option value="in">Inbound</option><option value="out">Outbound</option></select><label for="new-user">NNTP username (optional)</label><input id="new-user" name="auth_user" type="text" maxlength="255"><label for="new-password">NNTP password (optional; encrypted at rest)</label><input id="new-password" name="password" type="password" autocomplete="new-password" maxlength="4096"><label for="new-wildmat">Group filter</label><input id="new-wildmat" name="wildmat" value="*" maxlength="2048" required><label><input name="enabled" type="checkbox" value="1" checked> Enable peer</label><button type="submit">Add peer</button></form></section>
-<section class="section-card"><h2>Configured peers</h2>{{if .Peers}}<div class="table-wrapper"><table class="data-table"><thead><tr><th scope="col">Peer</th><th scope="col">Direction</th><th scope="col">Groups</th><th scope="col">Security</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead><tbody>{{range .Peers}}
+<section class="section-card" aria-labelledby="peer-add-heading"><h2 id="peer-add-heading">Add peer</h2><form method="post"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="action" value="create"><label for="new-hostname">Hostname</label><input id="new-hostname" name="hostname" type="text" required maxlength="253"><label for="new-port">Port</label><input id="new-port" name="port" type="number" min="1" max="65535" value="563" required><label><input name="tls" type="checkbox" value="1" checked> Use TLS</label><label for="new-direction">Feed direction</label><select id="new-direction" name="direction"><option value="both">Both</option><option value="in">Inbound</option><option value="out">Outbound</option></select><label for="new-user">NNTP username (optional)</label><input id="new-user" name="auth_user" type="text" maxlength="255"><label for="new-password">NNTP password (optional; encrypted at rest)</label><input id="new-password" name="password" type="password" autocomplete="new-password" maxlength="4096"><label for="new-wildmat">Group filter</label><input id="new-wildmat" name="wildmat" value="*" maxlength="2048" required><label><input name="enabled" type="checkbox" value="1" checked> Enable peer</label><button type="submit">Add peer</button></form></section>
+<section class="section-card" aria-labelledby="peer-list-heading"><h2 id="peer-list-heading">Configured peers</h2>{{if .Peers}}<div class="table-wrapper"><table class="data-table"><thead><tr><th scope="col">Peer</th><th scope="col">Direction</th><th scope="col">Groups</th><th scope="col">Security</th><th scope="col">State</th><th scope="col">Actions</th></tr></thead><tbody>{{range .Peers}}
 <tr><th scope="row">{{.Hostname}}:{{.Port}}</th><td>{{.Direction}}</td><td><code>{{.Wildmat}}</code></td><td>{{if .TLS}}TLS{{else}}Plaintext{{end}}{{if .HasCredentials}} · Authenticated{{end}}</td><td>{{if .Enabled}}Enabled{{else}}Disabled{{end}}</td><td>
 <details><summary>Edit settings</summary><form method="post"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><input type="hidden" name="action" value="update"><input type="hidden" name="id" value="{{.ID}}"><label for="host-{{.ID}}">Hostname</label><input id="host-{{.ID}}" name="hostname" value="{{.Hostname}}" maxlength="253" required><label for="port-{{.ID}}">Port</label><input id="port-{{.ID}}" name="port" type="number" min="1" max="65535" value="{{.Port}}" required><label><input name="tls" type="checkbox" value="1" {{if .TLS}}checked{{end}}> Use TLS</label><label for="direction-{{.ID}}">Feed direction</label><select id="direction-{{.ID}}" name="direction"><option value="both" {{if eq .Direction "both"}}selected{{end}}>Both</option><option value="in" {{if eq .Direction "in"}}selected{{end}}>Inbound</option><option value="out" {{if eq .Direction "out"}}selected{{end}}>Outbound</option></select><label for="user-{{.ID}}">NNTP username</label><input id="user-{{.ID}}" name="auth_user" value="{{.AuthUser}}" maxlength="255"><label for="password-{{.ID}}">New NNTP password (leave blank to keep saved password)</label><input id="password-{{.ID}}" name="password" type="password" autocomplete="new-password" maxlength="4096"><label><input name="clear_password" type="checkbox" value="1"> Clear saved password</label><label for="wildmat-{{.ID}}">Group filter</label><input id="wildmat-{{.ID}}" name="wildmat" value="{{.Wildmat}}" maxlength="2048" required><label><input name="enabled" type="checkbox" value="1" {{if .Enabled}}checked{{end}}> Enable peer</label><button type="submit">Save peer</button></form></details>
 <form method="post"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="test"><button type="submit">Test connection</button></form><form method="post"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><input type="hidden" name="id" value="{{.ID}}"><input type="hidden" name="action" value="delete"><button type="submit">Remove peer</button></form></td></tr>{{end}}</tbody></table></div>{{else}}<p>No peers are configured.</p>{{end}}</section></div></main></div><footer class="admin-footer"><div class="admin-footer-content"><span><a href="/server/{{.AdminPath}}/info">usenexus server information</a></span><span class="admin-footer-separator">·</span><span>Server administration</span></div></footer></body></html>`))

@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -170,7 +169,13 @@ func (a *App) adminEmailTestAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "SMTP is not configured.")
 		return
 	}
-	if err := a.deliverTestEmail(r.Context(), recipient, a.requestFQDN(r), a.publicURL(r, "/")); err != nil {
+	appURL, absolute := a.BuildAbsoluteURL(r, "/")
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "test email")
+		writeAPIError(w, http.StatusServiceUnavailable, "PUBLIC_URL_UNAVAILABLE", "A public server address is required for email links.")
+		return
+	}
+	if err := a.deliverTestEmail(r.Context(), recipient, a.requestFQDN(r), appURL); err != nil {
 		writeAPIError(w, http.StatusBadGateway, "EMAIL_DELIVERY_FAILED", "The test email could not be delivered.")
 		return
 	}
@@ -202,17 +207,24 @@ func (a *App) adminEmailTemplatePreview(w http.ResponseWriter, r *http.Request) 
 	if name == "password_reset" {
 		linkPath = "/server/auth/password/reset/sample-token"
 	}
-	appURL := a.publicURL(r, "/")
+	appURL, absolute := a.BuildAbsoluteURL(r, "/")
 	fqdn := a.requestFQDN(r)
-	if appURL == "" || fqdn == "" {
+	if !absolute || fqdn == "" {
+		a.warnMissingPublicOrigin(r, "email template preview")
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "A valid public server address is required for the template preview.")
 		return
 	}
-	expiry := "48 hours"
-	if name == "password_reset" {
-		expiry = emailExpiryLabel(a.configSnapshot().Auth.PasswordResetTTL)
+	link, absolute := a.BuildAbsoluteURL(r, linkPath)
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "email template preview")
+		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "A valid public server address is required for the template preview.")
+		return
 	}
-	message, err := renderEmailTemplate(name, content, a.publicURL(r, linkPath), "preview@example.test", "sampleuser", a.configSnapshot().Server.Branding.Title, appURL, fqdn, expiry, "192.0.2.1")
+	expiry := emailExpiryLabel(a.configSnapshot().Users.Registration.EmailVerifyTTL)
+	if name == "password_reset" {
+		expiry = emailExpiryLabel(a.configSnapshot().Users.PasswordResetTTL)
+	}
+	message, err := renderEmailTemplate(name, content, link, "preview@example.test", "sampleuser", a.configSnapshot().Server.Branding.Title, appURL, fqdn, expiry, "192.0.2.1")
 	if err != nil {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Template content is invalid.")
 		return
@@ -353,12 +365,18 @@ func (a *App) sendAdminEmailTemplateTest(r *http.Request, admin store.Admin, nam
 	if name == "password_reset" {
 		linkPath = "/server/auth/password/reset/sample-token"
 	}
-	appURL := a.publicURL(r, "/")
+	appURL, absolute := a.BuildAbsoluteURL(r, "/")
 	fqdn := a.requestFQDN(r)
-	if appURL == "" || fqdn == "" {
+	if !absolute || fqdn == "" {
+		a.warnMissingPublicOrigin(r, "test email")
 		return http.StatusUnprocessableEntity, "", errors.New("a valid public server address is required")
 	}
-	message, err := renderEmailTemplate(name, content, a.publicURL(r, linkPath), recipient, admin.Username, "usenexus", appURL, fqdn, "48 hours", a.clientIP(r))
+	link, absolute := a.BuildAbsoluteURL(r, linkPath)
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "test email")
+		return http.StatusUnprocessableEntity, "", errors.New("a valid public server address is required")
+	}
+	message, err := renderEmailTemplate(name, content, link, recipient, admin.Username, "usenexus", appURL, fqdn, emailExpiryLabel(a.configSnapshot().Users.Registration.EmailVerifyTTL), a.clientIP(r))
 	if err != nil {
 		return http.StatusUnprocessableEntity, "", err
 	}
@@ -374,7 +392,7 @@ func (a *App) sendAdminEmailTemplateTest(r *http.Request, admin store.Admin, nam
 
 func decodeEmailAdminRequest(w http.ResponseWriter, r *http.Request, destination any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 32768)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(destination); err != nil {
 		return err

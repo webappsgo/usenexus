@@ -15,7 +15,7 @@ func (a *App) recordUserDataAudit(r *http.Request, event string, request store.U
 }
 
 func (a *App) userDataAuditEntry(event string, request store.UserDataRequest, state, result string, exportSize int64) audit.Entry {
-	subjectID := userDataAuditSubjectID(a.installationKey, request.ID, request.UserID)
+	subjectID := userDataAuditSubjectID(a.installationSecret(), request.ID, request.UserID)
 	details := map[string]any{
 		"state":      state,
 		"result":     result,

@@ -117,7 +117,7 @@
     window.addEventListener('load', async () => {
       if (!buildMeta) return;
       try {
-        const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+        const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/', updateViaCache: 'none' });
         const variant = document.querySelector('meta[name="offline-variant"]')?.content;
         sendWorkerState = (worker) => {
           if (!worker) return;
@@ -138,10 +138,15 @@
         });
         if (registration.waiting && navigator.serviceWorker.controller) {
           waitingWorker = registration.waiting;
-          if (window.matchMedia('(display-mode: standalone)').matches || navigator.standalone === true) showUpdatePrompt();
-          else activateUpdate();
+          activateUpdate();
         }
-        window.setInterval(() => registration.update().catch(() => {}), 60 * 60 * 1000);
+        const checkForUpdate = () => registration.update().catch(() => {});
+        checkForUpdate();
+        document.addEventListener('visibilitychange', () => {
+          if (document.visibilityState === 'visible') checkForUpdate();
+        });
+        window.addEventListener('online', checkForUpdate);
+        window.setInterval(checkForUpdate, 60 * 60 * 1000);
       } catch { /* The server-rendered site remains usable without a worker. */ }
     }, { once: true });
   }

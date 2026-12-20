@@ -36,6 +36,6 @@ ENV LOG_DIR=/data/log/usenexus
 ENV BACKUP_DIR=/data/backups/usenexus
 ENV MODE=development
 
-EXPOSE 80 119 563 25 2525
+EXPOSE 80 119 563 25 465 587
 STOPSIGNAL SIGRTMIN+3
 ENTRYPOINT ["tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh"]

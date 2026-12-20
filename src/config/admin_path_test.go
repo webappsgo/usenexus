@@ -19,6 +19,22 @@ func TestValidAdminPath(t *testing.T) {
 	}
 }
 
+func TestSetAdminPathNormalizesAndValidates(t *testing.T) {
+	var cfg Config
+	if err := cfg.SetAdminPath("/my-admin/"); err != nil {
+		t.Fatalf("SetAdminPath() error = %v", err)
+	}
+	if cfg.Server.AdminPath != "my-admin" {
+		t.Fatalf("admin_path = %q, want my-admin", cfg.Server.AdminPath)
+	}
+	if err := cfg.SetAdminPath("/my//admin/"); err == nil {
+		t.Fatal("SetAdminPath accepted a multi-segment admin path")
+	}
+	if err := cfg.SetAdminPath("..//admin"); err == nil {
+		t.Fatal("SetAdminPath accepted a traversal path")
+	}
+}
+
 func TestLoadFallsBackForConflictingAdminPath(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "server.yml")
 	if err := os.WriteFile(path, []byte("server:\n  admin_path: healthz\n"), 0600); err != nil {

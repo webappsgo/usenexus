@@ -16,7 +16,8 @@ func TestSaveI2PEnabledPreservesOtherConfig(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(directory, "server.d"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, "server.d", "i2p.yml"), []byte("server:\n  i2p:\n    enabled: false\n    sam_address: 127.0.0.1:7656\n"), 0600); err != nil {
+	legacy := []byte("server:\n  i2p:\n    enabled: false\n    sam_address: 127.0.0.1:7656\n")
+	if err := os.WriteFile(filepath.Join(directory, "server.d", "i2p.yml"), legacy, 0600); err != nil {
 		t.Fatal(err)
 	}
 	if err := SaveI2PEnabled(configPath, true); err != nil {
@@ -28,6 +29,13 @@ func TestSaveI2PEnabledPreservesOtherConfig(t *testing.T) {
 	}
 	if !strings.Contains(string(saved), "enabled: true") || !strings.Contains(string(saved), "sam_address: 127.0.0.1:7656") {
 		t.Fatalf("saved configuration did not update only I2P activation: %s", saved)
+	}
+	if strings.Contains(string(saved), "server:\n  i2p:") || !strings.Contains(string(saved), "\ni2p:\n") {
+		t.Fatalf("saved I2P area is not in the canonical root section: %s", saved)
+	}
+	backup, err := os.ReadFile(filepath.Join(directory, "server.d", "i2p.yml.bak"))
+	if err != nil || string(backup) != string(legacy) {
+		t.Fatalf("legacy I2P migration backup differs from the original: %s, %v", backup, err)
 	}
 	nodeConfig, err := os.ReadFile(configPath)
 	if err != nil || !strings.Contains(string(nodeConfig), "mode: production") {
@@ -83,6 +91,9 @@ func TestSaveI2PSettingsPreservesUnrelatedConfig(t *testing.T) {
 		if !strings.Contains(string(saved), expected) {
 			t.Errorf("saved I2P area omitted %q: %s", expected, saved)
 		}
+	}
+	if strings.Contains(string(saved), "server:\n  i2p:") || !strings.Contains(string(saved), "\ni2p:\n") {
+		t.Fatalf("saved I2P area is not in the canonical root section: %s", saved)
 	}
 	nodeConfig, err := os.ReadFile(configPath)
 	if err != nil || !strings.Contains(string(nodeConfig), "mode: production") {

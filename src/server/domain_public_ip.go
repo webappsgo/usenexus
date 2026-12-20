@@ -15,6 +15,40 @@ type publicIPInfo struct {
 	LastChecked time.Time `json:"last_checked,omitempty"`
 }
 
+func (a *App) publicIPFallback() string {
+	if a == nil {
+		return ""
+	}
+	a.publicIPMu.RLock()
+	ips := a.publicIPs
+	a.publicIPMu.RUnlock()
+	if ip := net.ParseIP(ips.IPv6); isPublicRoutableIP(ip) && ip.To4() == nil {
+		return ip.String()
+	}
+	if ip := net.ParseIP(ips.IPv4); isPublicRoutableIP(ip) && ip.To4() != nil {
+		return ip.String()
+	}
+	return ""
+}
+
+// PublicIPAddresses returns the currently discovered public addresses in stable family order.
+func (a *App) PublicIPAddresses() []string {
+	if a == nil {
+		return nil
+	}
+	a.publicIPMu.RLock()
+	ips := a.publicIPs
+	a.publicIPMu.RUnlock()
+	addresses := make([]string, 0, 2)
+	if ip := net.ParseIP(ips.IPv4); isPublicRoutableIP(ip) && ip.To4() != nil {
+		addresses = append(addresses, ip.String())
+	}
+	if ip := net.ParseIP(ips.IPv6); isPublicRoutableIP(ip) && ip.To4() == nil {
+		addresses = append(addresses, ip.String())
+	}
+	return addresses
+}
+
 // Plain HTTP is safe here because responses supply display-only IP hints, never credentials.
 var ipLookupServices = []string{
 	"http://ifcfg.us",

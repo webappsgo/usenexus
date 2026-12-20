@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -19,12 +20,22 @@ import (
 
 func newPreferenceTestApp(t *testing.T) *App {
 	t.Helper()
+	if _, configured := os.LookupEnv("DOMAIN"); !configured {
+		t.Setenv("DOMAIN", "example.com,auth.example.com,www.example.com,news.example.org,www.example.org")
+	}
 	database, err := store.Open(context.Background(), "sqlite", "", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = database.Close() })
 	return New(config.Default(), database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
+}
+
+func preferenceTestCSRFCookie(t *testing.T, app *App) *http.Cookie {
+	t.Helper()
+	response := httptest.NewRecorder()
+	token := app.issueCSRFToken(response, httptest.NewRequest(http.MethodGet, "/server/preferences", nil))
+	return &http.Cookie{Name: csrfCookieName, Value: token}
 }
 
 func TestPreferencesRequireAndAcceptCookieConsent(t *testing.T) {
@@ -74,13 +85,14 @@ func TestPreferencesRequireAndAcceptCookieConsent(t *testing.T) {
 }
 
 func TestCookieConsentActionPersistsChoiceAndWithdrawsCookies(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	app := newPreferenceTestApp(t)
-	csrf := &http.Cookie{Name: "csrf_token", Value: strings.Repeat("a", 64)}
+	csrf := preferenceTestCSRFCookie(t, app)
 	consentJSON, _ := json.Marshal(cookieConsent{Essential: true, Preferences: true, Analytics: true})
 	request := negotiatedTestRequest(http.MethodPost, "/server/consent", strings.NewReader(url.Values{"csrf_token": {csrf.Value}, "choice": {"decline"}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.Header.Set("Referer", "http://example.test/groups")
-	request.Host = "example.test"
+	request.Header.Set("Referer", "http://example.com/groups")
+	request.Host = "example.com"
 	request.AddCookie(csrf)
 	request.AddCookie(&http.Cookie{Name: "cookie_consent", Value: url.PathEscape(string(consentJSON))})
 	request.AddCookie(&http.Cookie{Name: "theme", Value: "dark"})
@@ -112,13 +124,14 @@ func TestCookieConsentActionPersistsChoiceAndWithdrawsCookies(t *testing.T) {
 }
 
 func TestAnnouncementDismissActionValidatesCSRFAndAppendsCookie(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	app := newPreferenceTestApp(t)
-	csrf := &http.Cookie{Name: "csrf_token", Value: strings.Repeat("b", 64)}
+	csrf := preferenceTestCSRFCookie(t, app)
 	form := url.Values{"csrf_token": {csrf.Value}, "id": {"maintenance-2026"}}
 	request := negotiatedTestRequest(http.MethodPost, "/server/announcements/dismiss", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.Header.Set("Referer", "http://example.test/groups")
-	request.Host = "example.test"
+	request.Header.Set("Referer", "http://example.com/groups")
+	request.Host = "example.com"
 	request.AddCookie(csrf)
 	request.AddCookie(&http.Cookie{Name: "dismissed_announcements", Value: "planned"})
 	response := httptest.NewRecorder()
@@ -143,7 +156,7 @@ func TestConsentBannerRendersAfterSkipLinksWithoutJavaScript(t *testing.T) {
 	response := httptest.NewRecorder()
 	writeInfoPage(response, request, infoPageData{Title: "About"}, app)
 	body := response.Body.String()
-	skip := strings.Index(body, `href="#main-navigation"`)
+	skip := strings.Index(body, `href="#navigation"`)
 	banner := strings.Index(body, `id="cookie-consent"`)
 	navigation := strings.Index(body, `id="nav-toggle"`)
 	if response.Code != http.StatusOK || skip < 0 || banner < skip || navigation < banner {
@@ -389,20 +402,21 @@ func TestPreferenceAPIUsesConsentGateWithoutCSRF(t *testing.T) {
 }
 
 func TestFrontendCSRFTokensMustComeFromPostBody(t *testing.T) {
-	const token = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	app := newPreferenceTestApp(t)
+	issued := httptest.NewRecorder()
+	token := app.issueCSRFToken(issued, httptest.NewRequest(http.MethodGet, "/server/preferences", nil))
 	request := httptest.NewRequest(http.MethodPost, "/server/preferences?csrf_token="+url.QueryEscape(token), nil)
-	request.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
-	if validPreferenceCSRF(request) {
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	if app.validPreferenceCSRF(request) {
 		t.Fatal("preference CSRF accepted a token supplied only in the URL")
 	}
 	request = httptest.NewRequest(http.MethodPost, "/server/preferences", strings.NewReader(url.Values{"csrf_token": {token}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: "csrf_token", Value: token})
-	if !validPreferenceCSRF(request) {
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: token})
+	if !app.validPreferenceCSRF(request) {
 		t.Fatal("preference CSRF rejected a matching token submitted in the form body")
 	}
 
-	app := newPreferenceTestApp(t)
 	request = httptest.NewRequest(http.MethodPost, "/users/profile?csrf_token="+url.QueryEscape(token), nil)
 	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: token})
 	if app.validUserCSRF(request) {
@@ -427,18 +441,20 @@ func TestUserPostCSRFRejectsQueryTokenAndAcceptsBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	const sessionToken = "csrf-user-session"
-	const csrfToken = "csrf-user-token"
+	csrfToken := signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodPost, "/users/profile?csrf_token="+url.QueryEscape(csrfToken), nil)
 	request.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: sessionToken})
+	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: csrfToken})
 	if app.userPostCSRF(request) {
 		t.Fatal("user POST CSRF accepted a token supplied only in the URL")
 	}
 	request = httptest.NewRequest(http.MethodPost, "/users/profile", strings.NewReader(url.Values{"csrf_token": {csrfToken}}.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: sessionToken})
+	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: csrfToken})
 	if !app.userPostCSRF(request) {
 		t.Fatal("user POST CSRF rejected a matching token submitted in the form body")
 	}

@@ -47,6 +47,16 @@ func TestConfigurationMigrationConflictDegradesHealth(t *testing.T) {
 	}
 }
 
+func TestHealthModeIncludesDebugFlag(t *testing.T) {
+	cfg := config.Default()
+	cfg.Server.Mode = "development"
+	cfg.Server.DebugEnabled = true
+	app := New(cfg, nil, nil, "", "", nil)
+	if got := app.buildHealthResponse().Mode; got != "development [debugging]" {
+		t.Fatalf("health mode = %q, want development [debugging]", got)
+	}
+}
+
 func TestHealthRegistrySkipsMissingChecksAndOrdersUnregisteredValues(t *testing.T) {
 	registry := newHealthRegistry()
 	registry.register("cache", false, func(context.Context) string { return "invalid" })

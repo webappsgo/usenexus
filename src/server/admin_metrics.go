@@ -8,7 +8,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -94,9 +93,7 @@ func (a *App) adminMetricsPage(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) renderAdminMetricsPage(w http.ResponseWriter, r *http.Request, session store.Session, settings config.MetricsConfig, message, problem string, status int) {
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	data := adminMetricsPageData{Settings: settings, CSRF: csrf, Action: "/server/" + a.configSnapshot().Server.AdminPath + "/metrics", Message: message, Error: problem, PrometheusURL: "/server/metrics/prometheus"}
 	data.Tokens = append(data.Tokens,
 		struct{ Name, Label string }{Name: "prometheus", Label: "Prometheus"},

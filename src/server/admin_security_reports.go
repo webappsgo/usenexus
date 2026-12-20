@@ -3,8 +3,8 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"html/template"
 	"net/http"
@@ -69,9 +69,7 @@ func (a *App) adminSecurityReportsPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	data := securityAdminReportsPageData{Base: base, CSRF: csrf, Filter: r.URL.Query().Get("status"), Statuses: []string{"received", "triaged", "confirmed", "patching", "disclosed", "wont_fix"}}
 	if trackingID != "" {
 		report, err := a.loadSecurityAdminReport(r, trackingID)
@@ -232,47 +230,61 @@ func (a *App) listSecurityAdminReports(r *http.Request, status string, limit, of
 
 func (a *App) loadSecurityAdminReport(r *http.Request, trackingID string) (securityAdminReport, error) {
 	var item securityAdminReport
-	err := a.Store.Read(r.Context(), store.ServerOwner, func(ctx context.Context, db store.ReadOnlyDatabase) error {
-		var bodyCipher, contactCipher []byte
-		var algorithm string
-		var created time.Time
-		var comment string
-		var disclosure sql.NullTime
-		var cveID sql.NullString
-		err := db.QueryRowContext(ctx, `SELECT severity, status, body_enc, body_alg, contact_enc, created_at, researcher_comment, disclosure_date, cve_id FROM security_reports WHERE tracking_id = ?`, trackingID).Scan(&item.Severity, &item.Status, &bodyCipher, &algorithm, &contactCipher, &created, &comment, &disclosure, &cveID)
-		if err != nil {
-			return err
-		}
-		body, err := a.decryptSecurityReportBody(algorithm, bodyCipher)
-		if err != nil {
-			return err
-		}
-		var input securityReportSubmission
-		if err := json.Unmarshal(body, &input); err != nil {
-			return err
-		}
-		key, err := base64.StdEncoding.DecodeString(a.configSnapshot().Server.Security.EncryptionKey)
-		if err != nil || len(key) != 32 {
-			return fmt.Errorf("security report key unavailable")
-		}
-		contact, err := service.DecryptSecret(key, contactCipher)
-		if err != nil {
-			return err
-		}
-		var researcher securityReportContact
-		if err := json.Unmarshal(contact, &researcher); err != nil {
-			return err
-		}
-		item.TrackingID, item.Summary, item.Created, item.Body = trackingID, input.Summary, created.UTC().Format(time.RFC3339), string(body)
-		item.Researcher, item.Email, item.Comment = researcher.Name, researcher.Email, comment
-		if cveID.Valid {
-			item.CVEID = cveID.String
-		}
-		if disclosure.Valid {
-			item.Disclosure = disclosure.Time.UTC().Format("2006-01-02")
-		}
-		return nil
-	})
+	err := func() error {
+		securityPGPKeyMu.Lock()
+		defer securityPGPKeyMu.Unlock()
+		return a.Store.Read(r.Context(), store.ServerOwner, func(ctx context.Context, db store.ReadOnlyDatabase) error {
+			var bodyCipher, contactCipher []byte
+			var algorithm string
+			var created time.Time
+			var comment string
+			var disclosure sql.NullTime
+			var cveID sql.NullString
+			err := db.QueryRowContext(ctx, `SELECT severity, status, body_enc, body_alg, contact_enc, created_at, researcher_comment, disclosure_date, cve_id FROM security_reports WHERE tracking_id = ?`, trackingID).Scan(&item.Severity, &item.Status, &bodyCipher, &algorithm, &contactCipher, &created, &comment, &disclosure, &cveID)
+			if err != nil {
+				return err
+			}
+			body, err := a.decryptSecurityReportBodyLocked(algorithm, bodyCipher)
+			if err != nil {
+				return err
+			}
+			var input securityReportSubmission
+			if err := json.Unmarshal(body, &input); err != nil {
+				return err
+			}
+			key, err := decodeEncryptionKey(a.configSnapshot().Server.Security.EncryptionKey)
+			if err != nil {
+				return fmt.Errorf("security report key unavailable: %w", err)
+			}
+			defer clear(key)
+			contact, err := service.DecryptSecret(key, contactCipher)
+			if err != nil {
+				previous, previousErr := a.previousEncryptionKey(ctx, key)
+				if previousErr != nil {
+					return errors.New("security report contact cannot be decrypted with the current or previous encryption key")
+				}
+				defer clear(previous)
+				contact, err = service.DecryptSecret(previous, contactCipher)
+				if err != nil {
+					return errors.New("security report contact cannot be decrypted with the current or previous encryption key")
+				}
+			}
+			defer clear(contact)
+			var researcher securityReportContact
+			if err := json.Unmarshal(contact, &researcher); err != nil {
+				return err
+			}
+			item.TrackingID, item.Summary, item.Created, item.Body = trackingID, input.Summary, created.UTC().Format(time.RFC3339), string(body)
+			item.Researcher, item.Email, item.Comment = researcher.Name, researcher.Email, comment
+			if cveID.Valid {
+				item.CVEID = cveID.String
+			}
+			if disclosure.Valid {
+				item.Disclosure = disclosure.Time.UTC().Format("2006-01-02")
+			}
+			return nil
+		})
+	}()
 	return item, err
 }
 
@@ -402,26 +414,43 @@ func (a *App) notifySecurityStatusChange(r *http.Request, trackingID, status, cv
 	if !a.emailConfigured() {
 		return nil
 	}
-	key, err := base64.StdEncoding.DecodeString(a.configSnapshot().Server.Security.EncryptionKey)
-	if err != nil || len(key) != 32 {
-		return fmt.Errorf("security report key unavailable")
-	}
-	var ciphertext []byte
-	err = a.Store.Read(r.Context(), store.ServerOwner, func(ctx context.Context, db store.ReadOnlyDatabase) error {
-		return db.QueryRowContext(ctx, `SELECT contact_enc FROM security_reports WHERE tracking_id = ?`, trackingID).Scan(&ciphertext)
-	})
+	contact, err := func() (securityReportContact, error) {
+		securityPGPKeyMu.Lock()
+		defer securityPGPKeyMu.Unlock()
+		var result securityReportContact
+		key, err := decodeEncryptionKey(a.configSnapshot().Server.Security.EncryptionKey)
+		if err != nil {
+			return result, fmt.Errorf("security report key unavailable: %w", err)
+		}
+		defer clear(key)
+		var ciphertext []byte
+		if err := a.Store.Read(r.Context(), store.ServerOwner, func(ctx context.Context, db store.ReadOnlyDatabase) error {
+			return db.QueryRowContext(ctx, `SELECT contact_enc FROM security_reports WHERE tracking_id = ?`, trackingID).Scan(&ciphertext)
+		}); err != nil {
+			return result, err
+		}
+		if len(ciphertext) == 0 {
+			return result, nil
+		}
+		plain, err := service.DecryptSecret(key, ciphertext)
+		if err != nil {
+			previous, previousErr := a.previousEncryptionKey(r.Context(), key)
+			if previousErr != nil {
+				return result, errors.New("security report contact cannot be decrypted with the current or previous encryption key")
+			}
+			defer clear(previous)
+			plain, err = service.DecryptSecret(previous, ciphertext)
+			if err != nil {
+				return result, errors.New("security report contact cannot be decrypted with the current or previous encryption key")
+			}
+		}
+		defer clear(plain)
+		if err := json.Unmarshal(plain, &result); err != nil {
+			return securityReportContact{}, err
+		}
+		return result, nil
+	}()
 	if err != nil {
-		return err
-	}
-	if len(ciphertext) == 0 {
-		return nil
-	}
-	plain, err := service.DecryptSecret(key, ciphertext)
-	if err != nil {
-		return err
-	}
-	var contact securityReportContact
-	if err := json.Unmarshal(plain, &contact); err != nil {
 		return err
 	}
 	if contact.Email == "" {

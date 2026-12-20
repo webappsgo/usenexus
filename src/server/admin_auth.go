@@ -31,7 +31,6 @@ import (
 	"github.com/go-ldap/ldap/v3"
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -306,9 +305,7 @@ func (a *App) AdminAuthenticationPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	data := adminAuthPageData{Title: "Authentication", CSRF: csrf, AdminPath: a.configSnapshot().Server.AdminPath, Action: base, Family: strings.ToUpper(family), Provider: provider, Settings: a.configSnapshot().Server.Security, Session: a.configSnapshot().Server.Session, Auth: a.configSnapshot().Server.Auth, Message: message, Error: problem}
 	if family == "" {
 		var body bytes.Buffer

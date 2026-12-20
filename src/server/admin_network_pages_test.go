@@ -32,7 +32,7 @@ func TestAdminAllowlistAndBlocklistPagesRenderAndValidateForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	app.ConfigPath = configPath
-	sessionToken, csrf := "network-page-session", "network-page-csrf"
+	sessionToken, csrf := "network-page-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(t.Context(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,8 +43,8 @@ func TestAdminAllowlistAndBlocklistPagesRenderAndValidateForms(t *testing.T) {
 		}
 		req := negotiatedTestRequest(method, path, body)
 		req.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		if method == http.MethodPost {
-			req.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
 			req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}
 		response := httptest.NewRecorder()
@@ -61,6 +61,14 @@ func TestAdminAllowlistAndBlocklistPagesRenderAndValidateForms(t *testing.T) {
 	if allowlistCheck.Code != http.StatusOK || !strings.Contains(allowlistCheck.Body.String(), "not allowlisted") {
 		t.Fatalf("allowlist check returned %d: %s", allowlistCheck.Code, allowlistCheck.Body.String())
 	}
+	allowlistPostCheck := request(http.MethodPost, allowlistPath+"/check", url.Values{"csrf_token": {csrf}, "action": {"check"}, "ip": {"203.0.113.8"}})
+	if allowlistPostCheck.Code != http.StatusOK || !strings.Contains(allowlistPostCheck.Body.String(), "not allowlisted") {
+		t.Fatalf("POST allowlist check returned %d: %s", allowlistPostCheck.Code, allowlistPostCheck.Body.String())
+	}
+	allowlistInvalidCheck := request(http.MethodPost, allowlistPath+"/check", url.Values{"csrf_token": {csrf}, "action": {"check"}, "ip": {"not-an-ip"}})
+	if allowlistInvalidCheck.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("invalid POST allowlist check returned %d: %s", allowlistInvalidCheck.Code, allowlistInvalidCheck.Body.String())
+	}
 	allowlistInvalid := request(http.MethodPost, allowlistPath, url.Values{"csrf_token": {csrf}, "cidr": {"not-an-ip"}})
 	if allowlistInvalid.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("invalid allowlist entry returned %d: %s", allowlistInvalid.Code, allowlistInvalid.Body.String())
@@ -72,6 +80,10 @@ func TestAdminAllowlistAndBlocklistPagesRenderAndValidateForms(t *testing.T) {
 	allowlistMatch := request(http.MethodGet, allowlistPath+"?ip="+url.QueryEscape("192.0.2.44"), nil)
 	if allowlistMatch.Code != http.StatusOK || !strings.Contains(allowlistMatch.Body.String(), "Allowlisted by 192.0.2.0/24") {
 		t.Fatalf("allowlisted IP check returned %d: %s", allowlistMatch.Code, allowlistMatch.Body.String())
+	}
+	allowlistPostMatch := request(http.MethodPost, allowlistPath+"/check", url.Values{"csrf_token": {csrf}, "action": {"check"}, "ip": {"192.0.2.44"}})
+	if allowlistPostMatch.Code != http.StatusOK || !strings.Contains(allowlistPostMatch.Body.String(), "allowlisted by 192.0.2.0/24 (monitor network)") {
+		t.Fatalf("POST allowlisted IP check returned %d: %s", allowlistPostMatch.Code, allowlistPostMatch.Body.String())
 	}
 	allowlistID := base64.RawURLEncoding.EncodeToString([]byte("192.0.2.0/24"))
 	allowlistRemove := request(http.MethodPost, allowlistPath+"/"+allowlistID+"/delete", url.Values{"csrf_token": {csrf}})
@@ -112,7 +124,7 @@ func TestAdminAllowlistAndBlocklistPagesRenderAndValidateForms(t *testing.T) {
 	brandingPost := negotiatedTestRequest(http.MethodPost, brandingPath, &multipartBody)
 	brandingPost.Header.Set("Content-Type", multipartWriter.FormDataContentType())
 	brandingPost.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	brandingPost.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	brandingPost.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	brandingInvalid := httptest.NewRecorder()
 	app.Handler().ServeHTTP(brandingInvalid, brandingPost)
 	if brandingInvalid.Code != http.StatusUnprocessableEntity || !strings.Contains(brandingInvalid.Body.String(), "name=value") {

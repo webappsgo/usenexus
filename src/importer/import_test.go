@@ -314,6 +314,63 @@ func TestParseMailman2PrimitiveConfigurationAndMembers(t *testing.T) {
 	}
 }
 
+func TestParseMailman2DiscoversBothArchiveLayouts(t *testing.T) {
+	for _, archivePath := range []string{
+		"archives/private/announce.mbox",
+		"archives/private/announce.mbox/announce.mbox",
+	} {
+		t.Run(archivePath, func(t *testing.T) {
+			root := t.TempDir()
+			listDir := filepath.Join(root, "lists", "announce")
+			if err := os.MkdirAll(listDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			configuration := "(dp0\nVinternal_name\np1\nVcomp.announce\np2\ns."
+			if err := os.WriteFile(filepath.Join(listDir, "config.pck"), []byte(configuration), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			archive := filepath.Join(root, filepath.FromSlash(archivePath))
+			if err := os.MkdirAll(filepath.Dir(archive), 0o700); err != nil {
+				t.Fatal(err)
+			}
+			mbox := "From archive@example.test Sat Jan  1 00:00:00 2022\nMessage-ID: <mailman-archive@example.test>\nFrom: archive@example.test\nSubject: Archived\n\narticle body\n"
+			if err := os.WriteFile(archive, []byte(mbox), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			plan, err := Parse(context.Background(), Options{Format: FormatMailman2, SourceRoot: root, ListsDir: "lists"})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(plan.Articles) != 1 || plan.Articles[0].Group != "comp.announce" {
+				t.Fatalf("discovered archive = %+v", plan.Articles)
+			}
+		})
+	}
+}
+
+func TestParseMailmanAllowListPostsAcceptsOnlyExplicitBooleans(t *testing.T) {
+	for _, test := range []struct {
+		value any
+		want  bool
+		valid bool
+	}{
+		{value: true, want: true, valid: true},
+		{value: int64(1), want: true, valid: true},
+		{value: "yes", want: true, valid: true},
+		{value: false, valid: true},
+		{value: int64(0), valid: true},
+		{value: "false", valid: true},
+		{value: int64(2), valid: false},
+		{value: "unknown", valid: false},
+		{value: nil, valid: false},
+	} {
+		got, valid := parseMailmanAllowListPosts(test.value)
+		if got != test.want || valid != test.valid {
+			t.Errorf("parseMailmanAllowListPosts(%#v) = %t, %t; want %t, %t", test.value, got, valid, test.want, test.valid)
+		}
+	}
+}
+
 func TestMailman2SubjectPrefixPreservesSpacingAndRejectsControls(t *testing.T) {
 	prefix, err := mailman2SubjectPrefix("[Example] ")
 	if err != nil || prefix != "[Example] " {
@@ -548,12 +605,12 @@ func TestParseMailman3SQLiteImportPreservesListsMembersAndArchive(t *testing.T) 
 		}
 	})
 	for _, statement := range []string{
-		`CREATE TABLE mailinglist (id INTEGER, list_id TEXT, mail_host TEXT, list_name TEXT, display_name TEXT, description TEXT, allow_list_posts INTEGER, newsgroup_moderation TEXT, reply_goes_to_list TEXT, reply_to_address TEXT, max_message_size INTEGER, send_welcome_message INTEGER, send_goodbye_message INTEGER, autorespond_postings TEXT, autoresponse_postings_text TEXT)`,
+		`CREATE TABLE mailinglist (id INTEGER, list_id TEXT, mail_host TEXT, list_name TEXT, display_name TEXT, description TEXT, allow_list_posts INTEGER, archive_policy TEXT, archive_retention INTEGER, newsgroup_moderation TEXT, reply_goes_to_list TEXT, reply_to_address TEXT, max_message_size INTEGER, send_welcome_message INTEGER, send_goodbye_message INTEGER, autorespond_postings TEXT, autoresponse_postings_text TEXT)`,
 		`CREATE TABLE member (mailinglist_id TEXT, address_id TEXT, delivery_mode TEXT)`,
 		`CREATE TABLE address (address_id TEXT, email TEXT)`,
 		`CREATE TABLE contentfilter (id INTEGER, mailing_list_id INTEGER, filter_type TEXT, filter_pattern TEXT)`,
-		`INSERT INTO mailinglist VALUES (1, 'announce-id', 'lists.example.test', 'announce', 'Project announcements', 'old description', 0, 'moderated', 'explicit_header', 'discussion@example.test', 40, 1, 1, 'respond_and_continue', 'Contact the list owner')`,
-		`INSERT INTO mailinglist VALUES (2, 'other-id', 'lists.example.test', 'other', '', 'Other list', 1, 'none', 'point_to_list', '', 0, 1, 1, 'none', '')`,
+		`INSERT INTO mailinglist VALUES (1, 'announce-id', 'lists.example.test', 'announce', 'Project announcements', 'old description', 0, 'private', 365, 'moderated', 'explicit_header', 'discussion@example.test', 40, 1, 1, 'respond_and_continue', 'Contact the list owner')`,
+		`INSERT INTO mailinglist VALUES (2, 'other-id', 'lists.example.test', 'other', '', 'Other list', 1, 'public', NULL, 'none', 'point_to_list', '', 0, 1, 1, 'none', '')`,
 		`INSERT INTO contentfilter VALUES (1, 1, 'pass_mime', 'text/plain')`,
 		`INSERT INTO contentfilter VALUES (2, 1, 'pass_mime', 'image/png')`,
 		`INSERT INTO address VALUES ('reader-id', ' Reader@Example.Test ')`,
@@ -592,6 +649,9 @@ func TestParseMailman3SQLiteImportPreservesListsMembersAndArchive(t *testing.T) 
 	}
 	if len(plan.Articles) != 1 || plan.Articles[0].Group != "announce" || plan.Skipped != 1 || len(plan.Errors) != 1 {
 		t.Fatalf("Mailman 3 archive result = %+v", plan)
+	}
+	if len(plan.Warnings) != 2 || !strings.Contains(plan.Warnings[0], `archive_policy="private"`) || !strings.Contains(plan.Warnings[1], `archive_retention="365"`) {
+		t.Fatalf("Mailman 3 source-setting warnings = %v", plan.Warnings)
 	}
 	if _, err := Parse(context.Background(), Options{Format: FormatMailman3, SourceRoot: root, DatabaseDSN: "mailman.sqlite", MboxFile: "archive.mbox"}); err == nil {
 		t.Fatal("archive import with multiple unfiltered lists was accepted")

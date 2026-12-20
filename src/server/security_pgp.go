@@ -67,18 +67,18 @@ func (a *App) securityPGPDirectory() string {
 }
 
 func (a *App) legacySecurityPGPPassphrase() ([]byte, error) {
-	if len(a.installationKey) < 32 {
+	if len(a.installationSecret()) < 32 {
 		return nil, errors.New("installation secret is unavailable for PGP key encryption")
 	}
 	passphrase := make([]byte, 32)
-	if _, err := io.ReadFull(hkdf.New(sha256.New, a.installationKey, nil, []byte("usenexus-security-pgp-private-key-v1")), passphrase); err != nil {
+	if _, err := io.ReadFull(hkdf.New(sha256.New, a.installationSecret(), nil, []byte("usenexus-security-pgp-private-key-v1")), passphrase); err != nil {
 		return nil, fmt.Errorf("derive PGP private-key passphrase: %w", err)
 	}
 	return passphrase, nil
 }
 
 func (a *App) encryptSecurityPGPPrivate(plaintext []byte) ([]byte, error) {
-	if len(a.installationKey) < securityPGPPrivateKeySize {
+	if len(a.installationSecret()) < securityPGPPrivateKeySize {
 		return nil, errors.New("installation secret is unavailable for PGP key encryption")
 	}
 	salt := make([]byte, securityPGPPrivateSaltSize)
@@ -89,7 +89,7 @@ func (a *App) encryptSecurityPGPPrivate(plaintext []byte) ([]byte, error) {
 	if _, err := io.ReadFull(cryptorand.Reader, nonce); err != nil {
 		return nil, fmt.Errorf("generate PGP private-key nonce: %w", err)
 	}
-	key := argon2.IDKey(a.installationKey[:securityPGPPrivateKeySize], salt, securityPGPPrivateIterations, securityPGPPrivateMemoryKiB, securityPGPPrivateParallelism, securityPGPPrivateKeySize)
+	key := argon2.IDKey(a.installationSecret()[:securityPGPPrivateKeySize], salt, securityPGPPrivateIterations, securityPGPPrivateMemoryKiB, securityPGPPrivateParallelism, securityPGPPrivateKeySize)
 	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -122,7 +122,7 @@ func (a *App) decryptSecurityPGPPrivate(encoded []byte) ([]byte, error) {
 		format.MemoryKiB != securityPGPPrivateMemoryKiB || format.Iterations != securityPGPPrivateIterations || format.Parallelism != securityPGPPrivateParallelism {
 		return nil, errors.New("encrypted PGP private key uses an unsupported KDF profile")
 	}
-	if len(a.installationKey) < securityPGPPrivateKeySize {
+	if len(a.installationSecret()) < securityPGPPrivateKeySize {
 		return nil, errors.New("installation secret is unavailable for PGP key decryption")
 	}
 	salt, saltErr := base64.StdEncoding.DecodeString(format.Salt)
@@ -131,7 +131,7 @@ func (a *App) decryptSecurityPGPPrivate(encoded []byte) ([]byte, error) {
 	if saltErr != nil || nonceErr != nil || ciphertextErr != nil || len(salt) != securityPGPPrivateSaltSize || len(nonce) != securityPGPPrivateNonceSize || len(ciphertext) < 16 {
 		return nil, errors.New("encrypted PGP private key has invalid parameters")
 	}
-	key := argon2.IDKey(a.installationKey[:securityPGPPrivateKeySize], salt, format.Iterations, format.MemoryKiB, format.Parallelism, securityPGPPrivateKeySize)
+	key := argon2.IDKey(a.installationSecret()[:securityPGPPrivateKeySize], salt, format.Iterations, format.MemoryKiB, format.Parallelism, securityPGPPrivateKeySize)
 	defer clear(key)
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -173,7 +173,7 @@ func (a *App) generateSecurityPGPKeypairAt(publicPath, privatePath string) (secu
 		return result, fmt.Errorf("inspect security PGP key: %w", err)
 	}
 	created := time.Now().UTC().Truncate(time.Second)
-	email := strings.ReplaceAll(strings.TrimSpace(a.configSnapshot().Server.Contact.Security.Email), "{fqdn}", a.configSnapshot().Server.FQDN)
+	email := strings.ReplaceAll(strings.TrimSpace(a.configSnapshot().Server.Contact.Security.Email), "{fqdn}", a.requestFQDN(nil))
 	if email == "" {
 		return result, errors.New("security contact email is required for the PGP key identity")
 	}
@@ -413,9 +413,15 @@ func encryptSecurityReportWithPublicKey(plain []byte, public *openpgp.Entity) ([
 }
 
 func (a *App) decryptSecurityReportBody(algorithm string, ciphertext []byte) ([]byte, error) {
+	securityPGPKeyMu.Lock()
+	defer securityPGPKeyMu.Unlock()
+	return a.decryptSecurityReportBodyLocked(algorithm, ciphertext)
+}
+
+// decryptSecurityReportBodyLocked decrypts a report while the encryption-key
+// lifecycle mutex is already held by the caller.
+func (a *App) decryptSecurityReportBodyLocked(algorithm string, ciphertext []byte) ([]byte, error) {
 	if algorithm == "pgp" {
-		securityPGPKeyMu.Lock()
-		defer securityPGPKeyMu.Unlock()
 		if err := a.recoverSecurityPGPRotationLocked(context.Background()); err != nil {
 			return nil, fmt.Errorf("recover security key rotation before reading a report: %w", err)
 		}
@@ -428,11 +434,25 @@ func (a *App) decryptSecurityReportBody(algorithm string, ciphertext []byte) ([]
 	if algorithm != "aes-256-gcm" {
 		return nil, fmt.Errorf("unsupported security report encryption algorithm %q", algorithm)
 	}
-	key, err := base64.StdEncoding.DecodeString(a.configSnapshot().Server.Security.EncryptionKey)
-	if err != nil || len(key) != 32 {
-		return nil, errors.New("security report encryption key is unavailable")
+	key, err := decodeEncryptionKey(a.configSnapshot().Server.Security.EncryptionKey)
+	if err != nil {
+		return nil, err
 	}
-	return service.DecryptSecret(key, ciphertext)
+	defer clear(key)
+	plaintext, err := service.DecryptSecret(key, ciphertext)
+	if err == nil {
+		return plaintext, nil
+	}
+	previous, previousErr := a.previousEncryptionKey(context.Background(), key)
+	if previousErr != nil {
+		return nil, errors.New("security report cannot be decrypted with the current or previous encryption key")
+	}
+	defer clear(previous)
+	plaintext, previousErr = service.DecryptSecret(previous, ciphertext)
+	if previousErr != nil {
+		return nil, errors.New("security report cannot be decrypted with the current or previous encryption key")
+	}
+	return plaintext, nil
 }
 
 func decryptSecurityReportWithPrivateKey(ciphertext []byte, private openpgp.EntityList) ([]byte, error) {

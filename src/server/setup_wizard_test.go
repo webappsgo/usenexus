@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -209,6 +210,72 @@ func TestSetupAPIRequiresBearerAndSequentialSteps(t *testing.T) {
 				t.Fatalf("setup request returned %d, want %d: %s", response.Code, test.status, response.Body.String())
 			}
 		})
+	}
+}
+
+func TestSetupCredentialRecoveryRotatesPasswordAndProfileToken(t *testing.T) {
+	ctx := context.Background()
+	app := newPreferenceTestApp(t)
+	oldPassword := "OldPassword123!"
+	oldHash, err := service.HashPassword(oldPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Store.CreatePrimaryAdmin(ctx, store.Admin{Username: "steward", Email: "steward@example.test", PasswordHash: oldHash}); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := app.Store.PrimaryAdmin(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	oldProfileToken := "adm_old-profile-token"
+	if err := app.Store.CreateAdminAPIToken(ctx, store.AdminAPIToken{AdminID: admin.ID, Name: "profile", TokenHash: service.HashToken(oldProfileToken), TokenPrefix: oldProfileToken[:12], TokenLast4: oldProfileToken[len(oldProfileToken)-4:], Scope: "global"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Store.CreateSession(ctx, store.Session{AdminID: admin.ID, TokenHash: service.HashToken("recovery-session"), CSRFHash: service.HashToken("recovery-csrf"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	const setupToken = "0123456789abcdef0123456789abcdef"
+	digest := sha256.Sum256([]byte(setupToken))
+	setupDir := t.TempDir()
+	setupPath := filepath.Join(setupDir, "setup_token.txt")
+	if err := os.WriteFile(setupPath, []byte("recovery:credentials:"+hex.EncodeToString(digest[:])+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app.SetupTokenPath = setupPath
+	app.SetupToken = hex.EncodeToString(digest[:])
+	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/administration/setup/recovery", strings.NewReader(`{"password":"NewPassword2026!"}`))
+	request.Header.Set("Authorization", "Bearer "+setupToken)
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusOK {
+		t.Fatalf("credential recovery returned %d: %s", response.Code, response.Body.String())
+	}
+	var body struct {
+		Data struct {
+			Token string `json:"token"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil || !strings.HasPrefix(body.Data.Token, "adm_") {
+		t.Fatalf("credential recovery token = %q, error = %v", body.Data.Token, err)
+	}
+	updated, err := app.Store.PrimaryAdmin(ctx)
+	if err != nil || !service.VerifyPassword(updated.PasswordHash, "NewPassword2026!") || service.VerifyPassword(updated.PasswordHash, oldPassword) {
+		t.Fatalf("primary password was not replaced: admin=%+v err=%v", updated, err)
+	}
+	if _, err := app.Store.AdminAPITokenByHash(ctx, service.HashToken(oldProfileToken), time.Now()); err == nil {
+		t.Fatal("old profile token remained valid")
+	}
+	if _, err := app.Store.AdminAPITokenByHash(ctx, service.HashToken(body.Data.Token), time.Now()); err != nil {
+		t.Fatalf("new profile token was not stored: %v", err)
+	}
+	sessions, err := app.Store.AdminSessionsForAdmin(ctx, admin.ID, time.Now())
+	if err != nil || len(sessions) != 0 {
+		t.Fatalf("administrator sessions remain after recovery: %d, %v", len(sessions), err)
+	}
+	if _, err := os.Stat(setupPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("recovery marker remains after completion: %v", err)
 	}
 }
 

@@ -24,31 +24,64 @@ import (
 	"unicode/utf8"
 
 	"github.com/webappsgo/usenexus/src/common/i18n"
+	appPaths "github.com/webappsgo/usenexus/src/paths"
 	secretcrypt "github.com/webappsgo/usenexus/src/secret"
 	"gopkg.in/yaml.v3"
 )
 
 type Config struct {
-	Server   ServerConfig   `yaml:"server"`
-	Output   OutputConfig   `yaml:"output"`
-	NNTP     NNTPConfig     `yaml:"nntp"`
-	SMTPIn   SMTPInConfig   `yaml:"smtp_in"`
-	Users    UsersConfig    `yaml:"-" json:"-"`
-	Auth     AuthConfig     `yaml:"auth"`
-	Database DatabaseConfig `yaml:"-" json:"-"`
-	MongoDB  MongoDBConfig  `yaml:"mongodb"`
-	Web      WebConfig      `yaml:"web"`
-	CLI      CLIConfig      `yaml:"cli"`
-	Warnings []string       `yaml:"-"`
+	Server         ServerConfig         `yaml:"server"`
+	ConfigPath     DirectoryConfig      `yaml:"config"`
+	DataPath       DirectoryConfig      `yaml:"data"`
+	Debug          DebugConfig          `yaml:"debug"`
+	Output         OutputConfig         `yaml:"output"`
+	NNTP           NNTPConfig           `yaml:"nntp"`
+	SMTPIn         SMTPInConfig         `yaml:"smtp_in"`
+	SMTPSubmission SMTPSubmissionConfig `yaml:"smtp_submission"`
+	SMTPS          SMTPSConfig          `yaml:"smtps"`
+	Users          UsersConfig          `yaml:"user" json:"-"`
+	Auth           AuthConfig           `yaml:"auth"`
+	Database       DatabaseConfig       `yaml:"-" json:"-"`
+	MongoDB        MongoDBConfig        `yaml:"mongodb"`
+	Web            WebConfig            `yaml:"web"`
+	Scheduler      SchedulerConfig      `yaml:"scheduler"`
+	Healthz        HealthzConfig        `yaml:"healthz"`
+	CLI            CLIConfig            `yaml:"cli"`
+	Warnings       []string             `yaml:"-"`
 }
 
 type LoadOptions struct {
 	PortOverridden bool
 }
 
+// WarnInvalidLayer reports an invalid setting that is ignored while resolving
+// configuration precedence.
+func WarnInvalidLayer(setting string) {
+	slog.Warn("invalid application setting; ignoring this layer", "setting", setting)
+}
+
 type OutputConfig struct {
 	Color *bool `yaml:"color"`
 	Emoji *bool `yaml:"emoji"`
+}
+
+type DirectoryConfig struct {
+	Dir string `yaml:"dir"`
+}
+
+type DebugConfig struct {
+	Pprof                bool   `yaml:"pprof"`
+	LogQueries           bool   `yaml:"log_queries"`
+	LogCache             bool   `yaml:"log_cache"`
+	LogBodies            bool   `yaml:"log_bodies"`
+	MaxBodyLogSize       string `yaml:"max_body_log_size"`
+	BlockProfileRate     int    `yaml:"block_profile_rate"`
+	MutexProfileFraction int    `yaml:"mutex_profile_fraction"`
+	RuntimeEndpoints     bool   `yaml:"runtime_endpoints"`
+}
+
+func DefaultDebugConfig() DebugConfig {
+	return DebugConfig{Pprof: true, LogQueries: true, LogCache: true, MaxBodyLogSize: "10KB", BlockProfileRate: 1, MutexProfileFraction: 1, RuntimeEndpoints: true}
 }
 
 type URLDetectionConfig struct {
@@ -62,9 +95,36 @@ type URLDetectionConfig struct {
 func (c Config) MarshalYAML() (any, error) {
 	type plain Config
 	encoded := plain(c)
-	encoded.Server.Users = c.Users
+	encoded.Database = DatabaseConfig{}
 	encoded.Server.Database = c.Database
-	return encoded, nil
+	encoded.Server.CSRF = c.Server.CSRF
+	encoded.Web.CSRF = c.Server.CSRF
+	data, err := yaml.Marshal(encoded)
+	if err != nil {
+		return nil, err
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		return nil, err
+	}
+	if len(document.Content) == 0 {
+		return encoded, nil
+	}
+	root := document.Content[0]
+	server := yamlMapNode(root, "server")
+	if server != nil {
+		for _, section := range []string{"tor", "i2p"} {
+			if value := yamlMapNode(server, section); value != nil {
+				removeYAMLMapValue(server, section)
+				setYAMLNode(root, section, value)
+			}
+		}
+	}
+	promoteCanonicalServerSections(&document)
+	promoteCanonicalServerAuth(&document)
+	promoteServerCSRF(&document)
+	promoteDatabaseSettings(&document)
+	return root, nil
 }
 
 type ServerConfig struct {
@@ -98,16 +158,14 @@ type ServerConfig struct {
 	Notifications          NotificationsConfig     `yaml:"notifications"`
 	Webhooks               WebhooksConfig          `yaml:"webhooks"`
 	Update                 UpdateConfig            `yaml:"update"`
-	Scheduler              SchedulerConfig         `yaml:"scheduler"`
 	Metrics                MetricsConfig           `yaml:"metrics"`
 	GeoIP                  GeoIPConfig             `yaml:"geoip"`
 	Security               SecurityConfig          `yaml:"security"`
 	Auth                   ExternalAuthConfig      `yaml:"auth"`
 	Orgs                   OrgsConfig              `yaml:"orgs"`
-	Users                  UsersConfig             `yaml:"users"`
+	Users                  UsersConfig             `yaml:"-"`
 	Features               FeaturesConfig          `yaml:"features"`
 	SEO                    SEOConfig               `yaml:"seo"`
-	Healthz                HealthzConfig           `yaml:"healthz"`
 	RateLimit              RateLimitConfig         `yaml:"rate_limit"`
 	Limits                 ServerLimitsConfig      `yaml:"limits"`
 	Logs                   ServerLogsConfig        `yaml:"logs"`
@@ -224,6 +282,7 @@ type UserSessionConfig struct {
 }
 
 type ServerLogsConfig struct {
+	Dir      string            `yaml:"dir"`
 	Level    string            `yaml:"level"`
 	Defaults LogDefaultsConfig `yaml:"defaults"`
 	Access   LogFileConfig     `yaml:"access"`
@@ -236,18 +295,20 @@ type ServerLogsConfig struct {
 }
 
 type LogDefaultsConfig struct {
-	Custom string `yaml:"custom"`
-	Rotate string `yaml:"rotate"`
-	Keep   string `yaml:"keep"`
+	Custom   string `yaml:"custom"`
+	Rotate   string `yaml:"rotate"`
+	Keep     string `yaml:"keep"`
+	Compress bool   `yaml:"compress"`
 }
 
 type LogFileConfig struct {
 	Enabled  *bool  `yaml:"enabled"`
 	Format   string `yaml:"format"`
+	Filename string `yaml:"filename"`
 	Custom   string `yaml:"custom"`
 	Rotate   string `yaml:"rotate"`
 	Keep     string `yaml:"keep"`
-	Compress bool   `yaml:"compress"`
+	Compress bool   `yaml:"-"`
 }
 
 type RemoteLogsConfig struct {
@@ -257,6 +318,7 @@ type RemoteLogsConfig struct {
 
 type LokiLogConfig struct {
 	Enabled       bool              `yaml:"enabled"`
+	ForwardDebug  bool              `yaml:"forward_debug"`
 	PushURL       string            `yaml:"push_url"`
 	TenantID      string            `yaml:"tenant_id"`
 	Auth          LokiAuthConfig    `yaml:"auth"`
@@ -274,12 +336,13 @@ type LokiAuthConfig struct {
 }
 
 type SyslogLogConfig struct {
-	Enabled   bool            `yaml:"enabled"`
-	Address   string          `yaml:"address"`
-	Transport string          `yaml:"transport"`
-	AppName   string          `yaml:"app_name"`
-	Facility  string          `yaml:"facility"`
-	TLS       SyslogTLSConfig `yaml:"tls"`
+	Enabled      bool            `yaml:"enabled"`
+	ForwardDebug bool            `yaml:"forward_debug"`
+	Address      string          `yaml:"address"`
+	Transport    string          `yaml:"transport"`
+	AppName      string          `yaml:"app_name"`
+	Facility     string          `yaml:"facility"`
+	TLS          SyslogTLSConfig `yaml:"tls"`
 }
 
 type SyslogTLSConfig struct {
@@ -491,7 +554,7 @@ type AuditLogConfig struct {
 	Format           string           `yaml:"format"`
 	Rotate           string           `yaml:"rotate"`
 	Keep             string           `yaml:"keep"`
-	Compress         bool             `yaml:"compress"`
+	Compress         *bool            `yaml:"compress"`
 	Group            string           `yaml:"group"`
 	Events           AuditEventConfig `yaml:"events"`
 	MaskUsernames    bool             `yaml:"mask_usernames"`
@@ -797,6 +860,7 @@ type IPBlockHistoryConfig struct {
 }
 
 type BackupConfig struct {
+	Dir                string                 `yaml:"dir"`
 	Encryption         BackupEncryptionConfig `yaml:"encryption"`
 	Retention          BackupRetentionConfig  `yaml:"retention"`
 	EncryptionPassword string                 `yaml:"-" json:"-"`
@@ -1098,14 +1162,29 @@ type NNTPConfig struct {
 }
 
 type SMTPInConfig struct {
-	Address         string `yaml:"address"`
-	Port            int    `yaml:"port"`
-	RequireSTARTTLS bool   `yaml:"require_starttls"`
-	AuthEnabled     bool   `yaml:"auth_enabled"`
-	RequireAuth     bool   `yaml:"require_auth"`
-	MaxMessageSize  int64  `yaml:"max_message_size"`
-	MaxRecipients   int    `yaml:"max_recipients"`
-	MaxConnections  int    `yaml:"max_connections"`
+	Enabled         bool     `yaml:"enabled"`
+	Address         string   `yaml:"address"`
+	Port            int      `yaml:"port"`
+	Mode            string   `yaml:"mode"`
+	TrustedNetworks []string `yaml:"trusted_networks"`
+	RequireSTARTTLS bool     `yaml:"require_starttls"`
+	AuthEnabled     bool     `yaml:"auth_enabled"`
+	RequireAuth     bool     `yaml:"require_auth"`
+	MaxMessageSize  int64    `yaml:"max_message_size"`
+	MaxRecipients   int      `yaml:"max_recipients"`
+	MaxConnections  int      `yaml:"max_connections"`
+}
+
+type SMTPSubmissionConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Address string `yaml:"address"`
+	Port    int    `yaml:"port"`
+}
+
+type SMTPSConfig struct {
+	Enabled bool   `yaml:"enabled"`
+	Address string `yaml:"address"`
+	Port    int    `yaml:"port"`
 }
 
 type NotificationsConfig struct {
@@ -1184,6 +1263,7 @@ type EmailFromConfig struct {
 
 type UsersConfig struct {
 	Enabled                  bool               `yaml:"enabled"`
+	PasswordResetTTL         string             `yaml:"password_reset_ttl"`
 	RegistrationMode         string             `yaml:"-"`
 	Registration             RegistrationConfig `yaml:"registration"`
 	Roles                    UserRolesConfig    `yaml:"roles"`
@@ -1197,12 +1277,12 @@ type UserRolesConfig struct {
 }
 
 type AuthConfig struct {
-	PasswordResetTTL  string `yaml:"password_reset_ttl"`
 	PartialSessionTTL string `yaml:"partial_session_ttl"`
 }
 
 type RegistrationConfig struct {
 	Mode                     string   `yaml:"mode"`
+	EmailVerifyTTL           string   `yaml:"email_verify_ttl"`
 	RequireEmailVerification bool     `yaml:"require_email_verification"`
 	AllowedDomains           []string `yaml:"allowed_domains"`
 	BlockedDomains           []string `yaml:"blocked_domains"`
@@ -1233,6 +1313,7 @@ type DatabaseMirrorConfig struct {
 }
 
 type CacheConfig struct {
+	Dir           string   `yaml:"dir"`
 	Type          string   `yaml:"type"`
 	URL           string   `yaml:"url"`
 	Host          string   `yaml:"host"`
@@ -1267,6 +1348,7 @@ type MongoDBConfig struct {
 type WebConfig struct {
 	BaseURL       string                 `yaml:"base_url" json:"base_url"`
 	CORS          string                 `yaml:"cors" json:"cors"`
+	CSRF          CSRFConfig             `yaml:"csrf" json:"csrf"`
 	HSTS          WebHSTSConfig          `yaml:"hsts" json:"hsts"`
 	Announcements WebAnnouncementsConfig `yaml:"announcements" json:"announcements"`
 	Robots        RobotsConfig           `yaml:"robots" json:"robots"`
@@ -1356,14 +1438,20 @@ type WebUIConfig struct {
 
 func Default() Config {
 	cfg := Config{
-		Server:   ServerConfig{Address: "[::]", Port: 80, HTTPSPort: 443, TrustedProxies: TrustedProxiesConfig{ClientIPHeader: "auto"}, AdminPath: "administration", APIVersion: "v1", Mode: "production", I18N: DefaultI18NConfig(), SSL: SSLConfig{MinVersion: "TLS1.2"}, Privacy: PrivacyConfig{Data: PrivacyDataConfig{Sold: false, StoredOnServer: true, Sharing: []PrivacySharing{{Condition: "analytics", When: "Tracking configured (server.tracking.type set) AND user consents", Data: "Anonymized: page views, browser type, country"}, {Condition: "email", When: "SMTP configured for sending emails", Data: "Email address, message content"}, {Condition: "user_initiated", When: "User explicitly shares content (social buttons, exports)", Data: "Whatever user chooses to share"}}}, Retention: PrivacyRetentionConfig{Period: "Account data is retained while your account is active. Upon account deletion, all personal data is permanently deleted within 30 days. Anonymized analytics data may be retained for up to 12 months.", ExportAvailable: true, DeletionAvailable: true}, Consent: PrivacyConsentConfig{ShowUntilAcknowledged: true, Message: "In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data is stored on our servers and is never sold.", MessageIfSold: "In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data may be shared with or sold to third parties as described in our Privacy Policy.", Policy: PrivacyConsentPolicyConfig{Text: "Privacy Policy", URL: "/server/privacy", Version: "1"}, Buttons: PrivacyConsentButtonsConfig{Decline: "Decline", Accept: "I Agree"}, ShowPreferences: true, PreferencesText: "Manage Preferences"}, Cookies: PrivacyCookiesConfig{Essential: PrivacyCookieConfig{Enabled: true, Description: "Required for the site to function. Includes session management, security tokens (CSRF), and authentication. These cookies are strictly necessary and cannot be disabled."}, Preferences: PrivacyCookieConfig{Enabled: true, Description: "Remember your settings such as theme (dark/light), language, and UI preferences. Without it nothing is saved and the defaults apply on each visit."}, Analytics: PrivacyCookieConfig{Enabled: true, Description: "Help us understand how visitors use our site to improve the experience.", DescriptionSuffixNotSold: "Analytics data is anonymized and never sold.", DescriptionSuffixSold: "Analytics data may be shared with third parties."}}, ThirdParty: PrivacyThirdPartyConfig{Services: []PrivacyThirdPartyService{}}, HashReportIPs: false}, Notifications: NotificationsConfig{RetentionDays: 30, Email: EmailConfig{SMTP: SMTPOutConfig{Port: 587, TLS: "auto"}, Events: defaultNotificationEmailEvents()}}, Update: UpdateConfig{Branch: "stable"}, Scheduler: DefaultSchedulerConfig(), Metrics: MetricsConfig{Enabled: true, Root: MetricsRootConfig{Enabled: true}, Auth: MetricsAuthConfig{Tokens: map[string]string{"prometheus": "", "grafana": "", "loki": ""}}, IncludeSystem: true, IncludeRuntime: true, Loki: MetricsLokiConfig{MaxEntries: 1000, MaxAge: "1h"}, DurationBuckets: []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}}, Orgs: OrgsConfig{Enabled: true, Creation: OrgCreationConfig{Mode: "open"}, Profile: OrgProfileConfig{DefaultVisibility: "public"}, Members: OrgMembersConfig{DefaultRole: "member", AllowInvites: true}}, SEO: SEOConfig{Feed: FeedConfig{MaxItems: 50}}, RateLimit: DefaultRateLimitConfig(), Tor: TorConfig{AllowUserPreference: true, MaxCircuits: 32, StartupTimeout: 60, CircuitTimeout: 60, BootstrapTimeout: 180, SafeLogging: true, MaxStreamsPerCircuit: 100, CloseCircuitOnStreamLimit: true, BandwidthRate: "1 MB", BandwidthBurst: "2 MB", MaxMonthlyBandwidth: "100 GB", NumIntroPoints: 3, VirtualPort: 80}, I2P: defaultI2PConfig()},
-		NNTP:     NNTPConfig{Address: "0.0.0.0", Port: 119, TLSPort: 563, Mode: "both", PeerMaxAge: "720h", PeerArticlesPerMinute: 60, PeerBytesPerMinute: 10 << 20, MaxConnections: 256, MaxConnectionsPerIP: 10, AuthRequiredForPost: true},
-		SMTPIn:   SMTPInConfig{Address: "0.0.0.0", Port: 25, MaxMessageSize: 10 << 20, MaxRecipients: 50, MaxConnections: 256},
-		Users:    UsersConfig{Enabled: true, RegistrationMode: "open", RequireEmailVerification: true, Registration: RegistrationConfig{Mode: "open", RequireEmailVerification: true, InviteExpirationDays: 7}, Roles: UserRolesConfig{Available: []string{"admin", "moderator", "user"}, Default: "user", Permissions: map[string][]string{}}},
-		Auth:     AuthConfig{PasswordResetTTL: "1h", PartialSessionTTL: "5m"},
-		Database: DatabaseConfig{Driver: "sqlite", Cache: DatabaseMirrorConfig{Path: "{data_dir}/db/cache.db", SyncInterval: "30s", MaxAge: "1h"}},
-		CLI:      CLIConfig{BinaryDownload: CLIBinaryDownloadConfig{Dir: "{data_dir}/cli"}},
+		Server:         ServerConfig{Address: "[::]", Port: 80, HTTPSPort: 443, TrustedProxies: TrustedProxiesConfig{ClientIPHeader: "auto"}, AdminPath: "administration", APIVersion: "v1", Mode: "production", I18N: DefaultI18NConfig(), SSL: SSLConfig{MinVersion: "TLS1.2"}, Privacy: PrivacyConfig{Data: PrivacyDataConfig{Sold: false, StoredOnServer: true, Sharing: []PrivacySharing{{Condition: "analytics", When: "Tracking configured (server.tracking.type set) AND user consents", Data: "Anonymized: page views, browser type, country"}, {Condition: "email", When: "SMTP configured for sending emails", Data: "Email address, message content"}, {Condition: "user_initiated", When: "User explicitly shares content (social buttons, exports)", Data: "Whatever user chooses to share"}}}, Retention: PrivacyRetentionConfig{Period: "Account data is retained while your account is active. Upon account deletion, all personal data is permanently deleted within 30 days. Anonymized analytics data may be retained for up to 12 months.", ExportAvailable: true, DeletionAvailable: true}, Consent: PrivacyConsentConfig{ShowUntilAcknowledged: true, Message: "In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data is stored on our servers and is never sold.", MessageIfSold: "In accordance with the EU GDPR law this message is being displayed. We use cookies for essential site functionality and, with your consent, for preferences and analytics. Your data may be shared with or sold to third parties as described in our Privacy Policy.", Policy: PrivacyConsentPolicyConfig{Text: "Privacy Policy", URL: "/server/privacy", Version: "1"}, Buttons: PrivacyConsentButtonsConfig{Decline: "Decline", Accept: "I Agree"}, ShowPreferences: true, PreferencesText: "Manage Preferences"}, Cookies: PrivacyCookiesConfig{Essential: PrivacyCookieConfig{Enabled: true, Description: "Required for the site to function. Includes session management, security tokens (CSRF), and authentication. These cookies are strictly necessary and cannot be disabled."}, Preferences: PrivacyCookieConfig{Enabled: true, Description: "Remember your settings such as theme (dark/light), language, and UI preferences. Without it nothing is saved and the defaults apply on each visit."}, Analytics: PrivacyCookieConfig{Enabled: true, Description: "Help us understand how visitors use our site to improve the experience.", DescriptionSuffixNotSold: "Analytics data is anonymized and never sold.", DescriptionSuffixSold: "Analytics data may be shared with third parties."}}, ThirdParty: PrivacyThirdPartyConfig{Services: []PrivacyThirdPartyService{}}, HashReportIPs: false}, Notifications: NotificationsConfig{RetentionDays: 30, Email: EmailConfig{SMTP: SMTPOutConfig{Port: 587, TLS: "auto"}, Events: defaultNotificationEmailEvents()}}, Update: UpdateConfig{Branch: "stable"}, Metrics: MetricsConfig{Enabled: true, Root: MetricsRootConfig{Enabled: true}, Auth: MetricsAuthConfig{Tokens: map[string]string{"prometheus": "", "grafana": "", "loki": ""}}, IncludeSystem: true, IncludeRuntime: true, Loki: MetricsLokiConfig{MaxEntries: 1000, MaxAge: "1h"}, DurationBuckets: []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10}}, Orgs: OrgsConfig{Enabled: true, Creation: OrgCreationConfig{Mode: "open"}, Profile: OrgProfileConfig{DefaultVisibility: "public"}, Members: OrgMembersConfig{DefaultRole: "member", AllowInvites: true}}, SEO: SEOConfig{Feed: FeedConfig{MaxItems: 50}}, RateLimit: DefaultRateLimitConfig(), Tor: TorConfig{AllowUserPreference: true, MaxCircuits: 32, StartupTimeout: 60, CircuitTimeout: 60, BootstrapTimeout: 180, SafeLogging: true, MaxStreamsPerCircuit: 100, CloseCircuitOnStreamLimit: true, BandwidthRate: "1 MB", BandwidthBurst: "2 MB", MaxMonthlyBandwidth: "100 GB", NumIntroPoints: 3, VirtualPort: 80}, I2P: defaultI2PConfig()},
+		NNTP:           NNTPConfig{Address: "0.0.0.0", Port: 119, TLSPort: 563, Mode: "both", PeerMaxAge: "720h", PeerArticlesPerMinute: 60, PeerBytesPerMinute: 10 << 20, MaxConnections: 256, MaxConnectionsPerIP: 10, AuthRequiredForPost: true},
+		SMTPIn:         SMTPInConfig{Enabled: true, Address: "0.0.0.0", Port: 25, Mode: "public_mx", TrustedNetworks: []string{}, MaxMessageSize: 10 << 20, MaxRecipients: 50, MaxConnections: 256},
+		SMTPSubmission: SMTPSubmissionConfig{Enabled: true, Address: "0.0.0.0", Port: 587},
+		SMTPS:          SMTPSConfig{Enabled: true, Address: "0.0.0.0", Port: 465},
+		Users:          UsersConfig{Enabled: true, RegistrationMode: "open", RequireEmailVerification: true, Registration: RegistrationConfig{Mode: "open", RequireEmailVerification: true, InviteExpirationDays: 7}, Roles: UserRolesConfig{Available: []string{"admin", "moderator", "user"}, Default: "user", Permissions: map[string][]string{}}},
+		Auth:           AuthConfig{PartialSessionTTL: "5m"},
+		Scheduler:      DefaultSchedulerConfig(),
+		Database:       DatabaseConfig{Driver: "sqlite", Cache: DatabaseMirrorConfig{Path: "{data_dir}/db/cache.db", SyncInterval: "30s", MaxAge: "1h"}},
+		CLI:            CLIConfig{BinaryDownload: CLIBinaryDownloadConfig{Dir: "{data_dir}/cli"}},
 	}
+	cfg.Users.PasswordResetTTL = "1h"
+	cfg.Users.Registration.EmailVerifyTTL = "48h"
+	cfg.Debug = DefaultDebugConfig()
 	cfg.Server.Users = cfg.Users
 	cfg.Server.Database = cfg.Database
 	cfg.Server.Cache = CacheConfig{
@@ -1371,6 +1459,7 @@ func Default() Config {
 		PoolSize: 10, MinIdle: 2, Timeout: "5s", Prefix: "usenexus:", TTL: "1h", ClusterNodes: []string{},
 	}
 	cfg.Server.CSRF = CSRFConfig{Enabled: true, Secure: "auto", ExemptPaths: []string{}}
+	cfg.Web.CSRF = cfg.Server.CSRF
 	cfg.Server.URLDetection = DefaultURLDetectionConfig()
 	cfg.Server.SSL.LetsEncrypt.Domains = []string{}
 	cfg.Web.CORS = "*"
@@ -1480,6 +1569,13 @@ func DefaultAuditLogConfig() AuditLogConfig {
 	return AuditLogConfig{Enabled: true, Filename: "audit.log", Format: "json", Rotate: "daily", Keep: "none", IncludeUserAgent: true, Events: AuditEventConfig{Authentication: true, Configuration: true, Security: true, Tokens: true, Users: true, Backup: true, Server: true, Cluster: true}}
 }
 
+func EffectiveAuditLogCompression(global bool, override *bool) bool {
+	if override != nil {
+		return *override
+	}
+	return global
+}
+
 func DefaultRemoteLogsConfig() RemoteLogsConfig {
 	return RemoteLogsConfig{
 		Loki:   LokiLogConfig{Auth: LokiAuthConfig{Type: "none"}, Labels: map[string]string{"service": "usenexus"}, BatchSize: 1000, FlushInterval: "1s", QueueCapacity: 10000},
@@ -1525,6 +1621,13 @@ func Load(path string) (Config, error) {
 }
 
 func LoadWithOptions(path string, options LoadOptions) (Config, error) {
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
+	fallback := func(warning string) (Config, error) {
+		EncryptionKeyMu.Unlock()
+		defer EncryptionKeyMu.Lock()
+		return configFallback(path, warning)
+	}
 	cfg := Default()
 	if path != "" {
 		data, err := os.ReadFile(path)
@@ -1536,7 +1639,7 @@ func LoadWithOptions(path string, options LoadOptions) (Config, error) {
 				data = []byte("server: {}\n")
 				cfg.Warnings = append(cfg.Warnings, "configuration file "+path+" is missing; using built-in defaults")
 			} else {
-				return configFallback(path, "could not read configuration file "+path+"; using defaults or the last good configuration")
+				return fallback("could not read configuration file " + path + "; using defaults or the last good configuration")
 			}
 		}
 		if !missingConfig {
@@ -1553,10 +1656,10 @@ func LoadWithOptions(path string, options LoadOptions) (Config, error) {
 		}
 		cfg.Warnings = append(cfg.Warnings, warnings...)
 		if err := yaml.Unmarshal(merged, &cfg); err != nil {
-			return configFallback(path, "configuration values could not be decoded; using defaults or the last good configuration")
+			return fallback("configuration values could not be decoded; using defaults or the last good configuration")
 		}
 		if err := applyExternalAuthProviderEnabledDefault(merged, &cfg.Server.Auth); err != nil {
-			return configFallback(path, "external authentication provider defaults could not be applied")
+			return fallback("external authentication provider defaults could not be applied")
 		}
 		domains, err := normalizeLetsEncryptDomains(cfg.Server.SSL.LetsEncrypt.Domains)
 		if err != nil {
@@ -1569,19 +1672,19 @@ func LoadWithOptions(path string, options LoadOptions) (Config, error) {
 			return Config{}, err
 		}
 		validateLoadedBrandingPageContent(&cfg.Server.Branding.Content, &cfg.Warnings)
-		notificationSettings, notificationErr := LoadNotificationsSettings(path, cfg.Server.Notifications)
+		notificationSettings, notificationErr := loadNotificationsSettingsFromData(merged, cfg.Server.Notifications)
 		if notificationErr != nil {
 			cfg.Warnings = append(cfg.Warnings, "invalid server.notifications settings; using defaults")
 		} else {
 			cfg.Server.Notifications = notificationSettings
 		}
 		defaultTasks := DefaultSchedulerConfig().Tasks
-		if cfg.Server.Scheduler.Tasks == nil {
-			cfg.Server.Scheduler.Tasks = make(map[string]SchedulerTaskConfig)
+		if cfg.Scheduler.Tasks == nil {
+			cfg.Scheduler.Tasks = make(map[string]SchedulerTaskConfig)
 		}
 		for _, taskName := range []string{"custom_domain_verification", "custom_domain_ssl_renewal", "custom_domain_cleanup", "ip_block_cleanup", "public_ip_refresh", "database_check", "disk_check", "article_expiry"} {
-			if _, exists := cfg.Server.Scheduler.Tasks[taskName]; !exists {
-				cfg.Server.Scheduler.Tasks[taskName] = defaultTasks[taskName]
+			if _, exists := cfg.Scheduler.Tasks[taskName]; !exists {
+				cfg.Scheduler.Tasks[taskName] = defaultTasks[taskName]
 			}
 		}
 		var document yaml.Node
@@ -1673,6 +1776,7 @@ func LoadWithOptions(path string, options LoadOptions) (Config, error) {
 	}
 	cfg.applyEnvironment()
 	cfg.normalizeServerLiveSettings()
+	cfg.normalizeDebugSettings()
 	cfg.normalizeContact()
 	cfg.normalizeWeb()
 	if cfg.Server.Port < 1 || cfg.Server.Port > 65535 || cfg.Server.HTTPSPort < 0 || cfg.Server.HTTPSPort > 65535 || cfg.Server.Port == cfg.Server.HTTPSPort {
@@ -1693,7 +1797,7 @@ func LoadWithOptions(path string, options LoadOptions) (Config, error) {
 		cfg.Server.Port, cfg.Server.HTTPSPort, cfg.Server.PortSpec = port, 0, strconv.Itoa(port)
 	}
 	cfg.normalizeBackupRestore(path)
-	if !validAdminPath(cfg.Server.AdminPath) {
+	if err := cfg.SetAdminPath(cfg.Server.AdminPath); err != nil {
 		cfg.Warnings = append(cfg.Warnings, "server.admin_path conflicts with an existing route or is invalid; using administration")
 		cfg.Server.AdminPath = "administration"
 	}
@@ -1705,7 +1809,7 @@ func LoadWithOptions(path string, options LoadOptions) (Config, error) {
 	cfg.Server.Update.Branch = branch
 	if err := cfg.Validate(); err != nil {
 		if path != "" {
-			return configFallback(path, "configuration validation failed; using defaults or the last good configuration")
+			return fallback("configuration validation failed; using defaults or the last good configuration")
 		}
 		cfg = Default()
 		cfg.Warnings = append(cfg.Warnings, "configuration validation failed; using built-in defaults")
@@ -1720,6 +1824,25 @@ func LoadWithOptions(path string, options LoadOptions) (Config, error) {
 	return cfg, nil
 }
 
+func (c *Config) normalizeDebugSettings() {
+	defaults := DefaultDebugConfig()
+	bodyLimit, bodyLimitErr := ParseByteSize(c.Debug.MaxBodyLogSize)
+	if c.Debug.MaxBodyLogSize == "" || bodyLimitErr != nil || bodyLimit > 10<<20 {
+		if c.Debug.MaxBodyLogSize != "" {
+			c.Warnings = append(c.Warnings, "invalid or excessive debug.max_body_log_size; using 10KB")
+		}
+		c.Debug.MaxBodyLogSize = defaults.MaxBodyLogSize
+	}
+	if c.Debug.BlockProfileRate < 0 || c.Debug.BlockProfileRate > 100000 {
+		c.Warnings = append(c.Warnings, "invalid debug.block_profile_rate; using 1")
+		c.Debug.BlockProfileRate = defaults.BlockProfileRate
+	}
+	if c.Debug.MutexProfileFraction < 0 || c.Debug.MutexProfileFraction > 100000 {
+		c.Warnings = append(c.Warnings, "invalid debug.mutex_profile_fraction; using 1")
+		c.Debug.MutexProfileFraction = defaults.MutexProfileFraction
+	}
+}
+
 func (c *Config) normalizeServerLiveSettings() {
 	defaults := DefaultServerLimitsConfig()
 	urlDefaults := DefaultURLDetectionConfig()
@@ -1731,7 +1854,7 @@ func (c *Config) normalizeServerLiveSettings() {
 		c.Warnings = append(c.Warnings, "invalid server.url_detection.sample_window; using 5m")
 		c.Server.URLDetection.SampleWindow = urlDefaults.SampleWindow
 	}
-	if err := ValidatePublicOrigin(c.Server.PublicOrigin); err != nil {
+	if err := ValidatePublicOriginForMode(c.Server.PublicOrigin, c.Server.Mode, "usenexus"); err != nil {
 		c.Warnings = append(c.Warnings, "invalid server.public_origin; using an empty origin")
 		c.Server.PublicOrigin = ""
 	}
@@ -1946,6 +2069,7 @@ func loadMetricsSecrets(serverConfigPath string, serverData []byte, serverConfig
 		server.Kind = yaml.DocumentNode
 		server.Content = []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}
 	}
+	normalizeCanonicalSections(server.Content[0])
 
 	serverRoot := server.Content[0]
 	serverSection := ensureYAMLMapValue(serverRoot, "server")
@@ -1954,9 +2078,15 @@ func loadMetricsSecrets(serverConfigPath string, serverData []byte, serverConfig
 	tokensConfig := ensureYAMLMapValue(authConfig, "tokens")
 	secretsRoot := secrets.Content[0]
 	secretServer := ensureYAMLMapValue(secretsRoot, "server")
-	secretMetrics := ensureYAMLMapValue(secretServer, "metrics")
-	secretAuth := ensureYAMLMapValue(secretMetrics, "auth")
-	secretTokens := ensureYAMLMapValue(secretAuth, "tokens")
+	secretMetrics := ensureYAMLMapValue(secretsRoot, "metrics")
+	secretPrometheus := ensureYAMLMapValue(secretMetrics, "prometheus")
+	secretGrafana := ensureYAMLMapValue(secretMetrics, "grafana")
+	secretLokiToken := ensureYAMLMapValue(ensureYAMLMapValue(secretMetrics, "loki"), "token")
+	legacySecretTokens := yamlMapNode(yamlMapNode(yamlMapNode(secretServer, "metrics"), "auth"), "tokens")
+	legacyServerTokens := yamlMapNode(tokensConfig, "tokens")
+	if legacyServerTokens == nil {
+		legacyServerTokens = tokensConfig
+	}
 	secretTokenNode := yamlMapNode(secretServer, "token")
 	configuredTokenNode := yamlMapNode(serverSection, "token")
 	secretOperatorToken, secretTokenPresent, secretTokenInvalid := operatorTokenValue(secretTokenNode)
@@ -2011,7 +2141,17 @@ func loadMetricsSecrets(serverConfigPath string, serverData []byte, serverConfig
 		auth.Tokens = make(map[string]string, 3)
 	}
 	for _, name := range []string{"prometheus", "grafana", "loki"} {
-		value := yamlMapValue(secretTokens, name)
+		secretTarget, secretKey := secretPrometheus, "token"
+		switch name {
+		case "grafana":
+			secretTarget = secretGrafana
+		case "loki":
+			secretTarget, secretKey = secretLokiToken, "pull"
+		}
+		value := yamlMapValue(secretTarget, secretKey)
+		if value == "" {
+			value = yamlMapValue(legacySecretTokens, name)
+		}
 		if value == "" {
 			value = auth.Tokens[name]
 		}
@@ -2022,13 +2162,39 @@ func loadMetricsSecrets(serverConfigPath string, serverData []byte, serverConfig
 			}
 		}
 		auth.Tokens[name] = value
-		if yamlMapValue(secretTokens, name) != value {
-			setYAMLScalar(secretTokens, name, value, "!!str")
+		if yamlMapValue(secretTarget, secretKey) != value {
+			setYAMLScalar(secretTarget, secretKey, value, "!!str")
 			changedSecrets = true
 		}
-		if yamlMapValue(tokensConfig, name) != "" {
-			removeYAMLMapValue(tokensConfig, name)
+		if yamlMapValue(legacySecretTokens, name) != "" {
+			removeYAMLMapValue(legacySecretTokens, name)
+			changedSecrets = true
+		}
+		if yamlMapNode(legacyServerTokens, name) != nil {
+			removeYAMLMapValue(legacyServerTokens, name)
 			changedServer = true
+		}
+	}
+	if legacySecretTokens != nil && len(legacySecretTokens.Content) == 0 {
+		legacyMetrics := yamlMapNode(secretServer, "metrics")
+		legacyAuth := yamlMapNode(legacyMetrics, "auth")
+		removeYAMLMapValue(legacyAuth, "tokens")
+		if len(legacyAuth.Content) == 0 {
+			removeYAMLMapValue(legacyMetrics, "auth")
+		}
+		if len(legacyMetrics.Content) == 0 {
+			removeYAMLMapValue(secretServer, "metrics")
+		}
+		if len(secretServer.Content) == 0 {
+			removeYAMLMapValue(secretsRoot, "server")
+		}
+		changedSecrets = true
+	}
+	if legacyServerTokens != nil && len(legacyServerTokens.Content) == 0 {
+		legacyAuth := yamlMapNode(metrics, "auth")
+		removeYAMLMapValue(legacyAuth, "tokens")
+		if len(legacyAuth.Content) == 0 {
+			removeYAMLMapValue(metrics, "auth")
 		}
 	}
 	if changedSecrets {
@@ -2072,18 +2238,23 @@ func loadBackupSecrets(configPath string, serverData []byte, serverConfigWritabl
 		server.Kind = yaml.DocumentNode
 		server.Content = []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}
 	}
+	promoteCanonicalServerSections(&server)
 	serverRoot := server.Content[0]
-	serverSection := ensureYAMLMapValue(serverRoot, "server")
-	serverBackup := ensureYAMLMapValue(serverSection, "backup")
-	serverSecurity := ensureYAMLMapValue(serverSection, "security")
+	serverBackup := ensureYAMLMapValue(serverRoot, "backup")
+	serverSecurity := ensureYAMLMapValue(serverRoot, "security")
 	legacyPassword := yamlMapValue(serverBackup, "encryption_password")
 	legacyKey := yamlMapValue(serverSecurity, "encryption_key")
 	legacyKeyVersion := yamlMapValue(serverSecurity, "encryption_key_version")
 
 	secretRoot := secrets.Content[0]
-	secretServer := ensureYAMLMapValue(secretRoot, "server")
-	secretBackup := ensureYAMLMapValue(secretServer, "backup")
-	secretSecurity := ensureYAMLMapValue(secretServer, "security")
+	secretBackup := canonicalSecretSection(secretRoot, "backup")
+	if secretBackup == nil {
+		secretBackup = ensureYAMLMapValue(secretRoot, "backup")
+	}
+	secretSecurity := canonicalSecretSection(secretRoot, "security")
+	if secretSecurity == nil {
+		secretSecurity = ensureYAMLMapValue(secretRoot, "security")
+	}
 	storedPassword := yamlMapValue(secretBackup, "encryption_password")
 	storedKey := yamlMapValue(secretSecurity, "encryption_key")
 	storedKeyVersion := yamlMapValue(secretSecurity, "encryption_key_version")
@@ -2525,9 +2696,10 @@ func (c *Config) applyEnvironment() {
 		}
 	}
 	for _, setting := range []struct {
-		name  string
-		value *int
-	}{{"NNTP_PORT", &c.NNTP.Port}, {"NNTPS_PORT", &c.NNTP.TLSPort}, {"SMTP_IN_PORT", &c.SMTPIn.Port}} {
+		name    string
+		value   *int
+		enabled *bool
+	}{{"NNTP_PORT", &c.NNTP.Port, nil}, {"NNTPS_PORT", &c.NNTP.TLSPort, nil}, {"SMTP_IN_PORT", &c.SMTPIn.Port, nil}, {"SMTP_MX_PORT", &c.SMTPIn.Port, nil}, {"SMTP_SUBMISSION_PORT", &c.SMTPSubmission.Port, &c.SMTPSubmission.Enabled}, {"SMTPS_PORT", &c.SMTPS.Port, &c.SMTPS.Enabled}, {"SMTP_SMTPS_PORT", &c.SMTPS.Port, &c.SMTPS.Enabled}} {
 		if value := os.Getenv(setting.name); value != "" {
 			port, err := strconv.Atoi(value)
 			if err != nil || port < 0 || port > 65535 {
@@ -2535,6 +2707,9 @@ func (c *Config) applyEnvironment() {
 				continue
 			}
 			*setting.value = port
+			if port == 0 && setting.enabled != nil {
+				*setting.enabled = false
+			}
 		}
 	}
 	if c.Database.URL != "" {
@@ -2709,7 +2884,7 @@ func (c Config) Validate() error {
 	if err := ValidateURLDetectionSettings(c.Server.URLDetection); err != nil {
 		return err
 	}
-	if err := ValidatePublicOrigin(c.Server.PublicOrigin); err != nil {
+	if err := ValidatePublicOriginForMode(c.Server.PublicOrigin, c.Server.Mode, "usenexus"); err != nil {
 		return err
 	}
 	if err := ValidateServerLimits(c.Server.Limits); err != nil {
@@ -2794,31 +2969,35 @@ func (c Config) Validate() error {
 			return fmt.Errorf("invalid custom domain blocked pattern: %w", err)
 		}
 	}
-	resetTTL, err := time.ParseDuration(c.Auth.PasswordResetTTL)
+	resetTTL, err := time.ParseDuration(c.Users.PasswordResetTTL)
 	if err != nil || resetTTL <= 0 {
-		return errors.New("auth.password_reset_ttl must be a positive duration")
+		return errors.New("user.password_reset_ttl must be a positive duration")
+	}
+	verifyTTL, err := time.ParseDuration(c.Users.Registration.EmailVerifyTTL)
+	if err != nil || verifyTTL < time.Hour || verifyTTL > 7*24*time.Hour {
+		return errors.New("user.registration.email_verify_ttl must be between 1h and 7d")
 	}
 	partialSessionTTL, err := time.ParseDuration(c.Auth.PartialSessionTTL)
 	if err != nil || partialSessionTTL <= 0 {
 		return errors.New("auth.partial_session_ttl must be a positive duration")
 	}
-	catchUpWindow, err := time.ParseDuration(c.Server.Scheduler.CatchUpWindow)
+	catchUpWindow, err := time.ParseDuration(c.Scheduler.CatchUpWindow)
 	if err != nil || catchUpWindow <= 0 {
-		return errors.New("server.scheduler.catch_up_window must be a positive duration")
+		return errors.New("scheduler.catch_up_window must be a positive duration")
 	}
-	for name, task := range c.Server.Scheduler.Tasks {
+	for name, task := range c.Scheduler.Tasks {
 		if strings.TrimSpace(task.Schedule) == "" {
-			return fmt.Errorf("server.scheduler.tasks.%s.schedule is required", name)
+			return fmt.Errorf("scheduler.%s.schedule is required", name)
 		}
 		if task.RetryOnFail {
 			delay, err := time.ParseDuration(task.RetryDelay)
 			if err != nil || delay <= 0 {
-				return fmt.Errorf("server.scheduler.tasks.%s.retry_delay must be a positive duration when retry_on_fail is true", name)
+				return fmt.Errorf("scheduler.%s.retry_delay must be a positive duration when retry_on_fail is true", name)
 			}
 		}
 		timeout := NormalizeSchedulerTaskConfig(task).Timeout
 		if duration, err := time.ParseDuration(timeout); err != nil || duration <= 0 {
-			return fmt.Errorf("server.scheduler.tasks.%s.timeout must be a positive duration", name)
+			return fmt.Errorf("scheduler.%s.timeout must be a positive duration", name)
 		}
 	}
 	if c.Server.Port < 1 || c.Server.Port > 65535 {
@@ -2832,6 +3011,15 @@ func (c Config) Validate() error {
 	}
 	if c.SMTPIn.Port < 0 || c.SMTPIn.Port > 65535 {
 		return errors.New("smtp_in.port must be between 0 and 65535")
+	}
+	if c.SMTPSubmission.Port < 0 || c.SMTPSubmission.Port > 65535 || c.SMTPS.Port < 0 || c.SMTPS.Port > 65535 {
+		return errors.New("SMTP submission ports must be between 0 and 65535")
+	}
+	if c.SMTPSubmission.Enabled && c.SMTPSubmission.Port == 0 {
+		return errors.New("smtp_submission.port must be positive when enabled")
+	}
+	if c.SMTPS.Enabled && c.SMTPS.Port == 0 {
+		return errors.New("smtps.port must be positive when enabled")
 	}
 	if c.Server.Notifications.Email.SMTP.Port < 1 || c.Server.Notifications.Email.SMTP.Port > 65535 {
 		return errors.New("server.notifications.email.smtp.port must be between 1 and 65535")
@@ -2855,6 +3043,18 @@ func (c Config) Validate() error {
 	}
 	if c.SMTPIn.MaxConnections < 1 {
 		return errors.New("smtp_in.max_connections must be positive")
+	}
+	switch c.SMTPIn.Mode {
+	case "public_mx", "trusted_upstream_only":
+	default:
+		return errors.New("smtp_in.mode must be public_mx or trusted_upstream_only")
+	}
+	for _, network := range c.SMTPIn.TrustedNetworks {
+		if _, err := netip.ParsePrefix(strings.TrimSpace(network)); err != nil {
+			if _, addressErr := netip.ParseAddr(strings.TrimSpace(network)); addressErr != nil {
+				return fmt.Errorf("smtp_in.trusted_networks contains invalid IP address or CIDR %q", network)
+			}
+		}
 	}
 	if c.SMTPIn.RequireAuth && !c.SMTPIn.AuthEnabled {
 		return errors.New("smtp_in.require_auth requires smtp_in.auth_enabled")
@@ -2892,7 +3092,8 @@ func (c Config) Validate() error {
 	if c.NNTP.PeerArticlesPerMinute < 1 || c.NNTP.PeerBytesPerMinute < 1 {
 		return errors.New("NNTP peer article and byte rate limits must be positive")
 	}
-	if !validAdminPath(c.Server.AdminPath) {
+	safeAdminPath, err := appPaths.SafePath(c.Server.AdminPath)
+	if err != nil || safeAdminPath != c.Server.AdminPath || !validAdminPath(safeAdminPath) {
 		return errors.New("server.admin_path must be a non-reserved lowercase path segment of 2-32 letters, digits, or hyphens")
 	}
 	switch c.NNTP.Mode {
@@ -2917,15 +3118,15 @@ func (c Config) Validate() error {
 
 func validateDatabaseMirror(value DatabaseMirrorConfig) error {
 	if strings.TrimSpace(value.Path) == "" {
-		return errors.New("server.database.cache.path is required")
+		return errors.New("db.cache.path is required")
 	}
 	for name, raw := range map[string]string{"sync_interval": value.SyncInterval, "max_age": value.MaxAge} {
 		if raw == "" {
-			return fmt.Errorf("server.database.cache.%s is required", name)
+			return fmt.Errorf("db.cache.%s is required", name)
 		}
 		duration, err := time.ParseDuration(raw)
 		if err != nil || duration <= 0 {
-			return fmt.Errorf("server.database.cache.%s must be a positive duration", name)
+			return fmt.Errorf("db.cache.%s must be a positive duration", name)
 		}
 	}
 	return nil
@@ -3051,12 +3252,16 @@ func validAuditRetention(value string) bool {
 }
 
 func validateUpdate(update UpdateConfig) error {
-	_, err := normalizeConfiguredUpdateBranch(update.Branch)
+	branch, err := normalizeConfiguredUpdateBranch(update.Branch)
 	if err != nil {
 		return err
 	}
 	if update.DeferDays < 0 || update.DeferDays > 365 {
 		return errors.New("server.update.defer_days must be between 0 and 365")
+	}
+	update.Branch = branch
+	if err := validateUpdateMinimumVersions(update); err != nil {
+		return fmt.Errorf("server.%w", err)
 	}
 	return nil
 }
@@ -3104,15 +3309,7 @@ func validTrustedProxy(value string) bool {
 	if _, _, err := net.ParseCIDR(value); err == nil {
 		return true
 	}
-	if value == "" || len(value) > 253 || strings.ContainsAny(value, "/:@[]\\ ") {
-		return false
-	}
-	for _, label := range strings.Split(strings.TrimSuffix(value, "."), ".") {
-		if len(label) == 0 || len(label) > 63 || !regexp.MustCompile(`^[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?$`).MatchString(label) {
-			return false
-		}
-	}
-	return true
+	return false
 }
 
 func DefaultGeoIPConfig() GeoIPConfig {
@@ -3186,16 +3383,17 @@ func EnsureFile(configDir string) (string, error) {
 	}
 	path := filepath.Join(configDir, "server.yml")
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		contents := "server:\n  address: \"[::]\"\n  port: 80\n  https_port: 443\n  trusted_proxies:\n    additional: []\n    client_ip_header: auto\n  admin_path: administration\n  api_version: v1\n  mode: production\n  features:\n    custom_domains:\n      max_domains_per_user: 5\n      max_domains_per_org: 20\n      require_ssl: true\n      allow_apex: true\n      allow_subdomain: true\n      allow_wildcard: false\n      verification_ttl: 24h\n      ssl_renewal_days: 7\n      reserved: [localhost, \"*.local\", \"*.test\", \"*.example\", \"*.invalid\"]\n      blocked_patterns: [\".*\\\\.(gov|mil|edu)$\"]\n  orgs:\n    enabled: true\n    creation:\n      mode: open\n    profile:\n      default_visibility: public\n    members:\n      default_role: member\n      require_2fa: false\n      allow_invites: true\n  ssl:\n    enabled: false\n    cert: \"\"\n    key: \"\"\n    min_version: TLS1.2\n  branding:\n    content:\n      privacy: \"\"\n      terms: \"\"\n  notifications:\n    retention_days: 30\n    email:\n      smtp:\n        host: \"\"\n        port: 587\n        username: \"\"\n        password: \"\"\n        tls: auto\n      from:\n        name: \"\"\n        email: \"\"\n  scheduler:\n    timezone: America/New_York\n    catch_up_window: 1h\n    tasks:\n      custom_domain_verification: {schedule: \"*/15 * * * *\", enabled: true}\n      custom_domain_ssl_renewal: {schedule: \"0 4 * * *\", enabled: true}\n      custom_domain_cleanup: {schedule: \"0 5 * * *\", enabled: true}\n      ssl_renewal: {schedule: \"0 3 * * *\", enabled: true}\n      geoip_update: {schedule: \"0 3 * * 0\", enabled: true}\n      blocklist_update: {schedule: \"0 4 * * *\", enabled: true, retry_on_fail: true, retry_delay: 1h}\n      ip_block_cleanup: {schedule: \"@every 1m\", enabled: true}\n      public_ip_refresh: {schedule: \"@every 12h\", enabled: true}\n      security_cleanup: {schedule: \"30 3 * * *\", enabled: true}\n      keyserver_retry: {schedule: \"@every 15m\", enabled: true}\n      cve_update: {schedule: \"0 5 * * *\", enabled: true, retry_on_fail: true, retry_delay: 5m}\n      update_check: {schedule: \"0 6 * * *\", enabled: true}\n      session_cleanup: {schedule: \"@every 15m\", enabled: true}\n      token_cleanup: {schedule: \"@every 15m\", enabled: true}\n      article_expiry: {schedule: \"0 1 * * *\", enabled: true}\n      log_rotation: {schedule: \"0 0 * * *\", enabled: true}\n      backup_daily: {schedule: \"0 2 * * *\", enabled: true}\n      backup_hourly: {schedule: \"@hourly\", enabled: false}\n      healthcheck_self: {schedule: \"@every 5m\", enabled: true}\n      tor_health: {schedule: \"@every 10m\", enabled: true}\n      i2p_health: {schedule: \"@every 10m\", enabled: true}\n      cluster_heartbeat: {schedule: \"@every 30s\", enabled: true}\nnntp:\n  address: 0.0.0.0\n  port: 119\n  tls_port: 563\n  mode: both\n  max_connections: 256\n  max_connections_per_ip: 10\n  auth_required_for_post: true\n  auth_required_for_read: false\nsmtp_in:\n  address: 0.0.0.0\n  port: 25\n  require_starttls: false\n  auth_enabled: false\n  require_auth: false\n  max_message_size: 10485760\n  max_recipients: 50\n  max_connections: 256\nusers:\n  enabled: true\n  registration:\n    mode: open\n    require_email_verification: true\n    allowed_domains: []\n    blocked_domains: []\n    invite_expiration_days: 7\n  roles:\n    available: [admin, moderator, user]\n    default: user\n    permissions: {}\nauth:\n  password_reset_ttl: 1h\n  partial_session_ttl: 5m\ndatabase:\n  driver: sqlite\n"
-		contents = strings.Replace(contents, "  scheduler:\n", "  update:\n    branch: stable\n    auto_install: false\n    defer_days: 0\n  scheduler:\n", 1)
+		contents := "server:\n  address: \"[::]\"\n  port: 80\n  https_port: 443\n  trusted_proxies:\n    additional: []\n    client_ip_header: auto\n  admin_path: administration\n  api_version: v1\n  mode: production\n  features:\n    custom_domains:\n      max_domains_per_user: 5\n      max_domains_per_org: 20\n      require_ssl: true\n      allow_apex: true\n      allow_subdomain: true\n      allow_wildcard: false\n      verification_ttl: 24h\n      ssl_renewal_days: 7\n      reserved: [localhost, \"*.local\", \"*.test\", \"*.example\", \"*.invalid\"]\n      blocked_patterns: [\".*\\\\.(gov|mil|edu)$\"]\n  orgs:\n    enabled: true\n    creation:\n      mode: open\n    profile:\n      default_visibility: public\n    members:\n      default_role: member\n      require_2fa: false\n      allow_invites: true\n  ssl:\n    enabled: false\n    cert: \"\"\n    key: \"\"\n    min_version: TLS1.2\n  branding:\n    content:\n      privacy: \"\"\n      terms: \"\"\nnotify:\n  retention_days: 30\n  email:\n    smtp_host: \"\"\n    smtp_port: 587\n    smtp_username: \"\"\n    smtp_tls: auto\n    from_name: \"\"\n    from_email: \"\"\nscheduler:\n  timezone: America/New_York\n  catch_up_window: 1h\n  custom_domain_verification: {schedule: \"*/15 * * * *\", enabled: true}\n  custom_domain_ssl_renewal: {schedule: \"0 4 * * *\", enabled: true}\n  custom_domain_cleanup: {schedule: \"0 5 * * *\", enabled: true}\n  ssl_renewal: {schedule: \"0 3 * * *\", enabled: true}\n  geoip_update: {schedule: \"0 3 * * 0\", enabled: true}\n  blocklist_update: {schedule: \"0 4 * * *\", enabled: true, retry_on_fail: true, retry_delay: 1h}\n  ip_block_cleanup: {schedule: \"@every 1m\", enabled: true}\n  public_ip_refresh: {schedule: \"@every 12h\", enabled: true}\n  security_cleanup: {schedule: \"30 3 * * *\", enabled: true}\n  keyserver_retry: {schedule: \"@every 15m\", enabled: true}\n  cve_update: {schedule: \"0 5 * * *\", enabled: true, retry_on_fail: true, retry_delay: 5m}\n  update_check: {schedule: \"0 6 * * *\", enabled: true}\n  session_cleanup: {schedule: \"@every 15m\", enabled: true}\n  token_cleanup: {schedule: \"@every 15m\", enabled: true}\n  database_check: {schedule: \"@every 1m\", enabled: true}\n  disk_check: {schedule: \"@every 5m\", enabled: true}\n  article_expiry: {schedule: \"0 1 * * *\", enabled: true}\n  log_rotation: {schedule: \"0 0 * * *\", enabled: true}\n  backup_daily: {schedule: \"0 2 * * *\", enabled: true}\n  backup_hourly: {schedule: \"@hourly\", enabled: false}\n  healthcheck_self: {schedule: \"@every 5m\", enabled: true}\n  tor_health: {schedule: \"@every 10m\", enabled: true}\n  i2p_health: {schedule: \"@every 10m\", enabled: true}\n  cluster_heartbeat: {schedule: \"@every 30s\", enabled: true}\nnntp:\n  address: 0.0.0.0\n  port: 119\n  tls_port: 563\n  mode: both\n  max_connections: 256\n  max_connections_per_ip: 10\n  auth_required_for_post: true\n  auth_required_for_read: false\nsmtp_in:\n  address: 0.0.0.0\n  port: 25\n  require_starttls: false\n  auth_enabled: false\n  require_auth: false\n  max_message_size: 10485760\n  max_recipients: 50\n  max_connections: 256\nuser:\n  enabled: true\n  password_reset_ttl: 1h\n  registration:\n    mode: open\n    email_verify_ttl: 48h\n    require_email_verification: true\n    allowed_domains: []\n    blocked_domains: []\n    invite_expiration_days: 7\n  roles:\n    available: [admin, moderator, user]\n    default: user\n    permissions: {}\nauth:\n  partial_session_ttl: 5m\ndatabase:\n  driver: sqlite\n"
+		contents = strings.Replace(contents, "smtp_in:\n  address: 0.0.0.0\n", "smtp_in:\n  enabled: true\n  address: 0.0.0.0\n", 1)
+		contents = strings.Replace(contents, "  max_connections: 256\nuser:\n  enabled: true\n", "  max_connections: 256\nsmtp_submission:\n  enabled: true\n  address: 0.0.0.0\n  port: 587\nsmtps:\n  enabled: true\n  address: 0.0.0.0\n  port: 465\nuser:\n  enabled: true\n", 1)
+		contents = strings.Replace(contents, "  mode: production\n", "  mode: production\n  update:\n    branch: stable\n    auto_install: false\n    defer_days: 0\n", 1)
 		contents = strings.Replace(contents, "  mode: production\n", "  mode: production\n  i18n:\n    default_language: en\n    available_languages: [en, es, fr, ar, de, it, zh, ja]\n", 1)
-		contents = strings.Replace(contents, "  scheduler:\n", "  geoip:\n    enabled: true\n    deny_countries: []\n    allow_countries: []\n    presets: {}\n  scheduler:\n", 1)
+		contents = strings.Replace(contents, "  features:\n", "  geoip:\n    enabled: true\n    deny_countries: []\n    allow_countries: []\n    presets: {}\n  features:\n", 1)
 		contents = strings.Replace(contents, "  geoip:\n", "  security:\n    allowlist: []\n    password: {min_length: 8, require_uppercase: false, require_lowercase: false, require_number: false, require_special: false, max_age_days: 0, history_count: 0}\n    mfa: {enabled: false, methods: [totp]}\n    ip_block:\n      enabled: true\n      escalation: true\n      first_duration: 1h\n      max_duration: 168h\n    ip_blocks:\n      history_retention_days: 90\n  geoip:\n", 1)
 		contents = strings.Replace(contents, "  geoip:\n", "  healthz:\n    root:\n      enabled: false\n  geoip:\n", 1)
 		contents = strings.Replace(contents, "  mode: production\n", "  mode: production\n  logs:\n    defaults:\n      custom: \"\"\n      rotate: weekly,50MB\n      keep: none\n    access: {format: apache, rotate: monthly}\n    server: {format: text}\n    error: {format: text}\n    audit:\n      enabled: true\n      filename: audit.log\n      format: json\n      rotate: daily\n      keep: none\n      compress: false\n      events:\n        authentication: true\n        configuration: true\n        security: true\n        tokens: true\n        users: true\n        backup: true\n        server: true\n        cluster: true\n        token_usage: false\n      mask_usernames: false\n      include_user_agent: true\n    security: {format: fail2ban}\n    debug: {enabled: false, format: text}\n    remote:\n      loki:\n        enabled: false\n        push_url: \"\"\n        tenant_id: \"\"\n        auth: {type: none, bearer_token: \"\", username: \"\", password: \"\"}\n        labels: {service: usenexus, environment: \"\"}\n        batch_size: 1000\n        flush_interval: 1s\n        queue_capacity: 10000\n      syslog:\n        enabled: false\n        address: \"\"\n        transport: udp\n        app_name: usenexus\n        facility: user\n        tls: {verify_peer: true, ca_file: \"\", client_cert_file: \"\", client_key_file: \"\"}\n", 1)
 		contents = strings.Replace(contents, "  ssl:\n", "  cache:\n    type: memory\n    url: \"\"\n    host: localhost\n    port: 6379\n    username: \"\"\n    password: \"\"\n    db: 0\n    tls_ca: \"\"\n    tls_cert: \"\"\n    tls_key: \"\"\n    pool_size: 10\n    min_idle: 2\n    timeout: 5s\n    prefix: \"usenexus:\"\n    ttl: 1h\n    cluster: false\n    cluster_nodes: []\n  ssl:\n", 1)
 		contents = strings.Replace(contents, "  admin_path: administration\n", "  admin_path: administration\n  session:\n    admin:\n      cookie_name: admin_session\n      max_age: 30d\n      idle_timeout: 24h\n    user:\n      cookie_name: user_session\n      max_age: 7d\n      idle_timeout: 24h\n    extend_on_activity: true\n    secure: auto\n    http_only: true\n    same_site: strict\n", 1)
-		contents = strings.Replace(contents, "      article_expiry: {schedule: \"0 1 * * *\", enabled: true}\n", "      database_check: {schedule: \"@every 1m\", enabled: true}\n      disk_check: {schedule: \"@every 5m\", enabled: true}\n      article_expiry: {schedule: \"0 1 * * *\", enabled: true}\n", 1)
 		var document yaml.Node
 		if err := yaml.Unmarshal([]byte(contents), &document); err != nil {
 			return "", fmt.Errorf("parse default configuration: %w", err)
@@ -3205,7 +3403,7 @@ func EnsureFile(configDir string) (string, error) {
 		if server == nil {
 			return "", errors.New("default configuration is missing server settings")
 		}
-		for _, key := range []string{"users", "database"} {
+		for _, key := range []string{"database"} {
 			value := yamlMapNode(root, key)
 			if value == nil {
 				return "", fmt.Errorf("default configuration is missing %s settings", key)
@@ -3228,6 +3426,11 @@ func EnsureFile(configDir string) (string, error) {
 		if err := seedFirstRunEnvironment(configDir, &document); err != nil {
 			return "", fmt.Errorf("seed first-run environment: %w", err)
 		}
+		promoteCanonicalSMTP(&document)
+		promoteCanonicalServerSections(&document)
+		promoteCanonicalServerAuth(&document)
+		promoteServerCSRF(&document)
+		promoteDatabaseSettings(&document)
 		var encoded strings.Builder
 		encoder := yaml.NewEncoder(&encoded)
 		encoder.SetIndent(2)
@@ -3248,27 +3451,15 @@ func EnsureFile(configDir string) (string, error) {
 }
 
 func EnsureSetupToken(configDir string) (string, string, string, error) {
-	path := filepath.Join(configDir, "setup_token.txt")
-	info, err := os.Lstat(path)
-	if err == nil {
-		if !info.Mode().IsRegular() {
-			return "", "", "", errors.New("setup token path is not a regular file")
-		}
-		if err := os.Chmod(path, 0600); err != nil {
-			return "", "", "", fmt.Errorf("secure setup token: %w", err)
-		}
-		value, err := os.ReadFile(path)
-		if err != nil {
-			return "", "", "", fmt.Errorf("read setup token: %w", err)
-		}
-		hash := strings.TrimSpace(string(value))
-		if len(hash) != 64 {
-			return "", "", "", errors.New("setup token hash file is invalid")
-		}
-		if _, err := hex.DecodeString(hash); err != nil {
-			return "", "", "", errors.New("setup token hash file is invalid")
-		}
+	if hash, path, _, err := ReadSetupToken(configDir); err != nil {
+		return "", "", "", err
+	} else if path != "" {
 		return hash, path, "", nil
+	}
+	path := filepath.Join(configDir, "setup_token.txt")
+	_, err := os.Lstat(path)
+	if err == nil {
+		return "", "", "", errors.New("setup token changed while initializing")
 	}
 	if !errors.Is(err, os.ErrNotExist) {
 		return "", "", "", fmt.Errorf("inspect setup token: %w", err)
@@ -3300,7 +3491,113 @@ func EnsureSetupToken(configDir string) (string, string, string, error) {
 	return hash, path, value, nil
 }
 
+// ReadSetupToken reads an existing setup-token digest without creating one.
+func ReadSetupToken(configDir string) (string, string, string, error) {
+	path := filepath.Join(configDir, "setup_token.txt")
+	hash, scope, err := ReadSetupTokenFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return "", "", "", nil
+	}
+	if err != nil {
+		return "", "", "", err
+	}
+	return hash, path, scope, nil
+}
+
+// ReadSetupTokenFile reads a setup-token digest from an exact file path.
+func ReadSetupTokenFile(path string) (string, string, error) {
+	info, err := os.Lstat(path)
+	if err != nil {
+		return "", "", fmt.Errorf("inspect setup token: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", "", errors.New("setup token path is not a regular file")
+	}
+	if err := os.Chmod(path, 0600); err != nil {
+		return "", "", fmt.Errorf("secure setup token: %w", err)
+	}
+	value, err := os.ReadFile(path)
+	if err != nil {
+		return "", "", fmt.Errorf("read setup token: %w", err)
+	}
+	scope, hash, err := parseSetupTokenValue(string(value))
+	if err != nil {
+		return "", "", err
+	}
+	return hash, scope, nil
+}
+
+// RemoveSetupToken removes a regular setup-token file and syncs its directory.
+func RemoveSetupToken(configDir string) error {
+	return RemoveSetupTokenFile(filepath.Join(configDir, "setup_token.txt"))
+}
+
+// RemoveSetupTokenFile removes an exact setup-token file and syncs its directory.
+func RemoveSetupTokenFile(path string) error {
+	configDir := filepath.Dir(path)
+	info, err := os.Lstat(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("inspect setup token: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return errors.New("setup token path is not a regular file")
+	}
+	if err := os.Remove(path); err != nil {
+		return fmt.Errorf("remove setup token: %w", err)
+	}
+	directory, err := os.Open(configDir)
+	if err != nil {
+		return fmt.Errorf("open configuration directory: %w", err)
+	}
+	if err := directory.Sync(); err != nil {
+		_ = directory.Close()
+		return fmt.Errorf("sync configuration directory: %w", err)
+	}
+	if err := directory.Close(); err != nil {
+		return fmt.Errorf("close configuration directory: %w", err)
+	}
+	return nil
+}
+
+func parseSetupTokenValue(value string) (string, string, error) {
+	value = strings.TrimSpace(value)
+	scope := ""
+	if strings.HasPrefix(value, "recovery:") {
+		parts := strings.Split(value, ":")
+		switch {
+		case len(parts) == 2:
+			scope, value = "restore", parts[1]
+		case len(parts) == 3 && (parts[1] == "restore" || parts[1] == "credentials"):
+			scope, value = parts[1], parts[2]
+		default:
+			return "", "", errors.New("setup token recovery marker is invalid")
+		}
+	}
+	if len(value) != sha256.Size*2 {
+		return "", "", errors.New("setup token hash file is invalid")
+	}
+	if _, err := hex.DecodeString(value); err != nil {
+		return "", "", errors.New("setup token hash file is invalid")
+	}
+	return scope, strings.ToLower(value), nil
+}
+
 func RotateSetupToken(configDir string) (string, error) {
+	return rotateSetupToken(configDir, "")
+}
+
+// RotateSetupTokenScope rotates the pending setup token and records its recovery scope.
+func RotateSetupTokenScope(configDir, scope string) (string, error) {
+	if scope != "restore" && scope != "credentials" {
+		return "", errors.New("setup recovery scope is invalid")
+	}
+	return rotateSetupToken(configDir, scope)
+}
+
+func rotateSetupToken(configDir, requestedScope string) (string, error) {
 	path := filepath.Join(configDir, "setup_token.txt")
 	info, err := os.Lstat(path)
 	if err != nil {
@@ -3313,12 +3610,9 @@ func RotateSetupToken(configDir string) (string, error) {
 	if err != nil {
 		return "", fmt.Errorf("read pending setup token: %w", err)
 	}
-	currentHash := strings.TrimSpace(string(current))
-	if len(currentHash) != sha256.Size*2 {
-		return "", errors.New("pending setup token hash is invalid")
-	}
-	if _, err := hex.DecodeString(currentHash); err != nil {
-		return "", errors.New("pending setup token hash is invalid")
+	scope, _, err := parseSetupTokenValue(string(current))
+	if err != nil {
+		return "", fmt.Errorf("pending %w", err)
 	}
 	random := make([]byte, 16)
 	if _, err := rand.Read(random); err != nil {
@@ -3336,7 +3630,14 @@ func RotateSetupToken(configDir string) (string, error) {
 		_ = temporary.Close()
 		return "", fmt.Errorf("secure replacement setup token file: %w", err)
 	}
-	if _, err := fmt.Fprintf(temporary, "%x\n", digest); err != nil {
+	marker := ""
+	if requestedScope != "" {
+		scope = requestedScope
+	}
+	if scope != "" {
+		marker = "recovery:" + scope + ":"
+	}
+	if _, err := fmt.Fprintf(temporary, "%s%x\n", marker, digest); err != nil {
 		_ = temporary.Close()
 		return "", fmt.Errorf("write replacement setup token hash: %w", err)
 	}
@@ -3362,51 +3663,4 @@ func RotateSetupToken(configDir string) (string, error) {
 		return "", fmt.Errorf("close configuration directory: %w", err)
 	}
 	return token, nil
-}
-
-func EnsureInstallationKey(configDir string) ([]byte, error) {
-	path := filepath.Join(configDir, "installation.secret")
-	info, err := os.Lstat(path)
-	if err == nil {
-		if !info.Mode().IsRegular() {
-			return nil, errors.New("installation secret path is not a regular file")
-		}
-		if err := os.Chmod(path, 0600); err != nil {
-			return nil, fmt.Errorf("secure installation secret: %w", err)
-		}
-		encoded, err := os.ReadFile(path)
-		if err != nil {
-			return nil, fmt.Errorf("read installation secret: %w", err)
-		}
-		key, err := base64.RawStdEncoding.DecodeString(strings.TrimSpace(string(encoded)))
-		if err != nil || len(key) != 32 {
-			return nil, errors.New("installation secret file is invalid")
-		}
-		return key, nil
-	}
-	if !errors.Is(err, os.ErrNotExist) {
-		return nil, fmt.Errorf("inspect installation secret: %w", err)
-	}
-	key := make([]byte, 32)
-	if _, err := rand.Read(key); err != nil {
-		return nil, fmt.Errorf("generate installation secret: %w", err)
-	}
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
-	if err != nil {
-		return nil, fmt.Errorf("create installation secret: %w", err)
-	}
-	if _, err := file.WriteString(base64.RawStdEncoding.EncodeToString(key) + "\n"); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return nil, fmt.Errorf("write installation secret: %w", err)
-	}
-	if err := file.Sync(); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return nil, fmt.Errorf("sync installation secret: %w", err)
-	}
-	if err := file.Close(); err != nil {
-		return nil, fmt.Errorf("close installation secret: %w", err)
-	}
-	return key, nil
 }

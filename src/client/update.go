@@ -28,7 +28,8 @@ const maxCLIUpdateBytes int64 = 1 << 30
 
 var (
 	stableCLIVersion   = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$`)
-	betaCLIVersion     = regexp.MustCompile(`^([0-9]{14})-beta$`)
+	betaTimestamp      = regexp.MustCompile(`^([0-9]{14})-beta$`)
+	betaSemver         = regexp.MustCompile(`^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)-beta$`)
 	checksumCLIVersion = regexp.MustCompile(`^[0-9a-fA-F]{64}$`)
 )
 
@@ -62,34 +63,31 @@ func maybeUpdateCLI(base, apiVersion, token string, cfg clientConfig, mode strin
 		return false, nil
 	}
 	current := currentCLIIdentity()
-	channel := cliVersionChannel(discovery.Release.Version)
+	serverVersion := discovery.Release.Version
+	if serverVersion == "" {
+		serverVersion = strings.TrimSpace(discovery.Minimum)
+	}
+	channel := cliVersionChannel(serverVersion)
 	if channel == "" {
 		channel = cliVersionChannel(current)
 	}
 	minimum := strings.TrimSpace(discovery.Minimum)
-	forced := false
-	if minimum != "" {
-		if channel == "" || !validCLIVersion(channel, minimum) {
-			return true, &cliError{78, errors.New("server cli_min_version does not match the CLI version channel")}
-		}
-		if channel == "devel" {
-			forced = current != minimum
-		} else if !validCLIVersion(channel, current) {
-			forced = true
-		} else {
-			comparison, compareErr := compareCLIVersions(channel, current, minimum)
-			if compareErr != nil {
-				return true, &cliError{78, fmt.Errorf("compare current CLI with cli_min_version: %w", compareErr)}
-			}
-			forced = comparison < 0
-		}
+	forced, channelMismatch, minimumErr := evaluateCLIMinimum(channel, serverVersion, current, minimum)
+	if minimumErr != nil {
+		return true, &cliError{78, minimumErr}
+	}
+	channelMismatch = channelMismatch || serverVersion != "" && !sameCLIVersionFormat(channel, serverVersion, current)
+	if channelMismatch {
+		fmt.Fprintln(os.Stderr, "this CLI is on another channel than the server; the minimum version cannot be checked")
 	}
 	available := false
 	if discovery.Release.Version != "" {
 		if channel == "" || !validCLIVersion(channel, discovery.Release.Version) {
 			return true, &cliError{78, errors.New("server published an invalid CLI version")}
 		}
-		if channel == "devel" {
+		if !sameCLIVersionFormat(channel, discovery.Release.Version, current) {
+			available = true
+		} else if channel == "devel" {
 			available = current != discovery.Release.Version
 		} else if !validCLIVersion(channel, current) {
 			available = true
@@ -453,16 +451,16 @@ func currentCLIIdentity() string {
 }
 
 func cliVersionChannel(value string) string {
-	if stableCLIVersion.MatchString(value) {
+	switch {
+	case stableCLIVersion.MatchString(value):
 		return "stable"
-	}
-	if betaCLIVersion.MatchString(value) {
+	case betaTimestamp.MatchString(value), betaSemver.MatchString(value):
 		return "beta"
-	}
-	if value != "" {
+	case regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`).MatchString(value):
 		return "devel"
+	default:
+		return ""
 	}
-	return ""
 }
 
 func validCLIVersion(channel, value string) bool {
@@ -470,12 +468,42 @@ func validCLIVersion(channel, value string) bool {
 	case "stable":
 		return stableCLIVersion.MatchString(value)
 	case "beta":
-		return betaCLIVersion.MatchString(value)
+		return betaTimestamp.MatchString(value) || betaSemver.MatchString(value)
 	case "devel":
 		return regexp.MustCompile(`^[0-9a-fA-F]{7,40}$`).MatchString(value)
 	default:
 		return false
 	}
+}
+
+func sameCLIVersionFormat(channel, left, right string) bool {
+	if !validCLIVersion(channel, left) || !validCLIVersion(channel, right) {
+		return false
+	}
+	if channel == "beta" {
+		return betaTimestamp.MatchString(left) == betaTimestamp.MatchString(right)
+	}
+	return true
+}
+
+func evaluateCLIMinimum(channel, serverVersion, current, minimum string) (forced, channelMismatch bool, resultErr error) {
+	if minimum == "" {
+		return false, false, nil
+	}
+	if channel == "" || !validCLIVersion(channel, minimum) || !sameCLIVersionFormat(channel, serverVersion, minimum) {
+		return false, false, errors.New("server cli_min_version does not match the CLI version channel")
+	}
+	if !sameCLIVersionFormat(channel, serverVersion, current) {
+		return false, true, nil
+	}
+	if channel == "devel" {
+		return current != minimum, false, nil
+	}
+	comparison, err := compareCLIVersions(channel, current, minimum)
+	if err != nil {
+		return false, false, fmt.Errorf("compare current CLI with cli_min_version: %w", err)
+	}
+	return comparison < 0, false, nil
 }
 
 func compareCLIVersions(channel, left, right string) (int, error) {
@@ -489,10 +517,17 @@ func compareCLIVersions(channel, left, right string) (int, error) {
 		return 1, nil
 	}
 	var leftParts, rightParts []string
-	if channel == "stable" {
+	if channel == "stable" || betaSemver.MatchString(left) && betaSemver.MatchString(right) {
 		leftParts, rightParts = strings.Split(left, "."), strings.Split(right, ".")
 	} else {
-		leftParts, rightParts = []string{betaCLIVersion.FindStringSubmatch(left)[1]}, []string{betaCLIVersion.FindStringSubmatch(right)[1]}
+		if !sameCLIVersionFormat(channel, left, right) {
+			return 0, errors.New("beta versions use incomparable formats")
+		}
+		leftParts, rightParts = []string{betaTimestamp.FindStringSubmatch(left)[1]}, []string{betaTimestamp.FindStringSubmatch(right)[1]}
+	}
+	if channel == "beta" && len(leftParts) == 3 {
+		leftParts[2] = strings.TrimSuffix(leftParts[2], "-beta")
+		rightParts[2] = strings.TrimSuffix(rightParts[2], "-beta")
 	}
 	for index := range leftParts {
 		leftNumber, leftErr := strconv.ParseUint(leftParts[index], 10, 64)

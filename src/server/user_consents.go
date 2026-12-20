@@ -14,7 +14,6 @@ import (
 	"time"
 
 	"github.com/webappsgo/usenexus/src/audit"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -97,7 +96,7 @@ func (a *App) userConsentPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) updateUserConsentsPage(w http.ResponseWriter, r *http.Request, session store.UserSession, user store.User) {
-	if err := parseLimitedForm(w, r, 4096); err != nil || !validUserConsentCSRF(r, session) {
+	if err := parseLimitedForm(w, r, 4096); err != nil || !a.validUserSessionCSRF(r, session) {
 		http.Error(w, "The consent form expired. Reload and try again.", http.StatusForbidden)
 		return
 	}
@@ -155,18 +154,6 @@ func (a *App) updateUserConsentsPage(w http.ResponseWriter, r *http.Request, ses
 		a.recordAudit(r, audit.Entry{Event: "compliance.consent_updated", Category: "privacy", Severity: "info", Actor: audit.Actor{Type: "user", ID: user.ID}, Details: map[string]any{"consent_type": value.Category, "new_value": value.Granted, "policy_version": privacy.Consent.Policy.Version}, Result: "success"})
 	}
 	http.Redirect(w, r, "/users/consents?updated=1", http.StatusSeeOther)
-}
-
-func validUserConsentCSRF(r *http.Request, session store.UserSession) bool {
-	cookie, err := r.Cookie(userCSRFCookie)
-	if err != nil || session.CSRFHash == "" || !service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		return false
-	}
-	token := r.Header.Get("X-CSRF-Token")
-	if token == "" {
-		token = r.FormValue("csrf_token")
-	}
-	return subtleCompare(cookie.Value, token) == 1
 }
 
 func (a *App) userConsentsAPI(w http.ResponseWriter, r *http.Request) {
@@ -250,7 +237,7 @@ func (a *App) writeUserConsents(w http.ResponseWriter, r *http.Request, user sto
 
 func decodeConsentJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err
@@ -287,7 +274,7 @@ func parseConsentCookieSnapshot(encoded string) ([]store.UserConsentInput, error
 		return nil, err
 	}
 	var snapshot consentCookieSnapshot
-	decoder := json.NewDecoder(bytes.NewBufferString(decoded))
+	decoder := newRequestJSONDecoder(bytes.NewBufferString(decoded))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&snapshot); err != nil {
 		return nil, err
@@ -310,16 +297,7 @@ func consentGrantedLabel(granted bool) string {
 }
 
 func (a *App) userConsentCSRF(w http.ResponseWriter, r *http.Request) string {
-	if cookie, err := r.Cookie(userCSRFCookie); err == nil && cookie.Value != "" {
-		return cookie.Value
-	}
-	token, err := service.NewSecret(32)
-	if err != nil {
-		a.internalError(w, r, err)
-		return ""
-	}
-	a.setUserCSRFCookie(w, r, token, time.Now().Add(30*time.Minute))
-	return token
+	return a.issueCSRFToken(w, r)
 }
 
 func consentUpdatedMessage(r *http.Request) string {

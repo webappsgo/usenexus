@@ -63,7 +63,7 @@ func TestAdminRestartPageQueuesRestartWithSessionCSRF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "restart-page-session", "restart-page-csrf"
+	sessionToken, csrf := "restart-page-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestAdminRestartPageQueuesRestartWithSessionCSRF(t *testing.T) {
 	request := negotiatedTestRequest(http.MethodPost, "/server/administration/restart", strings.NewReader("csrf_token="+csrf+"&confirm=RESTART"))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther || !strings.Contains(response.Header().Get("Location"), "/server/administration") {

@@ -26,7 +26,7 @@ import (
 
 const (
 	userSessionCookie = "user_session"
-	userCSRFCookie    = "usenexus_user_csrf"
+	userCSRFCookie    = csrfCookieName
 	userSessionAge    = 7 * 24 * time.Hour
 	userSessionIdle   = 24 * time.Hour
 	userTokenPrefix   = "usr_"
@@ -37,6 +37,14 @@ type organizationTokenContextKey struct{}
 type organizationTokenPrincipal struct {
 	User  store.User
 	Token store.OrganizationAPIToken
+}
+
+func (a *App) emailVerificationTTL() time.Duration {
+	ttl, err := time.ParseDuration(a.configSnapshot().Users.Registration.EmailVerifyTTL)
+	if err != nil || ttl < time.Hour || ttl > 7*24*time.Hour {
+		return 48 * time.Hour
+	}
+	return ttl
 }
 
 var userFormTemplate = template.Must(template.New("user-form").Funcs(serverPageTemplateFuncs()).Parse(`<!doctype html>
@@ -56,12 +64,12 @@ var userFormTemplate = template.Must(template.New("user-form").Funcs(serverPageT
 <body>
 
 <a class="skip-link" href="#main-content">{{t .PageLang "Skip to main content"}}</a>
-<a class="skip-link" href="#main-navigation">{{t .PageLang "Skip to navigation"}}</a>
+<a class="skip-link" href="#navigation">{{t .PageLang "Skip to navigation"}}</a>
 <div id="toast-container" class="toast-container" role="status" aria-label="Notifications" data-toast-duration="{{.ToastDuration}}" data-toast-warning-duration="{{.ToastWarningDuration}}"></div>
 <input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .PageLang "Toggle navigation"}}">
 <header class="site-header">
   <a href="/" class="site-brand">usenexus</a>
-  <nav id="main-navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}">
+  <nav id="navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}">
     <a class="nav-link" href="/">{{t .PageLang "Home"}}</a>
     <a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a>
   </nav>
@@ -186,7 +194,7 @@ func (a *App) userForm(w http.ResponseWriter, r *http.Request, data userPageData
 	data.WideContent = strings.Contains(string(data.Body), "<table") || strings.Contains(string(data.Body), `class="table-wrapper`)
 	data.NextTheme = nextPreferenceTheme(data.Theme)
 	data.ThemeIcon = themeIcon(data.Theme)
-	data.GuestCSRF = ensurePreferenceCSRF(w, r)
+	data.GuestCSRF = ensurePreferenceCSRF(w, r, a)
 	data.HeaderHTML = infoOperatorHTML([]*App{a}, r, "header")
 	data.FooterHTML = infoOperatorHTML([]*App{a}, r, "footer")
 	if a.Store != nil {
@@ -220,15 +228,40 @@ func (a *App) newUserForm(w http.ResponseWriter, r *http.Request, title, action 
 func (a *App) userFormCSRFToken(w http.ResponseWriter, r *http.Request) (string, error) {
 	token := ""
 	if session, _, ok := a.currentUser(r); ok {
-		if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
+		if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) && a.validSignedCSRF(r.Context(), cookie.Value) {
 			token = cookie.Value
 		}
+		if token == "" {
+			for _, header := range w.Header().Values("Set-Cookie") {
+				pair, _, _ := strings.Cut(header, ";")
+				name, value, ok := strings.Cut(pair, "=")
+				if ok && name == userCSRFCookie && a.validSignedCSRF(r.Context(), value) {
+					if !service.CSRFMatches(value, session.CSRFHash) {
+						if err := a.Store.UpdateUserSessionCSRF(r.Context(), session.TokenHash, service.HashToken(value), time.Now()); err != nil {
+							return "", err
+						}
+					}
+					token = value
+					break
+				}
+			}
+		}
+	} else if cookie, err := r.Cookie(userCSRFCookie); err == nil && a.validSignedCSRF(r.Context(), cookie.Value) {
+		token = cookie.Value
 	}
 	if token == "" {
+		if r.Method != http.MethodGet {
+			return "", nil
+		}
 		var err error
-		token, err = service.NewSecret(32)
+		token, err = a.newCSRFToken(r.Context())
 		if err != nil {
 			return "", err
+		}
+		if session, _, ok := a.currentUser(r); ok && session.TokenHash != "" {
+			if err := a.Store.UpdateUserSessionCSRF(r.Context(), session.TokenHash, service.HashToken(token), time.Now()); err != nil {
+				return "", err
+			}
 		}
 		a.setUserCSRFCookie(w, r, token, time.Now().Add(30*time.Minute))
 	}
@@ -243,8 +276,7 @@ func (a *App) validUserCSRF(r *http.Request) bool {
 	if !a.csrfRequired(r) {
 		return true
 	}
-	cookie, err := r.Cookie(userCSRFCookie)
-	return err == nil && service.CSRFMatches(r.PostFormValue("csrf_token"), service.HashToken(cookie.Value))
+	return a.validateCSRFCookieRequest(r)
 }
 
 func (a *App) currentUser(r *http.Request) (store.UserSession, store.User, bool) {
@@ -320,7 +352,7 @@ func (a *App) createUserSession(w http.ResponseWriter, r *http.Request, user sto
 	if err != nil {
 		return err
 	}
-	csrf, err := service.NewSecret(32)
+	csrf, err := a.newCSRFToken(r.Context())
 	if err != nil {
 		return err
 	}
@@ -368,6 +400,14 @@ func (a *App) userSessionIdleDuration() time.Duration {
 	return userSessionIdle
 }
 
+func loginFormFields(identifier string) []userField {
+	return []userField{
+		{"username", "Username, user ID, or email", "text", identifier, "autocomplete=username"},
+		{"password", "Password", "password", "", "maxlength=1024 autocomplete=current-password"},
+		{"server_token", "Operator token", "password", "", "maxlength=256 autocomplete=off"},
+	}
+}
+
 func (a *App) userLogin(w http.ResponseWriter, r *http.Request) {
 	if r.URL.Query().Get("admin") == "1" {
 		a.login(w, r)
@@ -382,7 +422,7 @@ func (a *App) userLogin(w http.ResponseWriter, r *http.Request) {
 			http.Redirect(w, r, "/users", http.StatusSeeOther)
 			return
 		}
-		fields := []userField{{"username", "Username, user ID, or email", "text", "", "required autocomplete=username"}, {"password", "Password", "password", "", "required maxlength=1024 autocomplete=current-password"}}
+		fields := loginFormFields("")
 		apiVersion := template.HTMLEscapeString(a.configSnapshot().Server.APIVersion)
 		body := template.HTML(`<button class="btn btn-secondary" id="passkey-login" type="button" data-challenge-url="/api/` + apiVersion + `/server/auth/passkey/challenge" data-verify-url="/server/auth/passkey/verify">Sign in with a passkey</button><p id="passkey-login-status" role="status" aria-live="polite"></p><noscript><p>Passkey sign-in requires JavaScript; password and authenticator sign-in remain available.</p></noscript><p><a href="/server/auth/passkey">Open passkey sign-in</a></p><p><a href="/server/auth/register">Create an account</a></p>`)
 		csrf, err := a.userFormCSRFToken(w, r)
@@ -393,12 +433,29 @@ func (a *App) userLogin(w http.ResponseWriter, r *http.Request) {
 		a.userForm(w, r, userPageData{Title: "Sign in", Action: "/server/auth/login", Fields: fields, Form: true, Submit: "Sign in", CSRF: csrf, Body: body}, http.StatusOK)
 		return
 	}
-	if err := parseLimitedForm(w, r, 8192); err != nil || !a.validUserCSRF(r) {
+	if err := parseLimitedForm(w, r, 8192, "password"); err != nil || !a.validUserCSRF(r) {
 		a.recordAudit(r, audit.Entry{Event: "security.csrf_failure", Category: "security", Severity: "warn", Actor: audit.Actor{Type: "anonymous"}, Result: "failure", Details: map[string]any{"endpoint": r.URL.Path}})
-		a.newUserForm(w, r, "Sign in", "/server/auth/login", []userField{{"username", "Username, user ID, or email", "text", "", "required autocomplete=username"}, {"password", "Password", "password", "", "required maxlength=1024 autocomplete=current-password"}}, "The sign-in form expired or could not be read.", http.StatusForbidden)
+		a.newUserForm(w, r, "Sign in", "/server/auth/login", loginFormFields(""), "The sign-in form expired or could not be read.", http.StatusForbidden)
 		return
 	}
-	loginKey := a.clientIP(r) + "\x00" + strings.ToLower(strings.TrimSpace(r.FormValue("username")))
+	operatorToken := r.FormValue("server_token")
+	identifier := strings.TrimSpace(r.FormValue("username"))
+	if operatorToken == "" {
+		_, adminErr := a.Store.AdminByIdentifier(r.Context(), identifier)
+		if adminErr == nil {
+			a.login(w, r)
+			return
+		}
+		if !errors.Is(adminErr, sql.ErrNoRows) {
+			a.internalError(w, r, adminErr)
+			return
+		}
+	}
+	loginIdentity := strings.ToLower(identifier)
+	if operatorToken != "" {
+		loginIdentity = "operator-token"
+	}
+	loginKey := a.clientIP(r) + "\x00" + loginIdentity
 	allowed, retry := a.allowLogin(loginKey)
 	if !allowed {
 		a.recordLoginFailureAndMaybeBlock(r, loginKey)
@@ -409,7 +466,10 @@ func (a *App) userLogin(w http.ResponseWriter, r *http.Request) {
 		a.authFailure(w, r, "Too many sign-in attempts. Try again later.", false, http.StatusTooManyRequests)
 		return
 	}
-	identifier := strings.TrimSpace(r.FormValue("username"))
+	if operatorToken != "" {
+		a.loginWithOperatorToken(w, r, operatorToken, loginKey)
+		return
+	}
 	var user store.User
 	var err error
 	if strings.Contains(identifier, "@") {
@@ -432,7 +492,7 @@ func (a *App) userLogin(w http.ResponseWriter, r *http.Request) {
 		}
 		if locked {
 			w.Header().Set("Retry-After", strconv.Itoa(accountLockRetryAfter(lock)))
-			a.newUserForm(w, r, "Sign in", "/server/auth/login", []userField{{"username", "Username, user ID, or email", "text", identifier, "required autocomplete=username"}, {"password", "Password", "password", "", "required maxlength=1024 autocomplete=current-password"}}, "Too many attempts. Try again later or reset your password.", http.StatusTooManyRequests)
+			a.newUserForm(w, r, "Sign in", "/server/auth/login", loginFormFields(identifier), "Too many attempts. Try again later or reset your password.", http.StatusTooManyRequests)
 			return
 		}
 	}
@@ -453,7 +513,7 @@ func (a *App) userLogin(w http.ResponseWriter, r *http.Request) {
 		a.recordAudit(r, audit.Entry{Event: "user.login_failed", Category: "authentication", Severity: "warn", Actor: audit.Actor{Type: "anonymous"}, Result: "failure", Details: map[string]any{"reason": "invalid_credentials"}})
 		a.recordLoginFailureAndMaybeBlock(r, loginKey)
 		_ = service.VerifyPassword(a.dummyPasswordHash, r.FormValue("password"))
-		a.newUserForm(w, r, "Sign in", "/server/auth/login", []userField{{"username", "Username, user ID, or email", "text", identifier, "required autocomplete=username"}, {"password", "Password", "password", "", "required maxlength=1024 autocomplete=current-password"}}, failureMessage, http.StatusUnauthorized)
+		a.newUserForm(w, r, "Sign in", "/server/auth/login", loginFormFields(identifier), failureMessage, http.StatusUnauthorized)
 		return
 	}
 	a.clearLoginFailure(loginKey)
@@ -501,7 +561,7 @@ func (a *App) userRegister(w http.ResponseWriter, r *http.Request) {
 		a.newUserForm(w, r, "Create account", "/server/auth/register", fields, "", http.StatusOK)
 		return
 	}
-	if err := parseLimitedForm(w, r, 8192); err != nil || !a.validUserCSRF(r) {
+	if err := parseLimitedForm(w, r, 8192, "password", "password_confirm"); err != nil || !a.validUserCSRF(r) {
 		a.recordAudit(r, audit.Entry{Event: "security.csrf_failure", Category: "security", Severity: "warn", Actor: audit.Actor{Type: "anonymous"}, Result: "failure", Details: map[string]any{"endpoint": r.URL.Path}})
 		a.newUserForm(w, r, "Create account", "/server/auth/register", fields, "The registration form expired. Reload and try again.", http.StatusForbidden)
 		return
@@ -533,6 +593,13 @@ func (a *App) userRegister(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifyEmail := a.configSnapshot().Users.RequireEmailVerification && a.emailConfigured()
+	if verifyEmail {
+		if _, ok := a.BuildAbsoluteURL(r, "/"); !ok {
+			a.warnMissingPublicOrigin(r, "registration verification email")
+			a.userForm(w, r, userPageData{Title: "Email delivery unavailable", Message: "A public server address is required to verify this account. Contact the administrator."}, http.StatusServiceUnavailable)
+			return
+		}
+	}
 	user := store.User{Username: username, Email: email, DisplayName: username, PasswordHash: hash, Verified: !verifyEmail, Timezone: "UTC", Role: "user"}
 	if err := a.Store.CreateUser(r.Context(), user); err != nil {
 		a.newUserForm(w, r, "Create account", "/server/auth/register", fields, "Unable to complete registration.", http.StatusConflict)
@@ -550,17 +617,19 @@ func (a *App) userRegister(w http.ResponseWriter, r *http.Request) {
 			a.internalError(w, r, tokenErr)
 			return
 		}
-		link := a.publicURL(r, "/server/auth/verify/"+raw)
+		link, absolute := a.BuildAbsoluteURL(r, "/server/auth/verify/"+raw)
 		fqdn := a.requestFQDN(r)
-		if link == "" || fqdn == "" {
+		if !absolute || fqdn == "" {
+			a.warnMissingPublicOrigin(r, "registration verification email")
 			a.userForm(w, r, userPageData{Title: "Email delivery unavailable", Message: "A public server address is required to verify this account. Contact the administrator."}, http.StatusServiceUnavailable)
 			return
 		}
-		if tokenErr = a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: service.HashToken(raw), UserID: user.ID, Email: user.Email, EmailType: "account", ExpiresAt: time.Now().Add(48 * time.Hour)}); tokenErr != nil {
+		if tokenErr = a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: service.HashToken(raw), UserID: user.ID, Email: user.Email, EmailType: "account", ExpiresAt: time.Now().Add(a.emailVerificationTTL())}); tokenErr != nil {
 			a.internalError(w, r, tokenErr)
 			return
 		}
-		message, templateErr := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("email_verify", link, user.Email, user.Username, "usenexus", a.publicURL(r, "/"), fqdn, "48 hours", a.clientIP(r))
+		appURL, _ := a.BuildAbsoluteURL(r, "/")
+		message, templateErr := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("email_verify", link, user.Email, user.Username, "usenexus", appURL, fqdn, emailExpiryLabel(a.configSnapshot().Users.Registration.EmailVerifyTTL), a.clientIP(r))
 		if templateErr != nil {
 			a.internalError(w, r, templateErr)
 			return
@@ -706,7 +775,7 @@ func (a *App) userNotificationSettingsPage(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	if r.Method == http.MethodPost {
-		if err := parseLimitedForm(w, r, 8192); err != nil || !validUserConsentCSRF(r, session) {
+		if err := parseLimitedForm(w, r, 8192); err != nil || !a.validUserSessionCSRF(r, session) {
 			a.renderUserNotificationSettings(w, r, preferences, "The form expired. Reload and try again.", http.StatusForbidden)
 			return
 		}
@@ -928,7 +997,7 @@ func (a *App) userProfileAPI(w http.ResponseWriter, r *http.Request) {
 			Timezone    *string `json:"timezone"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
-		decoder := json.NewDecoder(r.Body)
+		decoder := newRequestJSONDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&input); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid profile object is required.")
@@ -1029,7 +1098,7 @@ func (a *App) userSettingsAPI(w http.ResponseWriter, r *http.Request) {
 			Timezone    json.RawMessage `json:"timezone"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 8192)
-		decoder := json.NewDecoder(r.Body)
+		decoder := newRequestJSONDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&input); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid account settings object is required.")
@@ -1100,11 +1169,7 @@ func (a *App) userPostCSRF(r *http.Request) bool {
 	if !a.csrfRequired(r) {
 		return true
 	}
-	csrfToken := r.PostFormValue("csrf_token")
-	if csrfToken == "" {
-		csrfToken = r.Header.Get("X-CSRF-Token")
-	}
-	valid := service.CSRFMatches(csrfToken, session.CSRFHash) && user.ID != ""
+	valid := user.ID != "" && a.validUserSessionCSRF(r, session)
 	if !valid {
 		a.recordAudit(r, audit.Entry{Event: "security.csrf_failure", Category: "security", Severity: "warn", Actor: audit.Actor{Type: "user", ID: user.ID}, Result: "failure", Details: map[string]any{"endpoint": r.URL.Path}})
 	}
@@ -1122,7 +1187,7 @@ func (a *App) userPassword(w http.ResponseWriter, r *http.Request) {
 		a.newUserForm(w, r, "Change password", "/users/security/password", fields, "", http.StatusOK)
 		return
 	}
-	if err := parseLimitedForm(w, r, 8192); err != nil || !a.userPostCSRF(r) {
+	if err := parseLimitedForm(w, r, 8192, "current_password", "password", "password_confirm"); err != nil || !a.userPostCSRF(r) {
 		a.newUserForm(w, r, "Change password", "/users/security/password", fields, "The form expired. Reload and try again.", http.StatusForbidden)
 		return
 	}
@@ -1265,30 +1330,22 @@ func (a *App) userTokens(w http.ResponseWriter, r *http.Request) {
 	}
 	b.WriteString("<ul>")
 	for _, t := range tokens {
-		fmt.Fprintf(&b, "<li>%s · %s<form method=\"post\" action=\"/users/tokens/%d/rotate\"><input type=\"hidden\" name=\"csrf_token\" value=\"%s\"><button>Rotate</button></form><form method=\"post\" action=\"/users/tokens\"><input type=\"hidden\" name=\"csrf_token\" value=\"%s\"><input type=\"hidden\" name=\"revoke\" value=\"%d\"><button>Revoke</button></form></li>", template.HTMLEscapeString(t.Name), template.HTMLEscapeString(maskedTokenDisplay(t.TokenPrefix, t.TokenLast4)), t.ID, userCSRF(r), userCSRF(r), t.ID)
+		fmt.Fprintf(&b, "<li>%s · %s<form method=\"post\" action=\"/users/tokens/%d/rotate\"><input type=\"hidden\" name=\"csrf_token\" value=\"%s\"><button>Rotate</button></form><form method=\"post\" action=\"/users/tokens/%d/delete\"><input type=\"hidden\" name=\"csrf_token\" value=\"%s\"><button>Delete</button></form></li>", template.HTMLEscapeString(t.Name), template.HTMLEscapeString(maskedTokenDisplay(t.TokenPrefix, t.TokenLast4)), t.ID, userCSRF(r), t.ID, userCSRF(r))
 	}
 	b.WriteString("</ul><form method=\"post\" action=\"/users/tokens\"><input type=\"hidden\" name=\"csrf_token\" value=\"" + userCSRF(r) + "\"><label>Token name <input name=\"name\" required maxlength=\"100\"></label><label>Scope <select name=\"scope\"><option value=\"read\">Read</option><option value=\"read-write\">Read and write</option><option value=\"global\">Global</option></select></label><button>Create token</button></form>")
 	a.userForm(w, r, userPageData{Title: "API tokens", Body: template.HTML(b.String())}, http.StatusOK)
 }
 
 func (a *App) userEmailSettings(w http.ResponseWriter, r *http.Request) {
-	session, user, ok := a.currentUser(r)
+	_, user, ok := a.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	csrf := ""
-	if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
-	if csrf == "" {
-		var err error
-		csrf, err = service.NewSecret(32)
-		if err != nil {
-			a.internalError(w, r, err)
-			return
-		}
-		a.setUserCSRFCookie(w, r, csrf, session.ExpiresAt)
+	csrf, err := a.userFormCSRFToken(w, r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
 	}
 	var body strings.Builder
 	fmt.Fprintf(&body, `<section class="section-card" aria-labelledby="account-email-heading"><h2 id="account-email-heading">Account email</h2><p>Current address: %s</p><form method="post" action="/users/settings/email/account"><input type="hidden" name="csrf_token" value="%s"><label for="account-email">New account email</label><input class="input" id="account-email" name="email" type="email" maxlength="254" required><label for="account-email-password">Current password</label><input class="input" id="account-email-password" name="current_password" type="password" autocomplete="current-password" required><button class="btn btn-primary" type="submit">Send verification link</button></form></section><section class="section-card" aria-labelledby="notification-email-heading"><h2 id="notification-email-heading">Notification email</h2><p>Current address: %s</p><form method="post" action="/users/settings/email/notification"><input type="hidden" name="csrf_token" value="%s"><label for="notification-email">Notification email</label><input class="input" id="notification-email" name="email" type="email" maxlength="254" required><button class="btn btn-primary" type="submit">Send verification link</button></form><form method="post" action="/users/settings/email/notification/remove"><input type="hidden" name="csrf_token" value="%s"><button class="btn btn-secondary" type="submit">Remove notification email</button></form><form method="post" action="/users/settings/email/use-account"><input type="hidden" name="csrf_token" value="%s"><input type="hidden" name="use_account_email" value="on"><button class="btn btn-secondary" type="submit">Use account email for notifications</button></form></section>`, template.HTMLEscapeString(user.Email), template.HTMLEscapeString(csrf), template.HTMLEscapeString(user.NotificationEmail), template.HTMLEscapeString(csrf), template.HTMLEscapeString(csrf), template.HTMLEscapeString(csrf))
@@ -1301,7 +1358,7 @@ func (a *App) userEmailSettingsAction(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	if parseLimitedForm(w, r, 8192) != nil || !a.userPostCSRF(r) {
+	if parseLimitedForm(w, r, 8192, "current_password") != nil || !a.userPostCSRF(r) {
 		http.Error(w, "The form expired.", http.StatusForbidden)
 		return
 	}
@@ -1366,11 +1423,12 @@ func (a *App) sendUserEmailChangeVerification(r *http.Request, user store.User, 
 		return err
 	}
 	tokenHash := service.HashToken(token)
-	if err := a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: tokenHash, UserID: user.ID, Email: email, EmailType: emailType, ExpiresAt: time.Now().Add(48 * time.Hour)}); err != nil {
+	if err := a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: tokenHash, UserID: user.ID, Email: email, EmailType: emailType, ExpiresAt: time.Now().Add(a.emailVerificationTTL())}); err != nil {
 		return err
 	}
-	link := a.publicURL(r, "/server/auth/verify/"+url.PathEscape(token))
-	if link == "" {
+	link, absolute := a.BuildAbsoluteURL(r, "/server/auth/verify/"+url.PathEscape(token))
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "email verification")
 		_ = a.Store.DeleteUserEmailVerification(r.Context(), tokenHash)
 		return errors.New("email verification URL is unavailable")
 	}
@@ -1391,11 +1449,12 @@ func (a *App) sendAdminEmailChangeVerification(r *http.Request, admin store.Admi
 		return err
 	}
 	tokenHash := service.HashToken(token)
-	if err := a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: tokenHash, UserID: admin.ID, UserType: "admin", Email: email, EmailType: emailType, ExpiresAt: time.Now().Add(48 * time.Hour)}); err != nil {
+	if err := a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: tokenHash, UserID: admin.ID, UserType: "admin", Email: email, EmailType: emailType, ExpiresAt: time.Now().Add(a.emailVerificationTTL())}); err != nil {
 		return err
 	}
-	link := a.publicURL(r, "/server/auth/verify/"+url.PathEscape(token))
-	if link == "" {
+	link, absolute := a.BuildAbsoluteURL(r, "/server/auth/verify/"+url.PathEscape(token))
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "administrator email verification")
 		_ = a.Store.DeleteUserEmailVerification(r.Context(), tokenHash)
 		return errors.New("email verification URL is unavailable")
 	}
@@ -1429,9 +1488,10 @@ func (a *App) userPasswordForgot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.emailConfigured() && err == nil && user.Verified && !user.Suspended {
-		link := a.publicURL(r, "/server/auth/password/reset/")
+		link, absolute := a.BuildAbsoluteURL(r, "/server/auth/password/reset/")
 		fqdn := a.requestFQDN(r)
-		if link == "" || fqdn == "" {
+		if !absolute || fqdn == "" {
+			a.warnMissingPublicOrigin(r, "password reset email")
 			a.userForm(w, r, userPageData{Title: "Check your email", Message: "If the account exists and email is configured, password reset instructions were sent."}, http.StatusOK)
 			return
 		}
@@ -1440,7 +1500,7 @@ func (a *App) userPasswordForgot(w http.ResponseWriter, r *http.Request) {
 			a.internalError(w, r, e)
 			return
 		}
-		resetTTL, ttlErr := time.ParseDuration(a.configSnapshot().Auth.PasswordResetTTL)
+		resetTTL, ttlErr := time.ParseDuration(a.configSnapshot().Users.PasswordResetTTL)
 		if ttlErr != nil || resetTTL <= 0 {
 			a.internalError(w, r, errors.New("password reset expiration is invalid"))
 			return
@@ -1450,7 +1510,8 @@ func (a *App) userPasswordForgot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		link += url.PathEscape(raw)
-		message, templateErr := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("password_reset", link, user.Email, user.Username, "usenexus", a.publicURL(r, "/"), fqdn, emailExpiryLabel(resetTTL.String()), a.clientIP(r))
+		appURL, _ := a.BuildAbsoluteURL(r, "/")
+		message, templateErr := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("password_reset", link, user.Email, user.Username, "usenexus", appURL, fqdn, emailExpiryLabel(resetTTL.String()), a.clientIP(r))
 		if templateErr != nil {
 			a.internalError(w, r, templateErr)
 			return
@@ -1520,7 +1581,7 @@ func (a *App) userResetPassword(w http.ResponseWriter, r *http.Request) {
 		a.newUserForm(w, r, "Reset password", resetPath, fields, "", http.StatusOK)
 		return
 	}
-	if err := parseLimitedForm(w, r, 8192); err != nil || !a.validUserCSRF(r) {
+	if err := parseLimitedForm(w, r, 8192, "password", "password_confirm"); err != nil || !a.validUserCSRF(r) {
 		a.recordAudit(r, audit.Entry{Event: "security.csrf_failure", Category: "security", Severity: "warn", Actor: audit.Actor{Type: "anonymous"}, Result: "failure", Details: map[string]any{"endpoint": redactedSensitivePath(r.URL.Path)}})
 		http.Error(w, "The form expired.", http.StatusForbidden)
 		return
@@ -1609,7 +1670,7 @@ func (a *App) userInvite(w http.ResponseWriter, r *http.Request) {
 		a.newUserForm(w, r, "Set your password", "/server/auth/invite/user/"+token, fields, "", http.StatusOK)
 		return
 	}
-	if err := parseLimitedForm(w, r, 8192); err != nil || !a.validUserCSRF(r) {
+	if err := parseLimitedForm(w, r, 8192, "password", "password_confirm"); err != nil || !a.validUserCSRF(r) {
 		a.newUserForm(w, r, "Set your password", "/server/auth/invite/user/"+token, fields, "The form expired.", http.StatusForbidden)
 		return
 	}
@@ -1631,6 +1692,13 @@ func (a *App) userInvite(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifyEmail := a.configSnapshot().Users.RequireEmailVerification && a.emailConfigured()
+	if verifyEmail {
+		if _, ok := a.BuildAbsoluteURL(r, "/"); !ok {
+			a.warnMissingPublicOrigin(r, "invited-user verification email")
+			a.userForm(w, r, userPageData{Title: "Email delivery unavailable", Message: "A public server address is required to verify this account. Contact the administrator."}, http.StatusServiceUnavailable)
+			return
+		}
+	}
 	user, err := a.Store.CompleteUserInvite(r.Context(), service.HashToken(token), email, hash, !verifyEmail, time.Now())
 	if errors.Is(err, store.ErrUserInviteEmailUnavailable) {
 		fields[1].Value = email
@@ -1648,17 +1716,19 @@ func (a *App) userInvite(w http.ResponseWriter, r *http.Request) {
 			a.internalError(w, r, tokenErr)
 			return
 		}
-		link := a.publicURL(r, "/server/auth/verify/"+raw)
+		link, absolute := a.BuildAbsoluteURL(r, "/server/auth/verify/"+raw)
 		fqdn := a.requestFQDN(r)
-		if link == "" || fqdn == "" {
+		if !absolute || fqdn == "" {
+			a.warnMissingPublicOrigin(r, "invited-user verification email")
 			a.userForm(w, r, userPageData{Title: "Email delivery unavailable", Message: "Your account was created, but a public server address is required to verify it. Contact the administrator."}, http.StatusServiceUnavailable)
 			return
 		}
-		if tokenErr = a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: service.HashToken(raw), UserID: user.ID, Email: user.Email, EmailType: "account", ExpiresAt: time.Now().Add(48 * time.Hour)}); tokenErr != nil {
+		if tokenErr = a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: service.HashToken(raw), UserID: user.ID, Email: user.Email, EmailType: "account", ExpiresAt: time.Now().Add(a.emailVerificationTTL())}); tokenErr != nil {
 			a.internalError(w, r, tokenErr)
 			return
 		}
-		message, templateErr := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("email_verify", link, user.Email, user.Username, "usenexus", a.publicURL(r, "/"), fqdn, "48 hours", a.clientIP(r))
+		appURL, _ := a.BuildAbsoluteURL(r, "/")
+		message, templateErr := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("email_verify", link, user.Email, user.Username, "usenexus", appURL, fqdn, emailExpiryLabel(a.configSnapshot().Users.Registration.EmailVerifyTTL), a.clientIP(r))
 		if templateErr != nil {
 			a.internalError(w, r, templateErr)
 			return
@@ -1691,32 +1761,37 @@ func (a *App) userAPIAuth(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		header := r.Header.Get("Authorization")
 		if !strings.HasPrefix(header, "Bearer ") {
-			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Bearer authentication is required.")
+			writeBearerUnauthorized(w, r, "Bearer authentication is required.")
 			return
 		}
 		token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 		if strings.HasPrefix(token, "org_") {
 			if a.Store == nil || len(token) > 128 {
-				writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+				writeBearerUnauthorized(w, r, "Authentication is required.")
 				return
 			}
 			apiToken, err := a.Store.OrganizationAPITokenByHash(r.Context(), service.HashToken(token), time.Now())
-			if err != nil || !orgTokenPathMatches(r.URL.Path, a.configSnapshot().Server.APIVersion, apiToken.OrgSlug) || !orgTokenScopeAllows(apiToken.Scope, r.Method, r.URL.Path, a.configSnapshot().Server.APIVersion) {
+			if err != nil {
+				writeBearerUnauthorized(w, r, "Authentication is required.")
+				return
+			}
+			if !orgTokenPathMatches(r.URL.Path, a.configSnapshot().Server.APIVersion, apiToken.OrgSlug) || !orgTokenScopeAllows(apiToken.Scope, r.Method, r.URL.Path, a.configSnapshot().Server.APIVersion) {
+				setBearerInsufficientScopeChallenge(w)
 				writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This organization token cannot access this route.")
 				return
 			}
 			ownerID, err := a.Store.OrganizationOwnerID(r.Context(), apiToken.OrgID)
 			if err != nil {
-				writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+				writeBearerUnauthorized(w, r, "Authentication is required.")
 				return
 			}
 			user, err := a.Store.UserByID(r.Context(), ownerID)
 			if err != nil {
-				writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+				writeBearerUnauthorized(w, r, "Authentication is required.")
 				return
 			}
 			if err := a.Store.TouchOrganizationAPIToken(r.Context(), apiToken.TokenHash, time.Now()); err != nil {
-				writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+				writeBearerUnauthorized(w, r, "Authentication is required.")
 				return
 			}
 			ctx := context.WithValue(r.Context(), organizationTokenContextKey{}, organizationTokenPrincipal{User: user, Token: apiToken})
@@ -1726,17 +1801,18 @@ func (a *App) userAPIAuth(next http.Handler) http.Handler {
 		if strings.HasPrefix(token, userTokenPrefix) {
 			apiToken, err := a.Store.UserAPITokenByHash(r.Context(), service.HashToken(token), time.Now())
 			if err != nil {
-				writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+				writeBearerUnauthorized(w, r, "Authentication is required.")
 				return
 			}
 			if r.Method != http.MethodGet && apiToken.Scope == "read" {
+				setBearerInsufficientScopeChallenge(w)
 				writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
 				return
 			}
 		}
 		_, user, ok := a.currentUser(r)
 		if !ok {
-			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication is required.")
+			writeBearerUnauthorized(w, r, "Authentication is required.")
 			return
 		}
 		a.recordModerationUserActivity(r.Context(), user.ID, "api_request", "success")
@@ -1788,22 +1864,27 @@ func (a *App) organizationTokenBoundary(next http.Handler) http.Handler {
 			return
 		}
 		if a.Store == nil || len(fields[1]) > 128 {
-			writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+			writeBearerUnauthorized(w, r, "Authentication is required.")
 			return
 		}
 		token, err := a.Store.OrganizationAPITokenByHash(r.Context(), service.HashToken(fields[1]), time.Now())
-		if err != nil || !orgTokenPathMatches(r.URL.Path, a.configSnapshot().Server.APIVersion, token.OrgSlug) || !orgTokenScopeAllows(token.Scope, r.Method, r.URL.Path, a.configSnapshot().Server.APIVersion) {
+		if err != nil {
+			writeBearerUnauthorized(w, r, "Authentication is required.")
+			return
+		}
+		if !orgTokenPathMatches(r.URL.Path, a.configSnapshot().Server.APIVersion, token.OrgSlug) || !orgTokenScopeAllows(token.Scope, r.Method, r.URL.Path, a.configSnapshot().Server.APIVersion) {
+			setBearerInsufficientScopeChallenge(w)
 			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This organization token cannot access this route.")
 			return
 		}
 		ownerID, err := a.Store.OrganizationOwnerID(r.Context(), token.OrgID)
 		if err != nil {
-			writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+			writeBearerUnauthorized(w, r, "Authentication is required.")
 			return
 		}
 		user, err := a.Store.UserByID(r.Context(), ownerID)
 		if err != nil || a.Store.TouchOrganizationAPIToken(r.Context(), token.TokenHash, time.Now()) != nil {
-			writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Authentication is required.")
+			writeBearerUnauthorized(w, r, "Authentication is required.")
 			return
 		}
 		ctx := context.WithValue(r.Context(), organizationTokenContextKey{}, organizationTokenPrincipal{User: user, Token: token})
@@ -1815,6 +1896,7 @@ func rejectOrganizationToken(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		fields := strings.Fields(r.Header.Get("Authorization"))
 		if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") && strings.HasPrefix(fields[1], "org_") {
+			setBearerInsufficientScopeChallenge(w)
 			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "Organization tokens cannot access the organization collection.")
 			return
 		}
@@ -1861,7 +1943,7 @@ func (a *App) adminUsers(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/server/auth/login?admin=1", http.StatusSeeOther)
 		return
 	}
-	csrfCookie, _ := r.Cookie("usenexus_csrf")
+	csrfCookie, _ := r.Cookie(csrfCookieName)
 	csrf := ""
 	if csrfCookie != nil && service.CSRFMatches(csrfCookie.Value, session.CSRFHash) {
 		csrf = csrfCookie.Value
@@ -1946,9 +2028,9 @@ func (a *App) adminUsers(w http.ResponseWriter, r *http.Request) {
 func (a *App) userAPILogin(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Identifier string `json:"identifier"`
-		Password   string `json:"password"`
+		Password   string `json:"password" secret:"true"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid login request.")
@@ -2053,7 +2135,7 @@ func (a *App) userTokensAPI(w http.ResponseWriter, r *http.Request) {
 		Name  string `json:"name"`
 		Scope string `json:"scope"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid token request.")
@@ -2199,5 +2281,36 @@ func (a *App) rotateUserTokenPage(w http.ResponseWriter, r *http.Request) {
 	}
 	a.putAdminProfileTokenFlash(service.HashToken(session.TokenHash), secret)
 	a.recordAudit(r, audit.Entry{Event: "token.rotated", Category: "tokens", Severity: "warn", Actor: audit.Actor{Type: "user", ID: user.ID}, Target: map[string]any{"type": "token", "id": secret[:12]}, Result: "success"})
+	http.Redirect(w, r, "/users/tokens", http.StatusSeeOther)
+}
+
+func (a *App) deleteUserTokenPage(w http.ResponseWriter, r *http.Request) {
+	_, user, ok := a.currentUser(r)
+	if !ok {
+		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
+		return
+	}
+	if parseLimitedForm(w, r, 8192) != nil || !a.userPostCSRF(r) {
+		http.Error(w, "The form expired.", http.StatusForbidden)
+		return
+	}
+	id, err := strconv.ParseInt(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || id < 1 {
+		http.NotFound(w, r)
+		return
+	}
+	if _, err := a.Store.UserAPITokenByID(r.Context(), user.ID, id); errors.Is(err, sql.ErrNoRows) {
+		http.NotFound(w, r)
+		return
+	} else if err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	if err := a.Store.RevokeUserAPIToken(r.Context(), user.ID, id); err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	a.recordAudit(r, audit.Entry{Event: "token.revoked", Category: "tokens", Severity: "info", Actor: audit.Actor{Type: "user", ID: user.ID}, Target: map[string]any{"type": "token", "id": strconv.FormatInt(id, 10)}, Result: "success"})
+	a.notifyUser(r.Context(), user, "api_token_revoked", "security", "API token revoked", "An API token was revoked from your account.", "/users/tokens", false)
 	http.Redirect(w, r, "/users/tokens", http.StatusSeeOther)
 }

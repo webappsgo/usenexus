@@ -25,6 +25,11 @@ const MaxArticleBytes = 1 << 20
 const MaxEmailBytes = 10 << 20
 
 var ErrStalePeerArticle = errors.New("peer article is older than the configured age limit")
+var ErrRejectedArticle = errors.New("article rejected by validation or posting policy")
+
+func rejectArticle(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrRejectedArticle, fmt.Sprintf(format, args...))
+}
 
 var messageIDPattern = regexp.MustCompile("^<[[:alnum:]!#$%&'*+\\-/=?^_`{|}~.]+@[[:alnum:].-]+>$")
 
@@ -33,6 +38,7 @@ type ArticleService struct {
 	SpoolDir         string
 	MaxEmailBytes    int
 	ServerPath       string
+	WebhookAppURL    string
 	ProjectVersion   string
 	PeerMaxAge       time.Duration
 	OnModerationHeld func(context.Context, ModerationNotice) error
@@ -70,40 +76,40 @@ func (s *ArticleService) IngestPeer(ctx context.Context, raw []byte, peer store.
 func (s *ArticleService) ingest(ctx context.Context, raw []byte, origin, peerFilter, sourcePeerID, authorUserID string) (IngestResult, error) {
 	maxBytes := s.MaxBytesForOrigin(origin)
 	if len(raw) == 0 || len(raw) > maxBytes {
-		return IngestResult{}, fmt.Errorf("article size must be between 1 and %d bytes", maxBytes)
+		return IngestResult{}, rejectArticle("article size must be between 1 and %d bytes", maxBytes)
 	}
 	message, err := mail.ReadMessage(strings.NewReader(string(raw)))
 	if err != nil {
-		return IngestResult{}, fmt.Errorf("parse article headers: %w", err)
+		return IngestResult{}, fmt.Errorf("%w: parse article headers: %v", ErrRejectedArticle, err)
 	}
 	if pathComponent := strings.TrimSpace(s.ServerPath); pathComponent != "" {
 		articlePath := message.Header.Get("Path")
 		if origin == "peer" && hasPathComponent(articlePath, pathComponent) {
-			return IngestResult{}, errors.New("peer article path contains this server")
+			return IngestResult{}, rejectArticle("peer article path contains this server")
 		}
 		if articlePath == "" {
 			articlePath = "not-for-mail"
 		}
 		raw, err = prependHeader(raw, "Path", pathComponent+"!"+articlePath)
 		if err != nil {
-			return IngestResult{}, err
+			return IngestResult{}, rejectArticle("update article Path header: %v", err)
 		}
 		message, err = mail.ReadMessage(strings.NewReader(string(raw)))
 		if err != nil {
-			return IngestResult{}, fmt.Errorf("parse article headers after Path update: %w", err)
+			return IngestResult{}, fmt.Errorf("%w: parse article headers after Path update: %v", ErrRejectedArticle, err)
 		}
 	}
 	messageID := strings.TrimSpace(message.Header.Get("Message-Id"))
 	if !messageIDPattern.MatchString(messageID) {
-		return IngestResult{}, errors.New("article requires a valid Message-ID header")
+		return IngestResult{}, rejectArticle("article requires a valid Message-ID header")
 	}
 	from := strings.TrimSpace(message.Header.Get("From"))
 	if from == "" {
-		return IngestResult{}, errors.New("article requires a From header")
+		return IngestResult{}, rejectArticle("article requires a From header")
 	}
 	parsedFrom, err := mail.ParseAddress(from)
 	if err != nil {
-		return IngestResult{}, errors.New("article From header is invalid")
+		return IngestResult{}, rejectArticle("article From header is invalid")
 	}
 	groupNames := splitGroups(message.Header.Get("Newsgroups"))
 	if origin == "peer" {
@@ -115,20 +121,20 @@ func (s *ArticleService) ingest(ctx context.Context, raw []byte, origin, peerFil
 		}
 		groupNames = filtered
 		if len(groupNames) == 0 {
-			return IngestResult{}, errors.New("article does not match peer group filter")
+			return IngestResult{}, rejectArticle("article does not match peer group filter")
 		}
 	}
 	if len(groupNames) == 0 || len(groupNames) > 20 {
-		return IngestResult{}, errors.New("article requires between one and twenty Newsgroups")
+		return IngestResult{}, rejectArticle("article requires between one and twenty Newsgroups")
 	}
 	if strings.TrimSpace(message.Header.Get("Subject")) == "" {
-		return IngestResult{}, errors.New("article requires a Subject header")
+		return IngestResult{}, rejectArticle("article requires a Subject header")
 	}
 	date := time.Now().UTC()
 	if value := message.Header.Get("Date"); value != "" {
 		parsed, parseErr := mail.ParseDate(value)
 		if parseErr != nil {
-			return IngestResult{}, errors.New("article Date header is invalid")
+			return IngestResult{}, rejectArticle("article Date header is invalid")
 		}
 		date = parsed.UTC()
 	}
@@ -155,7 +161,7 @@ func (s *ArticleService) ingest(ctx context.Context, raw []byte, origin, peerFil
 		}
 	}
 	if origin != "nntp" && origin != "email" && origin != "peer" {
-		return IngestResult{}, errors.New("article origin is invalid")
+		return IngestResult{}, rejectArticle("article origin is invalid")
 	}
 	bodyPath, created, err := s.writeSpool(messageID, raw)
 	if err != nil {
@@ -294,7 +300,7 @@ func (s *ArticleService) insert(ctx context.Context, messageID, subject, from, s
 			groupQuery := s.Store.Bind(`SELECT id, posting_policy, non_member_policy, moderated, peering_enabled, emergency_moderation, announcement_only, max_message_bytes, allowed_mime_types FROM groups WHERE name = ? AND visibility = 'public'`)
 			if err := tx.QueryRowContext(ctx, groupQuery, groupName).Scan(&groupID, &postingPolicy, &nonMemberPolicy, &moderated, &peeringEnabled, &emergencyModeration, &announcementOnly, &maxMessageBytes, &allowedMIMETypes); err != nil {
 				if errors.Is(err, sql.ErrNoRows) {
-					return fmt.Errorf("newsgroup %q is unavailable", groupName)
+					return rejectArticle("newsgroup %q is unavailable", groupName)
 				}
 				return fmt.Errorf("look up newsgroup %q: %w", groupName, err)
 			}
@@ -302,7 +308,7 @@ func (s *ArticleService) insert(ctx context.Context, messageID, subject, from, s
 				continue
 			}
 			if maxMessageBytes > 0 && int64(len(headers)) > maxMessageBytes {
-				return fmt.Errorf("article exceeds the message size limit for group %q", groupName)
+				return rejectArticle("article exceeds the message size limit for group %q", groupName)
 			}
 			if allowedMIMETypes != "" && allowedMIMETypes != "[]" {
 				var allowed []string
@@ -318,7 +324,7 @@ func (s *ArticleService) insert(ctx context.Context, messageID, subject, from, s
 					var err error
 					mediaType, _, err = mime.ParseMediaType(value)
 					if err != nil {
-						return fmt.Errorf("article MIME type is invalid for group %q", groupName)
+						return rejectArticle("article MIME type is invalid for group %q", groupName)
 					}
 				}
 				accepted := false
@@ -329,7 +335,7 @@ func (s *ArticleService) insert(ctx context.Context, messageID, subject, from, s
 					}
 				}
 				if !accepted {
-					return fmt.Errorf("article MIME type %q is not permitted in group %q", mediaType, groupName)
+					return rejectArticle("article MIME type %q is not permitted in group %q", mediaType, groupName)
 				}
 			}
 			trustedSubscriber := false
@@ -388,7 +394,7 @@ func (s *ArticleService) insert(ctx context.Context, messageID, subject, from, s
 					}
 				}
 				if !moderator {
-					return fmt.Errorf("only group moderators may post to announcement-only group %q", groupName)
+					return rejectArticle("only group moderators may post to announcement-only group %q", groupName)
 				}
 				if senderAction == "" {
 					senderAction = "accept"
@@ -398,7 +404,7 @@ func (s *ArticleService) insert(ctx context.Context, messageID, subject, from, s
 				senderAction = "hold"
 			}
 			if senderAction == "reject" {
-				return fmt.Errorf("sender is not permitted to post to group %q", groupName)
+				return rejectArticle("sender is not permitted to post to group %q", groupName)
 			}
 			if senderAction == "discard" {
 				continue
@@ -459,7 +465,7 @@ func (s *ArticleService) insert(ctx context.Context, messageID, subject, from, s
 					"role": "server", "event": event, "subject": subject,
 					"body":     fmt.Sprintf("Article %s was %s in %s.", messageID, outcome, strings.Join(groups, ", ")),
 					"severity": "info", "timestamp": eventTime, "project_name": "usenexus",
-					"project_version": projectVersion, "app_url": "https://" + s.ServerPath,
+					"project_version": projectVersion, "app_url": s.WebhookAppURL,
 				})
 				if err != nil {
 					return fmt.Errorf("encode article webhook summary: %w", err)

@@ -42,7 +42,7 @@ func newPeerAdminTestApp(t *testing.T) (*App, *store.Store, string, string, stri
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiToken, sessionToken, csrfToken := "adm_peer-admin-token", "peer-admin-session", "peer-admin-csrf-token-123456"
+	apiToken, sessionToken, csrfToken := "adm_peer-admin-token", "peer-admin-session", signedTestCSRF(t, database)
 	if err := database.CreateAdminAPIToken(context.Background(), store.AdminAPIToken{AdminID: admin.ID, Name: "peer test token", TokenHash: service.HashToken(apiToken), TokenPrefix: "adm_peer", Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +61,9 @@ func TestAdminPeerAPIManagesPeersWithoutLeakingCredentials(t *testing.T) {
 	app.Handler().ServeHTTP(unauthenticated, negotiatedTestRequest(http.MethodGet, path, nil))
 	if unauthenticated.Code != http.StatusUnauthorized {
 		t.Fatalf("peer API without bearer token returned %d", unauthenticated.Code)
+	}
+	if got := unauthenticated.Header().Get("WWW-Authenticate"); got != `Bearer realm="usenexus"` {
+		t.Fatalf("peer API bearer challenge = %q", got)
 	}
 	request := negotiatedTestRequest(http.MethodPost, path, strings.NewReader(`{"hostname":"news.example.test","port":563,"tls":true,"direction":"both","auth_user":"feed-user","password":"super-secret","wildmat":"comp.*,!comp.test.*"}`))
 	request.Header.Set("Content-Type", "application/json")
@@ -135,8 +138,12 @@ func TestAdminPeerReadOnlyScopeAndServerRenderedPage(t *testing.T) {
 	if denied.Code != http.StatusForbidden {
 		t.Fatalf("read-only peer token mutation returned %d", denied.Code)
 	}
+	if got := denied.Header().Get("WWW-Authenticate"); got != `Bearer error="insufficient_scope"` {
+		t.Fatalf("read-only peer bearer challenge = %q", got)
+	}
 	page := negotiatedTestRequest(http.MethodGet, "/server/administration/peers", nil)
 	page.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
+	page.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, page)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "NNTP peers") || !strings.Contains(response.Body.String(), `method="post"`) || strings.Contains(response.Body.String(), "<script") {
@@ -146,7 +153,7 @@ func TestAdminPeerReadOnlyScopeAndServerRenderedPage(t *testing.T) {
 	post := negotiatedTestRequest(http.MethodPost, "/server/administration/peers", strings.NewReader(form))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	created := httptest.NewRecorder()
 	app.Handler().ServeHTTP(created, post)
 	if created.Code != http.StatusSeeOther || !strings.Contains(created.Header().Get("Location"), "status=") {
@@ -158,6 +165,7 @@ func TestAdminPeerReadOnlyScopeAndServerRenderedPage(t *testing.T) {
 	}
 	page = negotiatedTestRequest(http.MethodGet, "/server/administration/peers", nil)
 	page.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
+	page.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, page)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Edit settings") {
@@ -170,7 +178,7 @@ func TestAdminPeerReadOnlyScopeAndServerRenderedPage(t *testing.T) {
 	update := negotiatedTestRequest(http.MethodPost, "/server/administration/peers", strings.NewReader(updateForm.Encode()))
 	update.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	update.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	update.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	update.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	updated := httptest.NewRecorder()
 	app.Handler().ServeHTTP(updated, update)
 	stored, err := database.PeerByID(context.Background(), peers[0].ID)
@@ -250,6 +258,7 @@ func TestPeerControlReviewUsesCSRFAndAppliesApprovedNewgroup(t *testing.T) {
 	}
 	page := negotiatedTestRequest(http.MethodGet, "/server/administration/peer-controls", nil)
 	page.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
+	page.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, page)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "comp.approved moderated") || strings.Contains(response.Body.String(), "<script") {
@@ -259,7 +268,7 @@ func TestPeerControlReviewUsesCSRFAndAppliesApprovedNewgroup(t *testing.T) {
 	review := negotiatedTestRequest(http.MethodPost, "/server/administration/peer-controls", strings.NewReader(form.Encode()))
 	review.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	review.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	review.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	review.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	reviewResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(reviewResponse, review)
 	if reviewResponse.Code != http.StatusSeeOther {
@@ -317,7 +326,7 @@ func TestGroupModerationQueueRequiresCSRFAndPublishesOnApproval(t *testing.T) {
 	review := negotiatedTestRequest(http.MethodPost, "/groups/comp.review/queue", strings.NewReader(form.Encode()))
 	review.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	review.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	review.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	review.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, review)
 	if response.Code != http.StatusSeeOther {
@@ -339,7 +348,7 @@ func TestGroupModerationQueueRequiresCSRFAndPublishesOnApproval(t *testing.T) {
 	missingReason := negotiatedTestRequest(http.MethodPost, "/groups/comp.review/queue", strings.NewReader(badReason.Encode()))
 	missingReason.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	missingReason.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	missingReason.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	missingReason.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	missingReasonResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(missingReasonResponse, missingReason)
 	if missingReasonResponse.Code != http.StatusSeeOther {
@@ -349,7 +358,7 @@ func TestGroupModerationQueueRequiresCSRFAndPublishesOnApproval(t *testing.T) {
 	review = negotiatedTestRequest(http.MethodPost, "/groups/comp.review/queue", strings.NewReader(form.Encode()))
 	review.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	review.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	review.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	review.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, review)
 	if response.Code != http.StatusSeeOther {
@@ -387,7 +396,7 @@ func TestGroupModerationQueueAllowsAssignedModerator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	moderatorToken, moderatorCSRF := "moderation-user-session", "moderation-user-csrf"
+	moderatorToken, moderatorCSRF := "moderation-user-session", signedTestCSRF(t, database)
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(moderatorToken), CSRFHash: service.HashToken(moderatorCSRF), UserID: moderator.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}

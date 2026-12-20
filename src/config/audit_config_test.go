@@ -7,8 +7,23 @@ func TestDefaultAuditLogPolicy(t *testing.T) {
 	if err := validateAuditLog(policy); err != nil {
 		t.Fatalf("default policy rejected: %v", err)
 	}
-	if !policy.Enabled || policy.Filename != "audit.log" || policy.Format != "json" || policy.Rotate != "daily" || policy.Keep != "none" || policy.Compress || !policy.Events.Authentication || !policy.Events.Security || policy.Events.TokenUsage || !policy.IncludeUserAgent {
+	if !policy.Enabled || policy.Filename != "audit.log" || policy.Format != "json" || policy.Rotate != "daily" || policy.Keep != "none" || policy.Compress != nil || !policy.Events.Authentication || !policy.Events.Security || policy.Events.TokenUsage || !policy.IncludeUserAgent {
 		t.Fatalf("unexpected audit defaults: %+v", policy)
+	}
+}
+
+func TestAuditCompressionInheritsGlobalUnlessOverridden(t *testing.T) {
+	if EffectiveAuditLogCompression(true, nil) != true {
+		t.Fatal("unset audit compression did not inherit the global true setting")
+	}
+	if EffectiveAuditLogCompression(false, nil) != false {
+		t.Fatal("unset audit compression did not inherit the global false setting")
+	}
+	if EffectiveAuditLogCompression(true, boolPointer(false)) != false {
+		t.Fatal("explicit audit compression false did not override the global setting")
+	}
+	if EffectiveAuditLogCompression(false, boolPointer(true)) != true {
+		t.Fatal("explicit audit compression true did not override the global setting")
 	}
 }
 

@@ -12,7 +12,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type serverNotificationsPageData struct {
@@ -77,9 +76,7 @@ func (a *App) adminServerNotificationsPage(w http.ResponseWriter, r *http.Reques
 func (a *App) renderServerNotificationsPage(w http.ResponseWriter, r *http.Request, settings config.NotificationsConfig, message, problem string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	events := make([]notificationEventField, 0, len(settings.Email.Events))
 	for name, enabled := range settings.Email.Events {

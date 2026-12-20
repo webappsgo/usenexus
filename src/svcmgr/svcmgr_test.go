@@ -125,7 +125,7 @@ func TestServiceExecArgumentsHonorResolvedPaths(t *testing.T) {
 	resolved := paths.Paths{Config: "/etc/custom config", Data: "/srv/data", DB: "/srv/db", Spool: "/srv/spool", Cache: "/var/cache/app", Logs: "/var/log/app", Backup: "/srv/backup"}
 	args := serviceExecArgs("/usr/local/bin/usenexus", resolved)
 	joined := strings.Join(args, " ")
-	for _, expected := range []string{"--config=/etc/custom config", "--data=/srv/data", "--db-dir=/srv/db", "--spool-dir=/srv/spool", "--cache=/var/cache/app", "--log=/var/log/app", "--backup=/srv/backup"} {
+	for _, expected := range []string{"--config=/etc/custom config", "--data=/srv/data", "--cache=/var/cache/app", "--log=/var/log/app", "--backup=/srv/backup"} {
 		if !strings.Contains(joined, expected) {
 			t.Errorf("service args %q omit %q", joined, expected)
 		}

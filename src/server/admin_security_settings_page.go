@@ -9,7 +9,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -111,9 +110,7 @@ func parseSecurityAllowlist(value string) ([]config.IPAllowlistEntry, error) {
 
 func (a *App) renderSecuritySettingsPage(w http.ResponseWriter, r *http.Request, session store.Session, settings config.SecurityConfig, message string, status int) {
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	var allowlist strings.Builder
 	for _, entry := range settings.Allowlist {
 		fmt.Fprintf(&allowlist, "%s | %s\n", entry.CIDR, entry.Description)

@@ -133,9 +133,7 @@ func (a *App) renderIPBlocksPage(w http.ResponseWriter, r *http.Request, message
 	}
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var body strings.Builder
 	base := "/server/" + a.configSnapshot().Server.AdminPath + "/security/blocked-ips"
@@ -829,7 +827,11 @@ func (a *App) sendIPBlockAdminAlert(r *http.Request, address netip.Addr, offense
 	if appName == "" {
 		appName = "usenexus"
 	}
-	appURL := a.publicURL(r, "/")
+	appURL, absolute := a.BuildAbsoluteURL(r, "/")
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "administrator security alert email")
+		return
+	}
 	incidentID, err := service.NewSecret(16)
 	if err != nil {
 		if a.Logger != nil {
@@ -845,7 +847,7 @@ func (a *App) sendIPBlockAdminAlert(r *http.Request, address netip.Addr, offense
 	}
 	overrides := map[string]string{"breach_id": incidentID, "severity": severity, "breach_type": "repeated brute-force sign-in attempts", "breach_summary": "A source IP exceeded the failed sign-in threshold.", "detection_method": "automated", "trigger": "brute_force", "source_ip": address.String(), "affected_scope": "single source IP", "affected_users": "unknown", "affected_data": "authentication metadata", "auto_actions": fmt.Sprintf("Blocked the source for %s after offense %d.", duration, offenses), "notification_deadline": "Immediate", "compliance_requirements": "Review the security audit log.", "contact_email": "", "contact_phone": "", "details": "Repeated failed sign-in attempts were detected."}
 	for _, recipient := range recipients {
-		message, err := renderEmailTemplateWithVariables("breach_admin_alert", content, "", recipient.Email, recipient.Username, appName, appURL, a.configSnapshot().Server.FQDN, "", address.String(), overrides)
+		message, err := renderEmailTemplateWithVariables("breach_admin_alert", content, "", recipient.Email, recipient.Username, appName, appURL, a.requestFQDN(r), "", address.String(), overrides)
 		if err != nil {
 			if a.Logger != nil {
 				a.Logger.Error("render IP block alert email", "error", err)

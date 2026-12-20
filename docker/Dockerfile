@@ -35,6 +35,6 @@ ENV DATABASE_DIR=/data/db/sqlite
 ENV LOG_DIR=/data/log/usenexus
 ENV BACKUP_DIR=/data/backups/usenexus
 
-EXPOSE 80 119 563 25 2525
+EXPOSE 80 119 563 25 465 587
 STOPSIGNAL SIGRTMIN+3
 ENTRYPOINT ["tini", "-p", "SIGTERM", "--", "/usr/local/bin/entrypoint.sh"]

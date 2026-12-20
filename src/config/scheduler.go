@@ -1,9 +1,15 @@
 package config
 
+import (
+	"fmt"
+
+	"gopkg.in/yaml.v3"
+)
+
 type SchedulerConfig struct {
 	Timezone      string                         `yaml:"timezone"`
 	CatchUpWindow string                         `yaml:"catch_up_window"`
-	Tasks         map[string]SchedulerTaskConfig `yaml:"tasks"`
+	Tasks         map[string]SchedulerTaskConfig `yaml:"-"`
 }
 
 type SchedulerTaskConfig struct {
@@ -12,6 +18,54 @@ type SchedulerTaskConfig struct {
 	RetryOnFail bool   `yaml:"retry_on_fail"`
 	RetryDelay  string `yaml:"retry_delay"`
 	Timeout     string `yaml:"timeout"`
+}
+
+func (settings *SchedulerConfig) UnmarshalYAML(node *yaml.Node) error {
+	if node.Kind != yaml.MappingNode {
+		return fmt.Errorf("scheduler settings must be a mapping")
+	}
+	if settings.Tasks == nil {
+		settings.Tasks = make(map[string]SchedulerTaskConfig)
+	}
+	knownTasks := DefaultSchedulerConfig().Tasks
+	for index := 0; index+1 < len(node.Content); index += 2 {
+		key, value := node.Content[index], node.Content[index+1]
+		switch key.Value {
+		case "timezone":
+			if value.Tag != "!!null" {
+				if err := value.Decode(&settings.Timezone); err != nil {
+					return err
+				}
+			}
+		case "catch_up_window":
+			if value.Tag != "!!null" {
+				if err := value.Decode(&settings.CatchUpWindow); err != nil {
+					return err
+				}
+			}
+		default:
+			if _, known := knownTasks[key.Value]; !known || value.Tag == "!!null" {
+				continue
+			}
+			task := settings.Tasks[key.Value]
+			if err := value.Decode(&task); err != nil {
+				return fmt.Errorf("scheduler task %s: %w", key.Value, err)
+			}
+			settings.Tasks[key.Value] = task
+		}
+	}
+	return nil
+}
+
+func (settings SchedulerConfig) MarshalYAML() (any, error) {
+	values := map[string]any{
+		"timezone":        settings.Timezone,
+		"catch_up_window": settings.CatchUpWindow,
+	}
+	for name, task := range settings.Tasks {
+		values[name] = task
+	}
+	return values, nil
 }
 
 func DefaultSchedulerConfig() SchedulerConfig {

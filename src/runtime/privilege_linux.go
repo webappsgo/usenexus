@@ -57,8 +57,14 @@ func firstPrivilegedPort(cfg config.Config) int {
 	if cfg.Server.SSL.Enabled && cfg.NNTP.TLSPort > 0 && cfg.NNTP.TLSPort < 1024 {
 		return cfg.NNTP.TLSPort
 	}
-	if cfg.NNTP.Mode != "feeder" && cfg.SMTPIn.Port > 0 && cfg.SMTPIn.Port < 1024 {
+	if cfg.SMTPIn.Enabled && cfg.SMTPIn.Port > 0 && cfg.SMTPIn.Port < 1024 {
 		return cfg.SMTPIn.Port
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPSubmission.Enabled && cfg.SMTPSubmission.Port > 0 && cfg.SMTPSubmission.Port < 1024 {
+		return cfg.SMTPSubmission.Port
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPS.Enabled && cfg.SMTPS.Port > 0 && cfg.SMTPS.Port < 1024 {
+		return cfg.SMTPS.Port
 	}
 	return 0
 }
@@ -558,10 +564,22 @@ func prepareRuntimePrivileges(cfg config.Config, options Options, logger *slog.L
 			return options, fmt.Errorf("bind NNTPS listener before privilege drop: %w", bindErr)
 		}
 	}
-	if cfg.NNTP.Mode != "feeder" && options.SMTPListener == nil {
+	if cfg.SMTPIn.Enabled && options.SMTPListener == nil {
 		options.SMTPListener, bindErr = listenPrivileged(cfg.SMTPIn.Address, cfg.SMTPIn.Port)
 		if bindErr != nil {
 			return options, fmt.Errorf("bind inbound SMTP listener before privilege drop: %w", bindErr)
+		}
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPSubmission.Enabled && options.SMTPSubmissionListener == nil {
+		options.SMTPSubmissionListener, bindErr = listenPrivileged(cfg.SMTPSubmission.Address, cfg.SMTPSubmission.Port)
+		if bindErr != nil {
+			return options, fmt.Errorf("bind SMTP submission listener before privilege drop: %w", bindErr)
+		}
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPS.Enabled && options.SMTPSListener == nil {
+		options.SMTPSListener, bindErr = listenPrivileged(cfg.SMTPS.Address, cfg.SMTPS.Port)
+		if bindErr != nil {
+			return options, fmt.Errorf("bind SMTPS listener before privilege drop: %w", bindErr)
 		}
 	}
 	var auditGroupIDs []int

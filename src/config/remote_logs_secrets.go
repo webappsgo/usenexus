@@ -12,7 +12,7 @@ import (
 func loadRemoteLogSecrets(configPath string, settings *RemoteLogsConfig) error {
 	auth := &settings.Loki.Auth
 	if auth.BearerToken != "" || auth.Username != "" || auth.Password != "" {
-		return errors.New("loki credentials must be stored in secrets.yml under server.logs.remote.loki.auth")
+		return errors.New("loki credentials must be stored in secrets.yml under metrics.loki")
 	}
 	secretPath := filepath.Join(filepath.Dir(configPath), "secrets.yml")
 	if err := secureExistingSecretsFile(secretPath); err != nil {
@@ -35,21 +35,31 @@ func loadRemoteLogSecrets(configPath string, settings *RemoteLogsConfig) error {
 	if len(secrets.Content) == 0 {
 		return nil
 	}
-	server := yamlMapChild(secrets.Content[0], "server")
-	logs := yamlMapChild(server, "logs")
-	remote := yamlMapChild(logs, "remote")
-	loki := yamlMapChild(remote, "loki")
-	secretAuth := yamlMapChild(loki, "auth")
-	if secretAuth == nil {
-		return nil
+	root := secrets.Content[0]
+	metrics := yamlMapChild(root, "metrics")
+	loki := yamlMapChild(metrics, "loki")
+	token := yamlMapChild(loki, "token")
+	secretAuth := yamlMapChild(yamlMapChild(yamlMapChild(yamlMapChild(root, "server"), "logs"), "remote"), "loki")
+	secretAuth = yamlMapChild(secretAuth, "auth")
+	bearerToken := yamlMapValue(token, "push")
+	if bearerToken == "" {
+		bearerToken = yamlMapValue(secretAuth, "bearer_token")
 	}
-	if value := yamlMapValue(secretAuth, "bearer_token"); value != "" {
+	if value := bearerToken; value != "" {
 		auth.BearerToken = value
 	}
-	if value := yamlMapValue(secretAuth, "username"); value != "" {
+	username := yamlMapValue(loki, "username")
+	if username == "" {
+		username = yamlMapValue(secretAuth, "username")
+	}
+	if value := username; value != "" {
 		auth.Username = value
 	}
-	if value := yamlMapValue(secretAuth, "password"); value != "" {
+	password := yamlMapValue(loki, "password")
+	if password == "" {
+		password = yamlMapValue(secretAuth, "password")
+	}
+	if value := password; value != "" {
 		auth.Password = value
 	}
 	return nil

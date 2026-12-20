@@ -35,8 +35,8 @@ func TestSaveAreaSettingsUpdatesArbitraryDropInSource(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(actualBase) != string(base) {
-		t.Fatalf("base configuration changed instead of the setting source: %s", actualBase)
+	if !strings.Contains(string(actualBase), "limit:") || !strings.Contains(string(actualBase), "requests: 120") || strings.Contains(string(actualBase), "rate_limit:") {
+		t.Fatalf("legacy base settings were not renamed in place: %s", actualBase)
 	}
 	actualDropIn, err := os.ReadFile(dropInPath)
 	if err != nil {

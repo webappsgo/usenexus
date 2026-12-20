@@ -3,7 +3,6 @@ package server
 import (
 	"archive/zip"
 	"bytes"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -18,7 +17,6 @@ import (
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/server/overlay"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type adminOverlayPageData struct {
@@ -105,9 +103,7 @@ func (a *App) adminTorPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderAdminTorPage(w http.ResponseWriter, r *http.Request, status overlay.Status, settings config.TorConfig, message string, validation []config.TorValidationError, code int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var body bytes.Buffer
 	vanity := overlay.VanityProgress{State: "idle", Workers: max(1, runtime.NumCPU()-1)}
@@ -285,7 +281,7 @@ func (a *App) saveAndApplyTorSettings(settings config.TorConfig) error {
 }
 
 func decodeAdminJSON(w http.ResponseWriter, r *http.Request, limit int64, target any) error {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, limit))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err
@@ -796,9 +792,7 @@ func (a *App) renderAdminI2PPage(w http.ResponseWriter, r *http.Request, status 
 func (a *App) renderAdminI2PForm(w http.ResponseWriter, r *http.Request, status overlay.Status, settings config.I2PConfig, message string, validation []config.I2PValidationError, code int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var body bytes.Buffer
 	data := adminOverlayPageData{Status: status, Address: a.i2pAddress(), Enabled: settings.Enabled, I2P: settings, I2PErrors: validation, CSRF: csrf, Message: message, Action: "/server/" + a.configSnapshot().Server.AdminPath + "/network/i2p"}

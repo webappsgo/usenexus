@@ -44,15 +44,15 @@ type setupStepResponse struct {
 type setupStepInput struct {
 	Username              string `json:"username"`
 	Email                 string `json:"email"`
-	Password              string `json:"password"`
-	PasswordConfirm       string `json:"confirm_password"`
-	LegacyPasswordConfirm string `json:"password_confirm,omitempty"`
+	Password              string `json:"password" secret:"true"`
+	PasswordConfirm       string `json:"confirm_password" secret:"true"`
+	LegacyPasswordConfirm string `json:"password_confirm,omitempty" secret:"true"`
 	AppName               string `json:"app_name"`
 	FQDN                  string `json:"fqdn"`
 	Mode                  string `json:"mode"`
 	Timezone              string `json:"timezone"`
-	BackupPassword        string `json:"backup_password"`
-	BackupPasswordConfirm string `json:"backup_password_confirm"`
+	BackupPassword        string `json:"backup_password" secret:"true"`
+	BackupPasswordConfirm string `json:"backup_password_confirm" secret:"true"`
 	EnableTOTP            bool   `json:"two_factor"`
 	LegacyEnableTOTP      bool   `json:"enable_totp,omitempty"`
 	SSLEnabled            bool   `json:"ssl_enabled"`
@@ -88,13 +88,62 @@ func (a *App) setupAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	a.setupMu.Lock()
 	defer a.setupMu.Unlock()
+	scope := a.currentSetupTokenScope()
 	progress, err := a.loadSetupProgress(r.Context())
 	if err != nil {
 		a.internalError(w, r, err)
 		return
 	}
-	if r.Method == http.MethodGet || strings.HasSuffix(r.URL.Path, "/setup/verify") {
+	if r.Method == http.MethodGet {
+		if scope == "restore" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"verification_required": true, "scope": "restore"}})
+			return
+		}
+		if scope == "credentials" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"recovery_required": true, "scope": "credentials"}})
+			return
+		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": setupProgressResponse(progress)})
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/setup/verify") {
+		if scope == "restore" {
+			if err := a.finishSetupRestoreVerification(r); err != nil {
+				a.internalError(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"verified": true, "scope": "restore"}})
+			return
+		}
+		if scope == "credentials" {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"recovery_required": true, "scope": "credentials"}})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": setupProgressResponse(progress)})
+		return
+	}
+	if strings.HasSuffix(r.URL.Path, "/setup/recovery") {
+		if scope != "credentials" {
+			writeAPIError(w, http.StatusConflict, "SETUP_STEP_ORDER", "Credential recovery is not pending.")
+			return
+		}
+		var input struct {
+			Password string `json:"password" secret:"true"`
+		}
+		if err := decodeAdminSecurityJSON(w, r, &input); err != nil {
+			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid credential recovery request.")
+			return
+		}
+		token, _, err := a.recoverPrimaryAdminCredentials(r, input.Password)
+		if err != nil {
+			status := http.StatusUnprocessableEntity
+			if !isPasswordChangeValidationError(err) {
+				status = http.StatusInternalServerError
+			}
+			writeAPIError(w, status, "SETUP_RECOVERY_FAILED", passwordChangeErrorMessage(err))
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"token": token}})
 		return
 	}
 	if strings.HasSuffix(r.URL.Path, "/setup/totp/setup") {
@@ -199,6 +248,9 @@ func (a *App) applySetupStep(ctx context.Context, progress setupProgress, step s
 		}
 		passwordHash, err := service.HashPassword(password)
 		if err != nil {
+			if errors.Is(err, service.ErrPasswordSurroundingWhitespace) {
+				return response, http.StatusUnprocessableEntity, err
+			}
 			return response, http.StatusInternalServerError, err
 		}
 		if err := a.Store.CreatePrimaryAdmin(ctx, store.Admin{Username: username, Email: strings.TrimSpace(request.Email), PasswordHash: passwordHash}); err != nil {
@@ -428,10 +480,7 @@ func (a *App) finishSetup(ctx context.Context, progress *setupProgress) error {
 }
 
 func removeSetupDigest(path string) error {
-	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
-		return err
-	}
-	return nil
+	return config.RemoveSetupTokenFile(path)
 }
 
 func (a *App) startSetupTOTP(progress setupProgress) (string, string, time.Time, error) {
@@ -500,7 +549,7 @@ func (a *App) verifySetupTOTP(progress setupProgress, code string) ([]string, st
 		return nil, "", errors.New("authenticator code is invalid or enrollment expired")
 	}
 	a.loginMu.Unlock()
-	encrypted, err := service.EncryptSecret(a.installationKey, []byte(pending.Secret))
+	encrypted, err := service.EncryptSecret(a.installationSecret(), []byte(pending.Secret))
 	if err != nil {
 		return nil, "", setupInternalError{err: err}
 	}
@@ -605,17 +654,8 @@ func (a *App) validSetupCredential(token string) bool {
 
 func (a *App) currentSetupTokenHash() string {
 	if a.SetupTokenPath != "" {
-		value, err := os.ReadFile(a.SetupTokenPath)
+		hash, _, err := config.ReadSetupTokenFile(a.SetupTokenPath)
 		if err != nil {
-			a.setSetupTokenHash("")
-			return ""
-		}
-		hash := strings.TrimSpace(string(value))
-		if len(hash) != sha256.Size*2 {
-			a.setSetupTokenHash("")
-			return ""
-		}
-		if _, err := hex.DecodeString(hash); err != nil {
 			a.setSetupTokenHash("")
 			return ""
 		}
@@ -624,6 +664,25 @@ func (a *App) currentSetupTokenHash() string {
 	a.setupTokenMu.RLock()
 	defer a.setupTokenMu.RUnlock()
 	return a.SetupToken
+}
+
+func (a *App) currentSetupTokenScope() string {
+	if a.SetupTokenPath == "" {
+		return ""
+	}
+	_, scope, err := config.ReadSetupTokenFile(a.SetupTokenPath)
+	if err != nil {
+		return ""
+	}
+	return scope
+}
+
+func (a *App) adminRecoveryPending(ctx context.Context, adminID string) bool {
+	if adminID == "" || a.currentSetupTokenScope() == "" || a.currentSetupTokenHash() == "" {
+		return false
+	}
+	primary, err := a.Store.PrimaryAdmin(ctx)
+	return err != nil || primary.ID == adminID
 }
 
 func (a *App) setSetupTokenHash(hash string) {
@@ -638,4 +697,69 @@ func (a *App) validSetupBearer(r *http.Request) bool {
 		return false
 	}
 	return a.validSetupCredential(strings.TrimSpace(strings.TrimPrefix(header, "Bearer ")))
+}
+
+func (a *App) finishSetupRestoreVerification(r *http.Request) error {
+	ctx := r.Context()
+	if a.currentSetupTokenScope() != "restore" || a.currentSetupTokenHash() == "" {
+		return errors.New("restore verification is not pending")
+	}
+	admin, err := a.Store.PrimaryAdmin(ctx)
+	if err != nil {
+		return fmt.Errorf("load primary administrator for restore verification: %w", err)
+	}
+	if a.SetupTokenPath != "" {
+		if err := removeSetupDigest(a.SetupTokenPath); err != nil {
+			return fmt.Errorf("complete restore verification: %w", err)
+		}
+	}
+	a.setSetupTokenHash("")
+	a.recordAudit(r, audit.Entry{Event: "admin.restore_verified", Category: "authentication", Severity: "info", Actor: audit.Actor{Type: "admin", ID: admin.ID}, Target: map[string]any{"type": "admin", "id": admin.ID}, Result: "success"})
+	return nil
+}
+
+func (a *App) recoverPrimaryAdminCredentials(r *http.Request, password string) (string, store.Admin, error) {
+	ctx := r.Context()
+	setupTokenHash := a.currentSetupTokenHash()
+	if a.currentSetupTokenScope() != "credentials" || setupTokenHash == "" {
+		return "", store.Admin{}, errors.New("credential recovery is not pending")
+	}
+	admin, err := a.Store.PrimaryAdmin(ctx)
+	if err != nil {
+		return "", store.Admin{}, fmt.Errorf("load primary administrator for credential recovery: %w", err)
+	}
+	if admin.Disabled {
+		return "", store.Admin{}, errors.New("primary administrator is disabled")
+	}
+	recoveryApplied, err := a.Store.HasPrimaryCredentialRecoveryStep(ctx, admin.ID, setupTokenHash)
+	if err != nil {
+		return "", store.Admin{}, fmt.Errorf("check credential recovery retry state: %w", err)
+	}
+	samePassword := recoveryApplied && service.VerifyPassword(admin.PasswordHash, password)
+	if !samePassword {
+		if err := a.validatePasswordCandidate(ctx, "admin", admin.ID, admin.PasswordHash, password); err != nil {
+			return "", store.Admin{}, err
+		}
+	}
+	passwordHash, err := service.HashPassword(password)
+	if err != nil {
+		return "", store.Admin{}, err
+	}
+	tokenSecret, err := service.NewSecret(32)
+	if err != nil {
+		return "", store.Admin{}, err
+	}
+	token := "adm_" + tokenSecret
+	passwordPolicy := a.configSnapshot().Server.Security.Password
+	if err := a.Store.RecoverPrimaryAdminCredentials(ctx, admin.ID, setupTokenHash, passwordHash, service.HashToken(token), token[:12], token[len(token)-4:], passwordPolicy.HistoryCount, samePassword, time.Now().UTC()); err != nil {
+		return "", store.Admin{}, fmt.Errorf("save primary administrator credential recovery: %w", err)
+	}
+	if a.SetupTokenPath != "" {
+		if err := removeSetupDigest(a.SetupTokenPath); err != nil {
+			return "", store.Admin{}, fmt.Errorf("remove setup recovery marker: %w", err)
+		}
+	}
+	a.setSetupTokenHash("")
+	a.recordAudit(r, audit.Entry{Event: "admin.credentials_recovered", Category: "authentication", Severity: "info", Actor: audit.Actor{Type: "admin", ID: admin.ID}, Target: map[string]any{"type": "admin", "id": admin.ID}, Result: "success"})
+	return token, admin, nil
 }

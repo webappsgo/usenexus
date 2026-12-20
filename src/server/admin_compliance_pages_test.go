@@ -27,7 +27,7 @@ func TestAdminCompliancePagesSupportNoJavaScriptBreachLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "compliance-page-session", "compliance-page-csrf"
+	sessionToken, csrf := "compliance-page-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -43,7 +43,7 @@ func TestAdminCompliancePagesSupportNoJavaScriptBreachLifecycle(t *testing.T) {
 		}
 		request := negotiatedTestRequest(method, path, body)
 		request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		if method == http.MethodPost {
 			request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		}

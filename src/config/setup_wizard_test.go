@@ -19,8 +19,8 @@ func TestSaveSetupTimezonePersistsValidatedTimezone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.Server.Scheduler.Timezone != "Europe/Paris" {
-		t.Fatalf("scheduler timezone = %q, want Europe/Paris", cfg.Server.Scheduler.Timezone)
+	if cfg.Scheduler.Timezone != "Europe/Paris" {
+		t.Fatalf("scheduler timezone = %q, want Europe/Paris", cfg.Scheduler.Timezone)
 	}
 }
 
@@ -53,10 +53,10 @@ func TestSaveSetupUsersEnabledPersistsAndPreservesConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(configYAML), "\nusers:\n") || !strings.Contains(string(configYAML), "\n  users:\n") {
-		t.Fatal("setup wizard wrote users outside server.users")
+	if !strings.Contains(string(configYAML), "\nuser:\n") || strings.Contains(string(configYAML), "\n  users:\n") {
+		t.Fatal("setup wizard did not write the canonical root user section")
 	}
-	if cfg.Server.AdminPath != "administration" || cfg.Server.Scheduler.Timezone == "" {
+	if cfg.Server.AdminPath != "administration" || cfg.Scheduler.Timezone == "" {
 		t.Fatalf("unrelated server settings were lost: %+v", cfg.Server)
 	}
 }
@@ -70,11 +70,11 @@ func TestLoadServerUsersAndEmailSettingsFromDropIn(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(dir, "server.d"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	usersDropIn := "server:\n  users:\n    registration:\n      require_email_verification: true\n"
+	usersDropIn := "user:\n  registration:\n    require_email_verification: true\n"
 	if err := os.WriteFile(filepath.Join(dir, "server.d", "e2e.yml"), []byte(usersDropIn), 0600); err != nil {
 		t.Fatal(err)
 	}
-	notificationsDropIn := "server:\n  notifications:\n    email:\n      smtp:\n        host: 127.0.0.1\n        port: 2525\n        tls: none\n"
+	notificationsDropIn := "notify:\n  email:\n    smtp_host: 127.0.0.1\n    smtp_port: 2525\n    smtp_tls: none\n"
 	if err := os.WriteFile(filepath.Join(dir, "server.d", "notifications.yml"), []byte(notificationsDropIn), 0600); err != nil {
 		t.Fatal(err)
 	}

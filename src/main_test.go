@@ -101,6 +101,34 @@ func TestOptionalUpdateFlagArguments(t *testing.T) {
 	}
 }
 
+func TestUpdateRestartArgumentsDropUpdateCommand(t *testing.T) {
+	for _, test := range []struct {
+		args []string
+		want []string
+	}{
+		{args: []string{"--config", "/etc/usenexus", "--update", "yes"}, want: []string{"--config", "/etc/usenexus"}},
+		{args: []string{"--update=yes", "--data=/var/lib/usenexus"}, want: []string{"--data=/var/lib/usenexus"}},
+		{args: []string{"--update", "--config", "/etc/usenexus"}, want: []string{"--config", "/etc/usenexus"}},
+		{args: []string{"--config", "/etc/usenexus", "--maintenance", "update"}, want: []string{"--config", "/etc/usenexus"}},
+		{args: []string{"--config", "/etc/usenexus", "--maintenance", "update", "yes"}, want: []string{"--config", "/etc/usenexus"}},
+		{args: []string{"--maintenance=update", "--data=/var/lib/usenexus"}, want: []string{"--data=/var/lib/usenexus"}},
+		{args: []string{"--maintenance=update", "yes", "--data=/var/lib/usenexus"}, want: []string{"--data=/var/lib/usenexus"}},
+	} {
+		got := restartArguments(test.args)
+		if strings.Join(got, "\x00") != strings.Join(test.want, "\x00") {
+			t.Errorf("restartArguments(%q) = %q; want %q", test.args, got, test.want)
+		}
+	}
+}
+
+func TestServerRejectsFlagsOutsideTheAICommandSet(t *testing.T) {
+	for _, flag := range []string{"--db-dir", "--spool-dir", "--nntp-port", "--nntps-port", "--smtp-mx-port", "--smtp-port", "--smtp-submission-port", "--smtps-port", "--i2p"} {
+		if err := run([]string{flag, "0"}); err == nil {
+			t.Errorf("server accepted unlisted top-level flag %q", flag)
+		}
+	}
+}
+
 func TestUpdateCommandBranchAndMaintenanceAlias(t *testing.T) {
 	configDir := t.TempDir()
 	configPath := filepath.Join(configDir, "server.yml")

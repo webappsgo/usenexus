@@ -12,6 +12,11 @@ import (
 )
 
 func TestAreaValuesExcludeNodeLocalAndSecretSettings(t *testing.T) {
+	for _, path := range []string{"debug.pprof", "debug.runtime_endpoints", "debug.block_profile_rate"} {
+		if IsSharedConfigPath(path) {
+			t.Errorf("node-local debug setting %q was marked shared", path)
+		}
+	}
 	data := []byte("server:\n  port: 9010\n  cluster:\n    id: node-a\n  branding:\n    title: Shared title\n  notifications:\n    email:\n      smtp:\n        password: private\n        host: mail.example.test\n  metrics:\n    auth:\n      tokens:\n        prometheus: private-token\nweb:\n  ui:\n    theme: dark\n")
 	values, err := AreaValues("branding.yml", data)
 	if err != nil {
@@ -34,6 +39,59 @@ func TestURLSettingsUseSharedWebArea(t *testing.T) {
 		if filename, ok := AreaFileForConfigKey(path); !ok || filename != "web.yml" {
 			t.Errorf("AreaFileForConfigKey(%q) = %q, %t; want web.yml", path, filename, ok)
 		}
+	}
+}
+
+func TestTorSettingsUseCanonicalSharedArea(t *testing.T) {
+	if filename, ok := AreaFileForConfigKey("tor.use_network"); !ok || filename != "tor.yml" {
+		t.Fatalf("AreaFileForConfigKey(tor.use_network) = %q, %t; want tor.yml", filename, ok)
+	}
+	values, err := AreaValues("tor.yml", []byte("tor:\n  use_network: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["tor.use_network"] != "true" {
+		t.Fatalf("AreaValues(tor.yml) = %#v, want tor.use_network=true", values)
+	}
+	legacy, err := AreaValues("tor.yml", []byte("server:\n  tor:\n    use_network: true\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if legacy["tor.use_network"] != "true" || legacy["server.tor.use_network"] != "" {
+		t.Fatalf("legacy Tor paths were not normalized: %#v", legacy)
+	}
+	data, err := AreaFileData("tor.yml", map[string]string{
+		"server.tor.use_network": `false`,
+		"tor.use_network":        `true`,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	tor := yamlMapNode(document.Content[0], "tor")
+	useNetwork := yamlMapNode(tor, "use_network")
+	if tor == nil || useNetwork == nil || useNetwork.Value != "true" || yamlMapNode(yamlMapNode(document.Content[0], "server"), "tor") != nil {
+		t.Fatalf("AreaFileData did not write the canonical Tor path with canonical precedence: %s", data)
+	}
+}
+
+func TestI2PSettingsUseCanonicalSharedArea(t *testing.T) {
+	if filename, ok := AreaFileForConfigKey("i2p.sam_address"); !ok || filename != "i2p.yml" {
+		t.Fatalf("AreaFileForConfigKey(i2p.sam_address) = %q, %t; want i2p.yml", filename, ok)
+	}
+	values, err := AreaValues("i2p.yml", []byte("i2p:\n  sam_address: 127.0.0.1:7656\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if values["i2p.sam_address"] != `"127.0.0.1:7656"` {
+		t.Fatalf("AreaValues(i2p.yml) = %#v, want canonical i2p.sam_address", values)
+	}
+	legacy, err := AreaValues("i2p.yml", []byte("server:\n  i2p:\n    sam_address: 127.0.0.1:7656\n"))
+	if err != nil || legacy["i2p.sam_address"] != `"127.0.0.1:7656"` || legacy["server.i2p.sam_address"] != "" {
+		t.Fatalf("legacy I2P paths were not normalized: %#v, %v", legacy, err)
 	}
 }
 

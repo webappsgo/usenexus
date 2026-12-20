@@ -103,10 +103,6 @@ func (a *App) organizationAuditExportAPI(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow export requests.")
 		return
 	}
-	if !a.organizationAuditCSRFValid(r, principal) {
-		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "Request verification failed.")
-		return
-	}
 	a.organizationAuditExportRequest(w, r, principal)
 }
 
@@ -138,10 +134,6 @@ func (a *App) organizationAuditRetentionAPI(w http.ResponseWriter, r *http.Reque
 	}
 	if !principal.canWrite() {
 		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow retention changes.")
-		return
-	}
-	if !a.organizationAuditCSRFValid(r, principal) {
-		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "Request verification failed.")
 		return
 	}
 	var input struct {
@@ -232,27 +224,6 @@ func (a *App) organizationAuditPrincipal(w http.ResponseWriter, r *http.Request)
 	}
 	principal.org = org
 	return principal, true
-}
-
-func (a *App) organizationAuditCSRFValid(r *http.Request, principal organizationAuditPrincipal) bool {
-	if principal.isAdmin {
-		if principal.adminSess.TokenHash == "" {
-			return true
-		}
-		return a.validSessionCSRF(r, principal.adminSess)
-	}
-	if principal.session.TokenHash == "" {
-		return true
-	}
-	cookie, err := r.Cookie(userCSRFCookie)
-	if err != nil || principal.session.CSRFHash == "" || !service.CSRFMatches(cookie.Value, principal.session.CSRFHash) {
-		return false
-	}
-	token := r.Header.Get("X-CSRF-Token")
-	if token == "" {
-		token = r.FormValue("csrf_token")
-	}
-	return subtleCompare(cookie.Value, token) == 1
 }
 
 func (principal organizationAuditPrincipal) canWrite() bool {
@@ -419,7 +390,7 @@ func parseOrganizationAuditTime(value string) (time.Time, error) {
 
 func decodeOrganizationAuditJSON(w http.ResponseWriter, r *http.Request, target any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 16*1024)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err

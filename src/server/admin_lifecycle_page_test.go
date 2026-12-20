@@ -30,7 +30,7 @@ func TestAdminLifecycleDeletePageRequiresTypedUsernameAndProtectsAccounts(t *tes
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "delete-admin-session", "delete-admin-csrf"
+	sessionToken, csrf := "delete-admin-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: actor.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -39,7 +39,7 @@ func TestAdminLifecycleDeletePageRequiresTypedUsernameAndProtectsAccounts(t *tes
 		request := negotiatedTestRequest(http.MethodPost, "/server/administration/admins/"+username+"/delete", strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		routeContext := chi.NewRouteContext()
 		routeContext.URLParams.Add("username", username)
 		request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
@@ -102,7 +102,7 @@ func TestAdminAccountsPageManagesOnlyKnownAdministratorNames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "manage-admin-session", "manage-admin-csrf"
+	sessionToken, csrf := "manage-admin-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: actor.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -110,14 +110,14 @@ func TestAdminAccountsPageManagesOnlyKnownAdministratorNames(t *testing.T) {
 		req := negotiatedTestRequest(method, "/server/administration/admins/manage", strings.NewReader(body))
 		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		req.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-		req.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, req)
 		return response
 	}
 	get := negotiatedTestRequest(http.MethodGet, "/server/administration/admins", nil)
 	get.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	get.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, get)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `action="/server/administration/admins/manage"`) || strings.Contains(page.Body.String(), "manage-target") {

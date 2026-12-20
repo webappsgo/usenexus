@@ -117,11 +117,11 @@ func (a *App) adminGeoIPSettingsPage(w http.ResponseWriter, r *http.Request) {
 		Username: admin.Username, AdminPath: a.configSnapshot().Server.AdminPath,
 		Theme: a.adminPreferenceTheme(r), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)),
 		Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)),
-		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r),
+		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r, a),
 		Enabled: settings.Enabled, DenyCountries: strings.Join(settings.DenyCountries, ", "),
 		AllowCountries: strings.Join(settings.AllowCountries, ", "), Presets: geoIPPresetRows(settings.Presets),
 	}
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil {
 		data.CSRF = cookie.Value
 	}
 	if r.Method == http.MethodPost {

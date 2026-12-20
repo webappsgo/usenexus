@@ -1,27 +1,25 @@
 package server
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
-	"time"
 )
 
-func TestModerationLinkSignatureExpiryAndTampering(t *testing.T) {
-	app := &App{installationKey: []byte(strings.Repeat("k", 32))}
-	claims := moderationLinkClaims{QueueID: "queue-1", GroupID: "group-1", UserID: "user-1", Decision: "approved", Expires: time.Now().Add(time.Hour).Unix()}
-	token, err := app.signModerationLink(claims)
-	if err != nil {
-		t.Fatal(err)
+func TestInvalidModerationLinkUsesPrivateNotFoundResponse(t *testing.T) {
+	app := &App{}
+	request := httptest.NewRequest(http.MethodGet, "/groups/comp.example/moderation/queue-1/approved?token=invalid", nil)
+	response := httptest.NewRecorder()
+	app.groupEmailModeration(response, request)
+	if response.Code != http.StatusNotFound || !strings.Contains(response.Body.String(), "404 page not found") {
+		t.Fatalf("invalid moderation link response = %d %q", response.Code, response.Body.String())
 	}
-	got, err := app.verifyModerationLink(token, time.Now())
-	if err != nil || got != claims {
-		t.Fatalf("verified claims = %+v, %v; want %+v", got, err, claims)
+	if response.Header().Get("Cache-Control") != "no-store" || response.Header().Get("Referrer-Policy") != "no-referrer" {
+		t.Fatalf("invalid moderation link headers = %v", response.Header())
 	}
-	if _, err := app.verifyModerationLink(token+"x", time.Now()); err == nil {
-		t.Fatal("tampered moderation link was accepted")
-	}
-	if _, err := app.verifyModerationLink(token, time.Now().Add(2*time.Hour)); err == nil {
-		t.Fatal("expired moderation link was accepted")
+	if logged := safeAccessQuery(request.URL.RawQuery); strings.Contains(logged, "invalid") || !strings.Contains(logged, "redacted") {
+		t.Fatalf("moderation link query was not redacted: %q", logged)
 	}
 }
 

@@ -295,7 +295,7 @@ func document(cfg Config) map[string]any {
 						"group": map[string]string{"type": "string"}, "create_group": map[string]string{"type": "boolean"},
 					},
 				}}}},
-				"responses": map[string]string{"200": "Import counts and errors, including peers", "422": "Invalid format or source options"},
+				"responses": map[string]string{"200": "Import counts, errors, and source-setting warnings, including peers", "422": "Invalid format or source options"},
 			}},
 			"/server/config/reload":        map[string]any{"post": map[string]any{"summary": "Reload the server configuration", "security": []map[string][]string{{"adminSession": {}}, {"adminBearer": {}}}, "responses": map[string]string{"200": "Configuration reload result", "422": "Configuration validation failed"}}},
 			webhooksAPIPath:                map[string]any{"get": map[string]any{"summary": "List webhook endpoints", "security": []map[string][]string{{"adminSession": {}}, {"adminBearer": {}}}, "responses": map[string]string{"200": "Webhook endpoints with secrets redacted"}}, "post": map[string]any{"summary": "Create a webhook endpoint", "security": []map[string][]string{{"adminSession": {}}, {"adminBearer": {}}}, "responses": map[string]string{"201": "Webhook created"}}},
@@ -610,6 +610,7 @@ func document(cfg Config) map[string]any {
 	addOperation("/server/metrics/loki", "get", "Read Loki delivery status", "Non-secret Loki sink delivery state", []map[string][]string{{"metricsLokiBearer": {}}}, map[string]string{"401": "Valid Loki metrics token required", "403": "Metrics service disabled"})
 	addOperation(adminPath+"/setup", "get", "Read setup wizard status", "Current step and per-step done or pending status; an unacknowledged token step remains pending", setupSecurity, map[string]string{"401": "Valid setup Bearer token required"})
 	addOperation(adminPath+"/setup/verify", "post", "Verify the one-time setup credential", "Setup credential accepted", setupSecurity, map[string]string{"401": "Invalid setup credential"})
+	addOperation(adminPath+"/setup/recovery", "post", "Recover primary administrator credentials", "New profile token returned once", setupSecurity, map[string]string{"401": "Invalid setup credential", "409": "Credential recovery is not pending", "422": "Password does not meet policy"})
 	addOperation(adminPath+"/setup/account", "post", "Create the primary administrator account", "Administrator account created", setupSecurity, map[string]string{"409": "Setup step is out of order", "422": "Invalid administrator details"})
 	addOperation(adminPath+"/setup/token", "post", "Create the administrator API token", "One-time API token and next wizard step", setupSecurity, map[string]string{"409": "Setup step is out of order"})
 	addOperation(adminPath+"/setup/config", "post", "Save initial server configuration", "Server configuration saved", setupSecurity, map[string]string{"409": "Setup step is out of order", "422": "Invalid configuration"})
@@ -635,6 +636,11 @@ func document(cfg Config) map[string]any {
 	addOperation(adminPath+"/logs/{type}", "get", "Read a server log", "Log entries for the requested log type", adminSecurity, map[string]string{"401": "Administrator authentication required", "404": "Log type not found"})
 	addOperation(adminPath+"/logs/{type}", "delete", "Clear a server log", "Log cleared", adminSecurity, map[string]string{"401": "Administrator authentication required", "404": "Log type not found", "422": "Log type cannot be cleared"})
 	addOperation(adminPath+"/logs/{type}/download", "get", "Download a server log", "Log file download", adminSecurity, map[string]string{"401": "Administrator authentication required", "404": "Log type not found"})
+	addOperation(adminPath+"/logs/settings", "get", "Read log format and syslog settings", "Validated log settings and allowed formats", adminSecurity, map[string]string{"401": "Administrator authentication required"})
+	addOperation(adminPath+"/logs/settings", "patch", "Update log format and syslog settings", "Settings applied by hot reload and audited", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Invalid log settings"})
+	addOperation(adminPath+"/logs/{type}/export", "get", "Export a filtered server log", "Bounded text, CEF or NDJSON attachment", adminSecurity, map[string]string{"401": "Administrator authentication required", "404": "Log type not found", "413": "Export exceeds 100 MiB", "422": "Invalid filters or format"})
+	addOperation(adminPath+"/logs/security/fail2ban", "get", "Generate Fail2ban rules", "Filter and jail text for operator installation", adminSecurity, map[string]string{"401": "Administrator authentication required", "409": "Fail2ban format is not selected"})
+	addOperation(adminPath+"/logs/test-format", "post", "Render a sample log entry", "Deterministic sample without writing or contacting a sink", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Invalid kind, format or custom template"})
 	addOperation(adminPath+"/users", "post", "Create an activated regular-user account", "Creates a pending account and returns a one-time activation URL only when email delivery is unavailable", adminSecurity, map[string]string{"401": "Administrator authentication required", "409": "Username or email is already in use", "422": "Invalid account details", "503": "Public activation origin is not configured"})
 	adminAPIPath := adminPath
 	addOperation(adminPath+"/{admin_username}/profile/security/sessions", "get", "List the signed-in administrator's active sessions", "Session metadata with opaque IDs and a current-session marker; never returns credentials", adminSecurity, map[string]string{"401": "Administrator authentication required", "404": "Administrator account not found"})
@@ -769,6 +775,8 @@ func document(cfg Config) map[string]any {
 	}
 	addOperation(adminPath+"/settings", "get", "Read server settings", "Editable server settings with secrets redacted", adminSecurity, map[string]string{"401": "Administrator authentication required"})
 	addOperation(adminPath+"/settings", "patch", "Update server settings", "Server settings saved with reload status", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Invalid settings"})
+	addOperation(adminPath+"/settings/database", "put", "Save database connection settings", "Settings take effect after restart; credentials are write-only", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Invalid database settings", "503": "Settings could not be saved"})
+	addOperation(adminPath+"/settings/database/test", "post", "Test database connection settings", "Tests a submitted connection without saving it", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Connection test failed"})
 	addOperation(adminPath+"/status", "get", "Read detailed server status", "Admin-only operational status and component checks", adminSecurity, map[string]string{"401": "Administrator authentication required"})
 	addOperation(adminPath+"/stats", "get", "Read server statistics", "Request, uptime, connection, and database-pool statistics", adminSecurity, map[string]string{"401": "Administrator authentication required"})
 	addOperation(adminPath+"/admins/count", "get", "Read the aggregate administrator count", "Total administrator count without account details", adminSecurity, map[string]string{"401": "Administrator authentication required"})
@@ -855,7 +863,6 @@ func document(cfg Config) map[string]any {
 	addOperation(adminPath+"/web/security", "patch", "Update security.txt settings", "Security.txt settings saved", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Invalid security.txt settings"})
 	addOperation(adminPath+"/web/security/preview", "get", "Preview security.txt", "Rendered security.txt content", adminSecurity, map[string]string{"401": "Administrator authentication required"})
 	addOperation(adminPath+"/web/well-known", "get", "Read well-known resource settings", "Well-known resource settings", adminSecurity, map[string]string{"401": "Administrator authentication required"})
-	addOperation(adminPath+"/web/well-known", "patch", "Update well-known resource settings", "Well-known resource settings saved", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Invalid well-known settings"})
 	addOperation(adminPath+"/web/well-known/preview/{name}", "get", "Preview a well-known resource", "Rendered resource content", adminSecurity, map[string]string{"401": "Administrator authentication required", "404": "Resource not found"})
 	addOperation(adminPath+"/{admin_username}/preferences", "get", "Read administrator preferences", "Administrator preferences", adminSecurity, map[string]string{"401": "Administrator authentication required"})
 	addOperation(adminPath+"/{admin_username}/preferences", "patch", "Update administrator preferences", "Administrator preferences saved", adminSecurity, map[string]string{"401": "Administrator authentication required", "422": "Invalid preferences"})
@@ -1122,7 +1129,7 @@ var graphqlDataSchemas = map[string]map[string]any{
 	"/orgs/{slug}/repos":       graphqlArray(graphqlObject(map[string]any{"name": graphqlString(), "description": graphqlString(), "url": graphqlString(), "stars": graphqlInteger()})),
 	"/server/about":            graphqlObject(map[string]any{"title": graphqlString(), "content": graphqlString(), "format": graphqlString()}),
 	"/server/auth/ldap":        graphqlArray(graphqlObject(map[string]any{"id": graphqlString(), "name": graphqlString()}, "id", "name")),
-	"/server/dpo":              graphqlObject(map[string]any{"name": graphqlString(), "email": graphqlString(), "privacy_url": graphqlString()}),
+	"/server/dpo":              graphqlObject(map[string]any{"name": graphqlString(), "email": graphqlString(), "privacy_url": map[string]any{"type": []string{"string", "null"}}}),
 	"/server/healthz": graphqlObject(map[string]any{
 		"project": graphqlObject(map[string]any{"name": graphqlString(), "tagline": graphqlString(), "description": graphqlString()}),
 		"status":  graphqlString(), "degraded_reasons": graphqlArray(graphqlString()), "pending_restart": graphqlBoolean(), "restart_reason": graphqlArray(graphqlString()),

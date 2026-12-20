@@ -13,16 +13,16 @@ import (
 func TestActivationPublicOriginUsesConfiguredValuesAndRejectsRequestHost(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/administration/users", nil)
 	request.Host = "attacker.invalid"
-	if validActivationRequestHost(request, "example.test") {
+	if validActivationRequestHost(request, "example.com") {
 		t.Fatal("request host outside the configured domain was accepted")
 	}
-	if _, err := activationPublicOrigin("http://news.example.test/path", "example.test", request, false); err == nil {
+	if _, err := activationPublicOrigin("http://news.example.com/path", "example.com", request, false); err == nil {
 		t.Fatal("clearnet origin with HTTP and path was accepted")
 	}
 	if _, err := activationPublicOrigin("", "", request, false); err == nil {
 		t.Fatal("missing public origin and DOMAIN fallback were accepted")
 	}
-	if got, err := activationPublicOrigin("https://news.example.test", "example.test", request, false); err != nil || got != "https://news.example.test" {
+	if got, err := activationPublicOrigin("https://news.example.com", "example.com", request, false); err != nil || got != "https://news.example.com" {
 		t.Fatalf("configured public origin = %q, %v", got, err)
 	}
 }
@@ -62,7 +62,7 @@ func TestSensitiveLinkResponsesAreNotCachedOrReferred(t *testing.T) {
 }
 
 func TestAdminCanCreateAndActivateUserWithoutJavaScript(t *testing.T) {
-	t.Setenv("DOMAIN", "example.test")
+	t.Setenv("DOMAIN", "example.com")
 	t.Setenv("PUBLIC_ORIGIN", "")
 	app := newPreferenceTestApp(t)
 	ctx := context.Background()
@@ -70,7 +70,7 @@ func TestAdminCanCreateAndActivateUserWithoutJavaScript(t *testing.T) {
 	createModerationAdminToken(t, app, adminToken)
 
 	createRequest := httptest.NewRequest(http.MethodPost, "/api/v1/server/administration/users", strings.NewReader(`{"username":"activation-user","email":"activation@example.test","role":"user"}`))
-	createRequest.Host = "example.test"
+	createRequest.Host = "example.com"
 	createRequest.Header.Set("Content-Type", "application/json")
 	createRequest.Header.Set("Authorization", "Bearer "+adminToken)
 	createResponse := httptest.NewRecorder()
@@ -84,7 +84,7 @@ func TestAdminCanCreateAndActivateUserWithoutJavaScript(t *testing.T) {
 	if err := json.Unmarshal(createResponse.Body.Bytes(), &created); err != nil {
 		t.Fatal(err)
 	}
-	if created.Data.Status != "pending_activation" || created.Data.Delivery != "unavailable" || created.Data.ActivationURL == nil || !strings.HasPrefix(*created.Data.ActivationURL, "https://example.test/server/auth/activate/") {
+	if created.Data.Status != "pending_activation" || created.Data.Delivery != "unavailable" || created.Data.ActivationURL == nil || !strings.HasPrefix(*created.Data.ActivationURL, "https://example.com/server/auth/activate/") {
 		t.Fatalf("created activation response = %+v", created.Data)
 	}
 	activationURL, err := url.Parse(*created.Data.ActivationURL)
@@ -147,7 +147,7 @@ func TestAdminCreateRequiresConfiguredActivationOriginBeforeCreatingUser(t *test
 	createModerationAdminToken(t, app, adminToken)
 
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/administration/users", strings.NewReader(`{"username":"no-origin-user","email":"no-origin@example.test"}`))
-	request.Host = "example.test"
+	request.Host = "example.com"
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+adminToken)
 	response := httptest.NewRecorder()

@@ -42,7 +42,7 @@ func TestAdminSecurityAPITOTPSetupDisableAndRecoveryKeyRotation(t *testing.T) {
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-CSRF-Token", csrfToken)
 		request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		return response

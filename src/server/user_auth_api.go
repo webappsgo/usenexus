@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
@@ -20,7 +19,7 @@ import (
 func (a *App) userLogoutAPI(w http.ResponseWriter, r *http.Request) {
 	fields := strings.Fields(r.Header.Get("Authorization"))
 	if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") || len(fields[1]) > 128 {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A valid Bearer token is required.")
+		writeBearerUnauthorized(w, r, "A valid Bearer token is required.")
 		return
 	}
 	rawToken := fields[1]
@@ -29,7 +28,7 @@ func (a *App) userLogoutAPI(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(rawToken, userTokenPrefix):
 		token, err := a.Store.UserAPITokenByHash(r.Context(), tokenHash, time.Now())
 		if err != nil {
-			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A valid Bearer token is required.")
+			writeBearerUnauthorized(w, r, "A valid Bearer token is required.")
 			return
 		}
 		if err := a.Store.RevokeUserAPIToken(r.Context(), token.UserID, token.ID); err != nil {
@@ -40,7 +39,7 @@ func (a *App) userLogoutAPI(w http.ResponseWriter, r *http.Request) {
 	case strings.HasPrefix(rawToken, "adm_"):
 		token, err := a.Store.AdminAPITokenByHash(r.Context(), tokenHash, time.Now())
 		if err != nil {
-			writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A valid Bearer token is required.")
+			writeBearerUnauthorized(w, r, "A valid Bearer token is required.")
 			return
 		}
 		if err := a.Store.RevokeAdminAPIToken(r.Context(), token.ID); err != nil {
@@ -49,7 +48,7 @@ func (a *App) userLogoutAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		a.recordAudit(r, audit.Entry{Event: "admin.logout", Category: "authentication", Severity: "info", Actor: audit.Actor{Type: "admin", ID: token.AdminID}, Target: map[string]any{"type": "api_token", "id": token.TokenPrefix}, Details: map[string]any{"method": "api"}, Result: "success"})
 	default:
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A valid Bearer token is required.")
+		writeBearerUnauthorized(w, r, "A valid Bearer token is required.")
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"logged_out": true}})
@@ -57,7 +56,7 @@ func (a *App) userLogoutAPI(w http.ResponseWriter, r *http.Request) {
 
 type userPasswordResetAPIInput struct {
 	Token    string `json:"token"`
-	Password string `json:"password"`
+	Password string `json:"password" secret:"true"`
 }
 
 type userEmailVerificationAPIInput struct {
@@ -71,7 +70,7 @@ type userUsernameForgotAPIInput struct {
 type userRegisterAPIInput struct {
 	Username string `json:"username"`
 	Email    string `json:"email"`
-	Password string `json:"password"`
+	Password string `json:"password" secret:"true"`
 }
 
 type userPasswordForgotAPIInput struct {
@@ -125,12 +124,18 @@ func (a *App) sendPasswordResetEmail(r *http.Request, user store.User) {
 	if !a.emailConfigured() {
 		return
 	}
+	link, absolute := a.BuildAbsoluteURL(r, "/server/auth/password/reset/")
+	fqdn := a.requestFQDN(r)
+	if !absolute || fqdn == "" {
+		a.warnMissingPublicOrigin(r, "password reset email")
+		return
+	}
 	raw, err := service.NewSecret(32)
 	if err != nil {
 		a.Logger.Warn("create password reset token failed")
 		return
 	}
-	resetTTL, err := time.ParseDuration(a.configSnapshot().Auth.PasswordResetTTL)
+	resetTTL, err := time.ParseDuration(a.configSnapshot().Users.PasswordResetTTL)
 	if err != nil || resetTTL <= 0 {
 		a.Logger.Error("password reset expiration is invalid")
 		return
@@ -139,12 +144,9 @@ func (a *App) sendPasswordResetEmail(r *http.Request, user store.User) {
 		a.Logger.Warn("create password reset record failed")
 		return
 	}
-	fqdn := a.requestFQDN(r)
-	link := a.publicURL(r, "/server/auth/password/reset/"+raw)
-	if fqdn == "" || link == "" {
-		return
-	}
-	message, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("password_reset", link, user.Email, user.Username, "usenexus", a.publicURL(r, "/"), fqdn, emailExpiryLabel(resetTTL.String()), a.clientIP(r))
+	link += raw
+	appURL, _ := a.BuildAbsoluteURL(r, "/")
+	message, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("password_reset", link, user.Email, user.Username, "usenexus", appURL, fqdn, emailExpiryLabel(resetTTL.String()), a.clientIP(r))
 	if err != nil {
 		a.Logger.Warn("render password reset email failed")
 		return
@@ -191,6 +193,13 @@ func (a *App) userRegisterAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	verifyEmail := a.configSnapshot().Users.RequireEmailVerification && a.emailConfigured()
+	if verifyEmail {
+		if _, ok := a.BuildAbsoluteURL(r, "/"); !ok {
+			a.warnMissingPublicOrigin(r, "registration verification email")
+			writeAPIError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Registration verification is temporarily unavailable.")
+			return
+		}
+	}
 	user := store.User{Username: input.Username, Email: input.Email, DisplayName: input.Username, PasswordHash: passwordHash, Verified: !verifyEmail, Timezone: "UTC", Role: "user"}
 	if err := a.Store.CreateUser(r.Context(), user); err != nil {
 		writeAPIError(w, http.StatusConflict, "CONFLICT", "Unable to complete registration.")
@@ -218,14 +227,15 @@ func (a *App) sendUserVerificationEmail(r *http.Request, user store.User) error 
 		return err
 	}
 	fqdn := a.requestFQDN(r)
-	link := a.publicURL(r, "/server/auth/verify/"+raw)
-	if link == "" || fqdn == "" {
+	link, absolute := a.BuildAbsoluteURL(r, "/server/auth/verify/"+raw)
+	if !absolute || fqdn == "" {
 		return errors.New("public verification origin is unavailable")
 	}
-	if err := a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: service.HashToken(raw), UserID: user.ID, Email: user.Email, EmailType: "account", ExpiresAt: time.Now().Add(48 * time.Hour)}); err != nil {
+	if err := a.Store.CreateUserEmailVerification(r.Context(), store.UserEmailVerification{TokenHash: service.HashToken(raw), UserID: user.ID, Email: user.Email, EmailType: "account", ExpiresAt: time.Now().Add(a.emailVerificationTTL())}); err != nil {
 		return err
 	}
-	message, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("email_verify", link, user.Email, user.Username, "usenexus", a.publicURL(r, "/"), fqdn, "48 hours", a.clientIP(r))
+	appURL, _ := a.BuildAbsoluteURL(r, "/")
+	message, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("email_verify", link, user.Email, user.Username, "usenexus", appURL, fqdn, emailExpiryLabel(a.configSnapshot().Users.Registration.EmailVerifyTTL), a.clientIP(r))
 	if err != nil {
 		return err
 	}
@@ -234,7 +244,7 @@ func (a *App) sendUserVerificationEmail(r *http.Request, user store.User) error 
 }
 
 type userActivationAPIInput struct {
-	Password string `json:"password"`
+	Password string `json:"password" secret:"true"`
 }
 
 func (a *App) userActivationAPI(w http.ResponseWriter, r *http.Request) {
@@ -305,7 +315,7 @@ func (a *App) userInviteAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Email    string `json:"email"`
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 	}
 	if err := decodeUserAuthJSON(w, r, &input, 8192); err != nil || !validUserEmail(strings.ToLower(strings.TrimSpace(input.Email))) || len(input.Password) < 12 || len(input.Password) > 1024 {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid account activation details.")
@@ -453,7 +463,7 @@ func (a *App) userPasswordResetAPI(w http.ResponseWriter, r *http.Request) {
 
 func decodeUserAuthJSON(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
 	r.Body = http.MaxBytesReader(w, r.Body, limit)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err
@@ -465,5 +475,5 @@ func decodeUserAuthJSON(w http.ResponseWriter, r *http.Request, target any, limi
 		}
 		return err
 	}
-	return nil
+	return normalizeRequestModel(target)
 }

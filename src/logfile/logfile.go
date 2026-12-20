@@ -72,6 +72,12 @@ func NewWithSecrets(directory string, settings config.ServerLogsConfig, secrets 
 		if !item.enabled {
 			continue
 		}
+		if item.name == "access.log" && settings.Access.Filename != "" {
+			item.name = settings.Access.Filename
+		}
+		if item.name == "error.log" && settings.Error.Filename != "" {
+			item.name = settings.Error.Filename
+		}
 		if item.settings.Rotate == "" {
 			item.settings.Rotate = settings.Defaults.Rotate
 		}
@@ -81,6 +87,7 @@ func NewWithSecrets(directory string, settings config.ServerLogsConfig, secrets 
 		if item.settings.Custom == "" {
 			item.settings.Custom = settings.Defaults.Custom
 		}
+		item.settings.Compress = settings.Defaults.Compress
 		file, err := openLogFile(absolute, item.name)
 		if err != nil {
 			_ = files.Close()

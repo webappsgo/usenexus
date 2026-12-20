@@ -94,7 +94,7 @@ func TestRegisteredServerPagesHandleAuthenticatedRequests(t *testing.T) {
 			request.AddCookie(cookie)
 		}
 		request.AddCookie(&http.Cookie{Name: "user_session", Value: userSession})
-		request.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: userCSRF})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: userCSRF})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		if response.Code >= http.StatusInternalServerError && response.Code != http.StatusServiceUnavailable {
@@ -113,7 +113,7 @@ func TestRegisteredServerPagesHandleAuthenticatedRequests(t *testing.T) {
 				return
 			}
 			if adminPage {
-				checkAdminPageConformance(t, response.Body.String())
+				checkAdminPageConformance(t, path, response.Body.String())
 				return
 			}
 			checkPublicPageConformance(t, app.router, path, response.Body.String())
@@ -121,7 +121,7 @@ func TestRegisteredServerPagesHandleAuthenticatedRequests(t *testing.T) {
 	}
 	adminCSRF := ""
 	for _, cookie := range adminCookies {
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			adminCSRF = cookie.Value
 		}
 	}
@@ -150,7 +150,7 @@ func TestRegisteredServerPagesHandleAuthenticatedRequests(t *testing.T) {
 			request.AddCookie(cookie)
 		}
 		request.AddCookie(&http.Cookie{Name: "user_session", Value: userSession})
-		request.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: userCSRF})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: userCSRF})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		if response.Code >= http.StatusInternalServerError && response.Code != http.StatusServiceUnavailable {
@@ -161,7 +161,7 @@ func TestRegisteredServerPagesHandleAuthenticatedRequests(t *testing.T) {
 
 func checkThemedErrorPageConformance(t *testing.T, body string) {
 	t.Helper()
-	for _, marker := range []string{`class="site-header"`, `class="site-main"`, `class="site-footer"`, `id="main-navigation"`, `href="/static/css/runtime.css?v=`, `id="toast-container"`, `href="/"`} {
+	for _, marker := range []string{`class="site-header"`, `class="site-main"`, `class="site-footer"`, `id="navigation"`, `href="/static/css/runtime.css?v=`, `id="toast-container"`, `href="/"`} {
 		if !strings.Contains(body, marker) {
 			t.Errorf("themed error page omitted %q", marker)
 		}
@@ -207,6 +207,7 @@ func TestRegisteredAPIEndpointsHandleAllDeclaredMethods(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg := config.Default()
+	cfg.Server.PublicOrigin = "https://usenexus.example.com"
 	app := New(cfg, database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 	configRoot := t.TempDir()
 	configPath, err := config.EnsureFile(filepath.Join(configRoot, "config"))

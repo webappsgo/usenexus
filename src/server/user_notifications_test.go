@@ -51,7 +51,7 @@ func TestUserNotificationCenterAndOwnerScopedActions(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrfToken := "notice-owner-session", "notice-owner-csrf"
+	sessionToken, csrfToken := "notice-owner-session", signedTestCSRF(t, database)
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: owner.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -67,7 +67,7 @@ func TestUserNotificationCenterAndOwnerScopedActions(t *testing.T) {
 	}
 	pageRequest := negotiatedTestRequest(http.MethodGet, "/users/notifications", nil)
 	pageRequest.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	pageRequest.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	pageRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, pageRequest)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Owner notice") || strings.Contains(page.Body.String(), "Other notice") || !strings.Contains(page.Body.String(), `class="notification-bell"`) || !strings.Contains(page.Body.String(), "1 unread") || !strings.Contains(page.Body.String(), `class="badge badge-error badge-sm"`) {
@@ -77,7 +77,7 @@ func TestUserNotificationCenterAndOwnerScopedActions(t *testing.T) {
 	mark := negotiatedTestRequest(http.MethodPost, "/users/notifications/"+ownerNotice.ID+"/read", strings.NewReader("csrf_token="+url.QueryEscape(csrfToken)))
 	mark.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	mark.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	mark.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	mark.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	marked := httptest.NewRecorder()
 	app.Handler().ServeHTTP(marked, mark)
 	if marked.Code != http.StatusSeeOther {
@@ -85,7 +85,7 @@ func TestUserNotificationCenterAndOwnerScopedActions(t *testing.T) {
 	}
 	pageRequest = negotiatedTestRequest(http.MethodGet, "/users/notifications", nil)
 	pageRequest.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	pageRequest.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	pageRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	page = httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, pageRequest)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `class="notification-bell"`) || strings.Contains(page.Body.String(), `class="badge badge-error badge-sm"`) {
@@ -94,7 +94,7 @@ func TestUserNotificationCenterAndOwnerScopedActions(t *testing.T) {
 	mark = negotiatedTestRequest(http.MethodPost, "/users/notifications/"+otherNotice.ID+"/read", strings.NewReader("csrf_token="+url.QueryEscape(csrfToken)))
 	mark.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	mark.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	mark.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	mark.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	marked = httptest.NewRecorder()
 	app.Handler().ServeHTTP(marked, mark)
 	if marked.Code != http.StatusNotFound {
@@ -163,7 +163,7 @@ func TestUserNotificationPreferencePageAndAPIBindEventChannels(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrfToken, apiToken := "notification-prefs-session", "notification-prefs-csrf", "usr_notification-prefs-token"
+	sessionToken, csrfToken, apiToken := "notification-prefs-session", signedTestCSRF(t, database), "usr_notification-prefs-token"
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -173,7 +173,7 @@ func TestUserNotificationPreferencePageAndAPIBindEventChannels(t *testing.T) {
 	app := New(config.Default(), database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 	pageRequest := negotiatedTestRequest(http.MethodGet, "/users/settings/notifications", nil)
 	pageRequest.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	pageRequest.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	pageRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, pageRequest)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Security notifications") || !strings.Contains(page.Body.String(), "API token created") || strings.Contains(page.Body.String(), "email_mentions") || strings.Contains(page.Body.String(), "email_digest") {
@@ -191,7 +191,7 @@ func TestUserNotificationPreferencePageAndAPIBindEventChannels(t *testing.T) {
 	formRequest := negotiatedTestRequest(http.MethodPost, "/users/settings/notifications", strings.NewReader(form.Encode()))
 	formRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	formRequest.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	formRequest.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	formRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	formResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(formResponse, formRequest)
 	if formResponse.Code != http.StatusSeeOther {

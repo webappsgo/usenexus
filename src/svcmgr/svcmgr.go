@@ -254,7 +254,10 @@ func runServiceCommand(operation string) error {
 		return err
 	}
 	if operation == "install" {
-		resolved := servicePaths(manager)
+		resolved, err := servicePaths(manager)
+		if err != nil {
+			return err
+		}
 		if !manager.user && manager.init != "windows" {
 			if _, err := serverruntime.PrepareServiceInstall(serverruntime.Options{ConfigDir: resolved.Config, DataDir: resolved.Data, DatabasePath: resolved.DB, SpoolDir: resolved.Spool, CacheDir: resolved.Cache, LogDir: resolved.Logs, BackupDir: resolved.Backup}); err != nil {
 				return err
@@ -310,7 +313,10 @@ func runServiceCommand(operation string) error {
 				return err
 			}
 		}
-		resolved := servicePaths(manager)
+		resolved, err := servicePaths(manager)
+		if err != nil {
+			return err
+		}
 		for _, dir := range uniquePaths(resolved.Config, resolved.Data, resolved.Cache, resolved.Logs, resolved.Backup) {
 			if err := safeRemovalPath(dir); err != nil {
 				return err
@@ -375,7 +381,10 @@ func installService(manager serviceManager) error {
 		if err := os.MkdirAll(filepath.Dir(manager.unit), 0755); err != nil {
 			return err
 		}
-		resolved := servicePaths(manager)
+		resolved, err := servicePaths(manager)
+		if err != nil {
+			return err
+		}
 		runtimeDir := filepath.Dir(servicePIDFile)
 		if manager.user {
 			runtimeDir = filepath.Join(resolved.Data, "run")
@@ -422,7 +431,10 @@ func installService(manager serviceManager) error {
 		}
 		return runServiceCmd("systemctl", args...)
 	}
-	resolved := servicePaths(manager)
+	resolved, err := servicePaths(manager)
+	if err != nil {
+		return err
+	}
 	runtimeDir := filepath.Join(resolved.Data, "run")
 	logFile := filepath.Join(resolved.Logs, "server.log")
 	if manager.init == "openrc" {
@@ -529,12 +541,12 @@ func systemdEscapePath(path string) string {
 }
 
 func serviceExecArgs(binary string, resolved paths.Paths) []string {
-	return []string{binary, "--config=" + resolved.Config, "--data=" + resolved.Data, "--db-dir=" + resolved.DB, "--spool-dir=" + resolved.Spool, "--cache=" + resolved.Cache, "--log=" + resolved.Logs, "--backup=" + resolved.Backup}
+	return []string{binary, "--config=" + resolved.Config, "--data=" + resolved.Data, "--cache=" + resolved.Cache, "--log=" + resolved.Logs, "--backup=" + resolved.Backup}
 }
 
-func servicePaths(manager serviceManager) paths.Paths {
+func servicePaths(manager serviceManager) (paths.Paths, error) {
 	if manager.init != "windows" {
-		return paths.Resolve()
+		return paths.Validate(paths.Resolve())
 	}
 	base := os.Getenv("ProgramData")
 	if base == "" {
@@ -542,7 +554,7 @@ func servicePaths(manager serviceManager) paths.Paths {
 	}
 	base = filepath.Join(base, "webappsgo", "usenexus")
 	data := filepath.Join(base, "data")
-	return paths.Paths{Config: filepath.Join(base, "config"), Data: data, DB: filepath.Join(data, "db"), Spool: filepath.Join(data, "spool"), Cache: filepath.Join(base, "cache"), Logs: filepath.Join(base, "logs"), Backup: filepath.Join(base, "backups")}
+	return paths.Validate(paths.Paths{Config: filepath.Join(base, "config"), Data: data, DB: filepath.Join(data, "db"), Spool: filepath.Join(data, "spool"), Cache: filepath.Join(base, "cache"), Logs: filepath.Join(base, "logs"), Backup: filepath.Join(base, "backups")})
 }
 
 func systemdEscapeCommand(args ...string) string {

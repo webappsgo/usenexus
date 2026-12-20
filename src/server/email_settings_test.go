@@ -193,7 +193,7 @@ func TestAdminEmailSettingsPageRequiresSessionAndRendersSettings(t *testing.T) {
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	body := response.Body.String()
-	if response.Code != http.StatusOK || !strings.Contains(body, "Email and SMTP settings") || !strings.Contains(body, `<div class="form-group"><label for="smtp_host">`) || !strings.Contains(body, `<input class="input" id="smtp_host"`) || !strings.Contains(body, `<label class="check"><input type="checkbox"`) || !strings.Contains(body, `<button class="btn btn-primary" name="action" value="save"`) || !strings.Contains(body, `<button class="btn btn-secondary" name="action" value="test"`) {
+	if response.Code != http.StatusOK || !strings.Contains(body, "Email and SMTP settings") || !strings.Contains(body, `<div class="form-group"><label for="smtp_host">`) || !strings.Contains(body, `<input class="input" id="smtp_host"`) || !strings.Contains(body, `id="trusted_networks" name="trusted_networks"`) || !strings.Contains(body, `id="mx_mode" name="mx_mode"`) || !strings.Contains(body, `id="submission_port" name="submission_port"`) || !strings.Contains(body, `<label class="check"><input type="checkbox"`) || !strings.Contains(body, `<button class="btn btn-primary" name="action" value="save"`) || !strings.Contains(body, `<button class="btn btn-secondary" name="action" value="test"`) {
 		t.Fatalf("settings page returned %d: %s", response.Code, response.Body.String())
 	}
 }

@@ -42,6 +42,55 @@ func TestRecoverPendingFinalizesMatchingReadinessMarker(t *testing.T) {
 	}
 }
 
+func TestRootConsumesServiceAttemptOwnedByDataDirectoryAccount(t *testing.T) {
+	if os.Geteuid() != 0 {
+		t.Skip("system-service marker ownership requires root")
+	}
+	dataDir := t.TempDir()
+	if err := os.Mkdir(filepath.Join(dataDir, "update"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	currentPath := filepath.Join(t.TempDir(), "usenexus")
+	if err := os.WriteFile(currentPath, []byte("previous"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	candidatePath := filepath.Join(t.TempDir(), "candidate")
+	if err := os.WriteFile(candidatePath, []byte("candidate"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	if err := replaceBinaryWithPending(currentPath, candidatePath, "v1.0.0", "v1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	client := NewClient()
+	if err := client.WriteUnixServiceAttempt(dataDir, "v1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	consumed, err := client.ConsumeUnixUserAttempt(dataDir, currentPath, "v1.1.0")
+	if err != nil || !consumed {
+		t.Fatalf("consume system-service marker = %t, %v; want true", consumed, err)
+	}
+	marker := UpdateAttemptEnvironmentName(client.ProjectName)
+	t.Setenv(marker, "v1.1.0")
+	if result, err := client.RecoverPending(dataDir, currentPath, "v1.1.0"); err != nil || result.Action != "" {
+		t.Fatalf("candidate startup recovery = %+v, %v; want pending candidate retained", result, err)
+	}
+	if err := client.WriteReadyMarker(dataDir, "v1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Unsetenv(marker); err != nil {
+		t.Fatal(err)
+	}
+	result, err := client.RecoverPending(dataDir, currentPath, "v1.1.0")
+	if err != nil || result.Action != "finalized" {
+		t.Fatalf("ready service recovery = %+v, %v; want finalized", result, err)
+	}
+	for _, name := range []string{"v1.1.0.attempt", "v1.1.0.attempt.consumed"} {
+		if _, err := os.Lstat(filepath.Join(dataDir, "update", name)); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("completed service marker %s remains: %v", name, err)
+		}
+	}
+}
+
 func TestRecoverPendingRollsBackWithoutReadinessMarker(t *testing.T) {
 	dataDir := t.TempDir()
 	if err := os.Mkdir(filepath.Join(dataDir, "update"), 0700); err != nil {

@@ -30,6 +30,53 @@ func TestIPLookupServicesUseRequiredHTTPOrder(t *testing.T) {
 	}
 }
 
+func TestIsPublicRoutableIPRejectsSpecialUseRanges(t *testing.T) {
+	for _, value := range []string{
+		"10.1.2.3", "172.16.1.2", "192.168.1.2", "127.0.0.1", "169.254.1.2",
+		"100.64.0.1", "0.0.0.0", "224.0.0.1", "::", "::1", "fe80::1", "fc00::1", "ff02::1",
+	} {
+		if isPublicRoutableIP(net.ParseIP(value)) {
+			t.Errorf("isPublicRoutableIP(%q) = true, want false", value)
+		}
+	}
+	for _, value := range []string{"8.8.8.8", "2001:4860:4860::8888"} {
+		if !isPublicRoutableIP(net.ParseIP(value)) {
+			t.Errorf("isPublicRoutableIP(%q) = false, want true", value)
+		}
+	}
+	if isPublicRoutableIP(nil) {
+		t.Fatal("nil address was considered publicly routable")
+	}
+}
+
+func TestPublicIPFallbackPrefersIPv6ThenUsesIPv4(t *testing.T) {
+	app := &App{publicIPs: publicIPInfo{IPv4: "8.8.8.8", IPv6: "2001:4860:4860::8888"}}
+	if got := app.publicIPFallback(); got != "2001:4860:4860::8888" {
+		t.Fatalf("public IP fallback = %q, want IPv6 before IPv4", got)
+	}
+	app.publicIPs.IPv6 = ""
+	if got := app.publicIPFallback(); got != "8.8.8.8" {
+		t.Fatalf("public IP fallback = %q, want IPv4 when IPv6 is unavailable", got)
+	}
+	app.publicIPs.IPv4 = "10.0.0.1"
+	if got := app.publicIPFallback(); got != "" {
+		t.Fatalf("public IP fallback = %q, want empty for a non-public address", got)
+	}
+}
+
+func TestPublicIPAddressesReturnsOnlyValidatedAddressesInFamilyOrder(t *testing.T) {
+	app := &App{publicIPs: publicIPInfo{IPv4: "8.8.8.8", IPv6: "2001:4860:4860::8888"}}
+	got := app.PublicIPAddresses()
+	want := []string{"8.8.8.8", "2001:4860:4860::8888"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Fatalf("public addresses = %#v, want %#v", got, want)
+	}
+	app.publicIPs.IPv4 = "127.0.0.1"
+	if got := strings.Join(app.PublicIPAddresses(), ","); got != want[1] {
+		t.Fatalf("invalid public address was retained: %q", got)
+	}
+}
+
 func TestDiscoverPublicIPsRequestsFamiliesInOrderAndStopsAtFirstAnswer(t *testing.T) {
 	var calls []string
 	result := discoverPublicIPsWith(context.Background(), func(_ context.Context, endpoint, network string) net.IP {

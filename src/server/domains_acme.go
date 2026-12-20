@@ -29,18 +29,12 @@ type encryptedACMECache struct {
 }
 
 func serverCertificateDomains(cfg config.ServerConfig) []string {
-	configured := cfg.SSL.LetsEncrypt.Domains
-	if len(configured) == 0 {
-		configured = append([]string(nil), domainListForMode(os.Getenv("DOMAIN"), cfg.Mode)...)
-		if cfg.FQDN != "" {
-			configured = append([]string{cfg.FQDN}, configured...)
-		}
-	}
+	configured := configuredServerCertificateDomains(cfg)
 	seen := make(map[string]struct{}, len(configured))
 	domains := make([]string, 0, len(configured))
 	for _, value := range configured {
 		host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(value), "."))
-		if host == "" {
+		if host == "" || !config.IsValidSSLHost(host) {
 			continue
 		}
 		if _, exists := seen[host]; exists {
@@ -50,6 +44,29 @@ func serverCertificateDomains(cfg config.ServerConfig) []string {
 		domains = append(domains, host)
 	}
 	return domains
+}
+
+func configuredServerCertificateDomains(cfg config.ServerConfig) []string {
+	configured := cfg.SSL.LetsEncrypt.Domains
+	if len(configured) == 0 {
+		configured = append([]string(nil), domainListForMode(os.Getenv("DOMAIN"), cfg.Mode)...)
+		if cfg.FQDN != "" {
+			configured = append([]string{cfg.FQDN}, configured...)
+		}
+	}
+	return configured
+}
+
+func (a *App) warnInvalidServerCertificateDomains(cfg config.ServerConfig) {
+	if a.Logger == nil {
+		return
+	}
+	for _, value := range configuredServerCertificateDomains(cfg) {
+		host := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(value), "."))
+		if host != "" && !config.IsValidSSLHost(host) {
+			a.Logger.Warn("skipping Let's Encrypt certificate request for a non-public host", "host", host)
+		}
+	}
 }
 
 func serverCertificatePrimaryDomain(cfg config.ServerConfig) string {
@@ -63,7 +80,7 @@ func serverCertificatePrimaryDomain(cfg config.ServerConfig) string {
 func (cache encryptedACMECache) key(key string) string { return cache.prefix + key }
 
 func (a *App) initCustomDomainACME() {
-	if len(a.installationKey) != 32 {
+	if len(a.installationSecret()) != 32 {
 		return
 	}
 	if err := a.validateServerDNSProvider(); err != nil {
@@ -93,6 +110,7 @@ func (a *App) initCustomDomainACME() {
 }
 
 func (a *App) newCustomDomainACMEManager(cfg config.Config) *autocert.Manager {
+	a.warnInvalidServerCertificateDomains(cfg.Server)
 	client := &acme.Client{DirectoryURL: autocert.DefaultACMEDirectory}
 	if cfg.Server.SSL.LetsEncrypt.Staging {
 		client.DirectoryURL = "https://acme-staging-v02.api.letsencrypt.org/directory"
@@ -179,7 +197,7 @@ func (a *App) customDomainTLSConfig() *tls.Config {
 				return nil, errors.New("custom domain is not active and verified")
 			}
 			if domain.SSLChallenge == "dns-01" && domain.SSLCertPEM != "" && !containsProtocol(hello.SupportedProtos, "acme-tls/1") {
-				certificate, certErr := a.customDomainCertificate(domain)
+				certificate, certErr := a.customDomainCertificate(hello.Context(), domain)
 				if certErr == nil {
 					return certificate, nil
 				}
@@ -226,7 +244,7 @@ func containsProtocol(protocols []string, wanted string) bool {
 	return false
 }
 
-func (a *App) customDomainCertificate(domain store.CustomDomain) (*tls.Certificate, error) {
+func (a *App) customDomainCertificate(ctx context.Context, domain store.CustomDomain) (*tls.Certificate, error) {
 	certCipher, err := base64.StdEncoding.DecodeString(domain.SSLCertPEM)
 	if err != nil {
 		return nil, err
@@ -235,11 +253,11 @@ func (a *App) customDomainCertificate(domain store.CustomDomain) (*tls.Certifica
 	if err != nil {
 		return nil, err
 	}
-	certPEM, err := service.DecryptSecret(a.installationKey, certCipher)
+	certPEM, _, err := a.decryptInstallationSecret(ctx, certCipher)
 	if err != nil {
 		return nil, err
 	}
-	keyPEM, err := service.DecryptSecret(a.installationKey, keyCipher)
+	keyPEM, _, err := a.decryptInstallationSecret(ctx, keyCipher)
 	if err != nil {
 		return nil, err
 	}
@@ -276,7 +294,7 @@ func (cache encryptedACMECache) Get(ctx context.Context, key string) ([]byte, er
 	if err != nil {
 		return nil, fmt.Errorf("read encrypted ACME cache: %w", err)
 	}
-	plaintext, err := service.DecryptSecret(cache.app.installationKey, ciphertext)
+	plaintext, _, err := cache.app.decryptInstallationSecret(ctx, ciphertext)
 	if err != nil {
 		return nil, fmt.Errorf("decrypt ACME cache: %w", err)
 	}

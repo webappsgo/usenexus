@@ -51,7 +51,7 @@ GO_DOCKER_RUN := timeout -k 30 $(DOCKER_TIMEOUT) docker run --rm --no-healthchec
 GO_DOCKER := $(GO_DOCKER_RUN) casjaysdev/go:latest
 
 .DEFAULT_GOAL := help
-.PHONY: build test release docker clean help
+.PHONY: build test release docker clean help license-report
 
 build: clean
 	@mkdir -p $(BINDIR) $(GO_CACHE) $(GO_BUILD) $(PROJECT_TMP_DIR)/runs
@@ -134,11 +134,16 @@ docker:
 
 test:
 	@mkdir -p $(GO_CACHE) $(GO_BUILD) $(PROJECT_TMP_DIR)/runs
-	@$(GO_DOCKER) sh -c 'set -eu; RUN_DIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/test-XXXXXX"); trap '\''rm -r -- "$$RUN_DIR"'\'' EXIT; mkdir -p "$$RUN_DIR/tmp" "$$RUN_DIR/generated-api"; export TMPDIR="$$RUN_DIR/tmp"; go mod download; go run ./src/swagger/cmd/generate -output "$$RUN_DIR/generated-api/openapi.json"; cmp src/swagger/openapi.json "$$RUN_DIR/generated-api/openapi.json"; go run ./src/graphql/cmd/generate -output "$$RUN_DIR/generated-api/schema.graphql"; cmp src/graphql/schema.graphql "$$RUN_DIR/generated-api/schema.graphql"; if [ -n "$(TEST_FILTER)" ]; then go test -v -run "$(TEST_FILTER)" $(TEST_PACKAGES); exit 0; fi; go vet ./...; staticcheck ./...; GOMEMLIMIT=4GiB govulncheck ./...; files=$$(gofmt -l src); if [ -n "$$files" ]; then echo "ERROR: Go files need gofmt:" >&2; echo "$$files" >&2; exit 1; fi; if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh; shfmt -d -i 2 -ci tests/*.sh; fi; for arch in amd64 arm64; do GOOS=windows GOARCH=$$arch go test -c -o "$$RUN_DIR/runtime-windows-$$arch.test.exe" ./src/runtime; done; mkdir -p "$$RUN_DIR/data"; go test -v -cover -coverpkg=./... ./... -args -test.gocoverdir="$$RUN_DIR/data"; go tool covdata textfmt -i="$$RUN_DIR/data" -o="$$RUN_DIR/coverage.out"; if [ "$(COVERAGE_DETAIL)" = "1" ]; then go tool cover -func="$$RUN_DIR/coverage.out"; fi; COVERAGE=$$(go tool cover -func="$$RUN_DIR/coverage.out" | awk '\''/^total:/ { gsub(/%/, "", $$3); print $$3 }'\''); echo "Coverage: $$COVERAGE%"; if ! awk -v coverage="$$COVERAGE" '\''BEGIN { exit !(coverage >= 60) }'\''; then echo "ERROR: Coverage is $$COVERAGE%, must be >= 60%" >&2; exit 1; fi; echo "Tests complete - Coverage: $$COVERAGE% (>= 60% required)"'
+	@$(GO_DOCKER) sh -c 'set -eu; RUN_DIR=$$(mktemp -d "$(PROJECT_TMP_DIR)/runs/test-XXXXXX"); trap '\''rm -r -- "$$RUN_DIR"'\'' EXIT; mkdir -p "$$RUN_DIR/tmp" "$$RUN_DIR/generated-api"; export TMPDIR="$$RUN_DIR/tmp"; go mod download; go run ./src/swagger/cmd/generate -output "$$RUN_DIR/generated-api/openapi.json"; cmp src/swagger/openapi.json "$$RUN_DIR/generated-api/openapi.json"; go run ./src/graphql/cmd/generate -output "$$RUN_DIR/generated-api/schema.graphql"; cmp src/graphql/schema.graphql "$$RUN_DIR/generated-api/schema.graphql"; if [ -n "$(TEST_FILTER)" ]; then go test -v -run "$(TEST_FILTER)" $(TEST_PACKAGES); exit 0; fi; ./scripts/verify-licenses.sh; go vet ./...; staticcheck ./...; GOMEMLIMIT=4GiB govulncheck ./...; files=$$(gofmt -l src); if [ -n "$$files" ]; then echo "ERROR: Go files need gofmt:" >&2; echo "$$files" >&2; exit 1; fi; if ls tests/*.sh scripts/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh scripts/*.sh; shfmt -d -i 2 -ci tests/*.sh scripts/*.sh; fi; for arch in amd64 arm64; do GOOS=windows GOARCH=$$arch go test -c -o "$$RUN_DIR/runtime-windows-$$arch.test.exe" ./src/runtime; done; mkdir -p "$$RUN_DIR/data"; go test -v -cover -coverpkg=./... ./... -args -test.gocoverdir="$$RUN_DIR/data"; go tool covdata textfmt -i="$$RUN_DIR/data" -o="$$RUN_DIR/coverage.out"; if [ "$(COVERAGE_DETAIL)" = "1" ]; then go tool cover -func="$$RUN_DIR/coverage.out"; fi; COVERAGE=$$(go tool cover -func="$$RUN_DIR/coverage.out" | awk '\''/^total:/ { gsub(/%/, "", $$3); print $$3 }'\''); echo "Coverage: $$COVERAGE%"; if ! awk -v coverage="$$COVERAGE" '\''BEGIN { exit !(coverage >= 60) }'\''; then echo "ERROR: Coverage is $$COVERAGE%, must be >= 60%" >&2; exit 1; fi; echo "Tests complete - Coverage: $$COVERAGE% (>= 60% required)"'
 	@if [ -z "$(TEST_FILTER)" ]; then ./tests/run_tests.sh; fi
 
 clean:
 	@for directory in $(BINDIR) $(RELDIR); do if [ -d "$$directory" ]; then rm -r -- "$$directory"; fi; done
+
+license-report:
+	@mkdir -p $(GO_CACHE) $(GO_BUILD) $(PROJECT_TMP_DIR)/runs
+	@$(GO_DOCKER) sh -c 'set -eu; go mod download; go-licenses report ./src/... > "$(PROJECT_TMP_DIR)/runs/licenses.csv"'
+	@echo "Dependency license report: $(PROJECT_TMP_DIR)/runs/licenses.csv"
 
 help:
 	@echo "Targets:"
@@ -147,5 +152,6 @@ help:
 	@echo "           Run ./tests/e2e.sh separately for the on-demand browser suite"
 	@echo "  release  Production binaries, source archive, and checksums to $(RELDIR)/"
 	@echo "  docker   Build the host-platform container image (no push)"
+	@echo "  license-report  Write shipped Go dependency license metadata outside the checkout"
 	@echo "  clean    Remove $(BINDIR)/ and $(RELDIR)/"
 	@echo "  help     List the targets"

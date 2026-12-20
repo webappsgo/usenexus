@@ -60,17 +60,18 @@ type Delivery struct {
 }
 
 type sinkQueue struct {
-	name        string
-	queue       chan event
-	send        func(context.Context, []event) error
-	interval    time.Duration
-	batchSize   int
-	logger      *slog.Logger
-	mu          sync.Mutex
-	state       string
-	lastOK      *time.Time
-	lastFailure *string
-	lastWarn    time.Time
+	name         string
+	forwardDebug bool
+	queue        chan event
+	send         func(context.Context, []event) error
+	interval     time.Duration
+	batchSize    int
+	logger       *slog.Logger
+	mu           sync.Mutex
+	state        string
+	lastOK       *time.Time
+	lastFailure  *string
+	lastWarn     time.Time
 }
 
 // New creates optional asynchronous sinks. The warning logger must be the
@@ -90,7 +91,7 @@ func NewWithSecrets(ctx context.Context, cfg config.RemoteLogsConfig, configDir 
 	delivery := &Delivery{cancel: cancel, secrets: append([]string(nil), secrets...)}
 	if cfg.Loki.Enabled {
 		interval, _ := time.ParseDuration(cfg.Loki.FlushInterval)
-		queue := &sinkQueue{name: "loki", queue: make(chan event, cfg.Loki.QueueCapacity), interval: interval, batchSize: cfg.Loki.BatchSize, logger: local, state: "idle"}
+		queue := &sinkQueue{name: "loki", forwardDebug: cfg.Loki.ForwardDebug, queue: make(chan event, cfg.Loki.QueueCapacity), interval: interval, batchSize: cfg.Loki.BatchSize, logger: local, state: "idle"}
 		queue.send = makeLokiSender(cfg.Loki)
 		delivery.queues = append(delivery.queues, queue)
 	}
@@ -100,7 +101,7 @@ func NewWithSecrets(ctx context.Context, cfg config.RemoteLogsConfig, configDir 
 			cancel()
 			return nil, err
 		}
-		queue := &sinkQueue{name: "syslog", queue: make(chan event, 10000), interval: time.Second, batchSize: 100, logger: local, state: "idle", send: sender}
+		queue := &sinkQueue{name: "syslog", forwardDebug: cfg.Syslog.ForwardDebug, queue: make(chan event, 10000), interval: time.Second, batchSize: 100, logger: local, state: "idle", send: sender}
 		delivery.queues = append(delivery.queues, queue)
 	}
 	for _, queue := range delivery.queues {
@@ -136,6 +137,9 @@ func (d *Delivery) Send(record event) {
 		record.Fields = fields
 	}
 	for _, queue := range d.queues {
+		if !queue.forwardDebug && (record.Level == "DEBUG" || record.Fields["category"] == "debug") {
+			continue
+		}
 		select {
 		case queue.queue <- record:
 		default:

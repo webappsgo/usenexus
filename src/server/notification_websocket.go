@@ -105,11 +105,7 @@ func (a *App) sameOriginWebSocketRequest(r *http.Request) bool {
 	if err != nil || parsed.Host == "" || parsed.User != nil || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
 		return false
 	}
-	base, err := url.Parse(a.BuildURL(r, "/"))
-	if err != nil || base.Host == "" {
-		return false
-	}
-	return strings.EqualFold(parsed.Scheme, base.Scheme) && strings.EqualFold(parsed.Host, base.Host)
+	return a.isOwnOrigin(r, normalizeOrigin(parsed))
 }
 
 type notificationSocketClient struct {

@@ -89,7 +89,7 @@ func TestAdminFooterPageIsCSRFProtectedAndWorksWithoutJavaScript(t *testing.T) {
 	cookies := login.Result().Cookies()
 	csrf := ""
 	for _, cookie := range cookies {
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			csrf = cookie.Value
 		}
 	}

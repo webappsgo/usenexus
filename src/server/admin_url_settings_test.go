@@ -18,7 +18,7 @@ func TestAdminURLSettingsAPIReadsUpdatesAndPersistsSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := &App{Config: config.Default(), ConfigPath: configPath, operatorToken: "adm_url-settings-test-token"}
-	t.Setenv("DOMAIN", "news.example.test,www.news.example.test")
+	t.Setenv("DOMAIN", "news.example.com,www.news.example.com")
 	get := httptest.NewRequest(http.MethodGet, "/api/v1/server/administration/url/settings", nil)
 	get.Header.Set("Authorization", "Bearer "+app.operatorToken)
 	getResponse := httptest.NewRecorder()
@@ -35,10 +35,10 @@ func TestAdminURLSettingsAPIReadsUpdatesAndPersistsSettings(t *testing.T) {
 	if err := json.Unmarshal(getResponse.Body.Bytes(), &initial); err != nil {
 		t.Fatal(err)
 	}
-	if !initial.OK || initial.Data.Settings["inferred_wildcard"] != "*.example.test" {
+	if !initial.OK || initial.Data.Settings["inferred_wildcard"] != "*.example.com" {
 		t.Fatalf("GET URL settings response = %+v", initial)
 	}
-	patch := httptest.NewRequest(http.MethodPatch, "/api/v1/server/administration/url/settings", strings.NewReader(`{"url_detection":{"learning":false,"min_samples":4},"public_origin":"https://news.example.test"}`))
+	patch := httptest.NewRequest(http.MethodPatch, "/api/v1/server/administration/url/settings", strings.NewReader(`{"url_detection":{"learning":false,"min_samples":4},"public_origin":"https://news.example.com"}`))
 	patch.Header.Set("Authorization", "Bearer "+app.operatorToken)
 	patch.Header.Set("Content-Type", "application/json")
 	patchResponse := httptest.NewRecorder()
@@ -46,7 +46,7 @@ func TestAdminURLSettingsAPIReadsUpdatesAndPersistsSettings(t *testing.T) {
 	if patchResponse.Code != http.StatusOK {
 		t.Fatalf("PATCH URL settings status = %d, body %s", patchResponse.Code, patchResponse.Body.String())
 	}
-	if app.Config.Server.URLDetection.Learning || app.Config.Server.URLDetection.MinSamples != 4 || app.Config.Server.URLDetection.SampleWindow != "5m" || app.Config.Server.PublicOrigin != "https://news.example.test" {
+	if app.Config.Server.URLDetection.Learning || app.Config.Server.URLDetection.MinSamples != 4 || app.Config.Server.URLDetection.SampleWindow != "5m" || app.Config.Server.PublicOrigin != "https://news.example.com" {
 		t.Fatalf("updated runtime URL settings = %+v, public origin %q", app.Config.Server.URLDetection, app.Config.Server.PublicOrigin)
 	}
 	loaded, err := config.Load(configPath)
@@ -71,7 +71,7 @@ func TestAdminURLSettingsAPIRejectsReadonlyAndInvalidValues(t *testing.T) {
 		{name: "null nested setting", body: `{"url_detection":{"learning":null}}`, want: http.StatusBadRequest},
 		{name: "null public origin", body: `{"public_origin":null}`, want: http.StatusBadRequest},
 		{name: "invalid duration", body: `{"url_detection":{"sample_window":"0s"}}`, want: http.StatusUnprocessableEntity},
-		{name: "insecure public origin", body: `{"public_origin":"http://news.example.test"}`, want: http.StatusUnprocessableEntity},
+		{name: "insecure public origin", body: `{"public_origin":"http://news.example.com"}`, want: http.StatusUnprocessableEntity},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			request := httptest.NewRequest(http.MethodPatch, "/api/v1/server/administration/url/settings", strings.NewReader(test.body))
@@ -91,7 +91,7 @@ func TestChangedURLSettingKeysNamesOnlyUpdatedValues(t *testing.T) {
 	after := before
 	after.MinSamples++
 	after.SampleWindow = "10m"
-	keys := changedURLSettingKeys(before, "", after, "https://news.example.test")
+	keys := changedURLSettingKeys(before, "", after, "https://news.example.com")
 	if got, want := strings.Join(keys, ","), "server.public_origin,server.url_detection.min_samples,server.url_detection.sample_window"; got != want {
 		t.Fatalf("changed URL settings = %q, want %q", got, want)
 	}

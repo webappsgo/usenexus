@@ -18,6 +18,11 @@ var sharedAreaWriters = struct {
 	writers map[string]func(string, string, []byte, []byte) error
 }{writers: make(map[string]func(string, string, []byte, []byte) error)}
 
+var sharedSecretWriters = struct {
+	sync.RWMutex
+	writers map[string]func(string, []byte, []byte) error
+}{writers: make(map[string]func(string, []byte, []byte) error)}
+
 // RegisterSharedAreaWriter installs the database-first persistence hook for one configuration directory.
 func RegisterSharedAreaWriter(configPath string, writer func(string, string, []byte, []byte) error) func() {
 	key := configPathKey(configPath)
@@ -38,6 +43,34 @@ func RegisterSharedAreaWriter(configPath string, writer func(string, string, []b
 		}
 		sharedAreaWriters.Unlock()
 	}
+}
+
+// RegisterSharedSecretWriter installs the database-first persistence hook for secrets.yml.
+func RegisterSharedSecretWriter(configPath string, writer func(string, []byte, []byte) error) func() {
+	key := configPathKey(filepath.Dir(configPath))
+	sharedSecretWriters.Lock()
+	previous := sharedSecretWriters.writers[key]
+	if writer == nil {
+		delete(sharedSecretWriters.writers, key)
+	} else {
+		sharedSecretWriters.writers[key] = writer
+	}
+	sharedSecretWriters.Unlock()
+	return func() {
+		sharedSecretWriters.Lock()
+		if previous == nil {
+			delete(sharedSecretWriters.writers, key)
+		} else {
+			sharedSecretWriters.writers[key] = previous
+		}
+		sharedSecretWriters.Unlock()
+	}
+}
+
+func sharedSecretWriter(configPath string) func(string, []byte, []byte) error {
+	sharedSecretWriters.RLock()
+	defer sharedSecretWriters.RUnlock()
+	return sharedSecretWriters.writers[configPathKey(filepath.Dir(configPath))]
 }
 
 func readAreaDocument(configPath, filename string) (string, *yaml.Node, error) {
@@ -67,6 +100,7 @@ func readAreaDocument(configPath, filename string) (string, *yaml.Node, error) {
 	if len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
 		return "", nil, fmt.Errorf("configuration area file %s must contain a mapping", filename)
 	}
+	normalizeCanonicalSections(document.Content[0])
 	return path, &document, nil
 }
 
@@ -80,6 +114,9 @@ func readAreaDocumentForSave(configPath, filename string) (string, *yaml.Node, e
 	document, err := mergedConfigurationDocument(configPath)
 	if err != nil {
 		return "", nil, err
+	}
+	if len(document.Content) > 0 {
+		normalizeCanonicalSections(document.Content[0])
 	}
 	return configPath, document, nil
 }
@@ -160,6 +197,8 @@ func saveChangedAreaValues(configPath string, requested *yaml.Node) error {
 	if len(before.Content) == 0 || len(requested.Content) == 0 {
 		return errors.New("configuration document must contain a mapping")
 	}
+	normalizeCanonicalSections(before.Content[0])
+	normalizeCanonicalSections(requested.Content[0])
 	changes := make([]areaValueChange, 0)
 	collectAreaValueChanges(before.Content[0], requested.Content[0], nil, &changes)
 	if len(changes) == 0 {
@@ -178,6 +217,7 @@ func saveChangedAreaValues(configPath string, requested *yaml.Node) error {
 	if err := yaml.Unmarshal(defaultBytes, &defaults); err != nil {
 		return fmt.Errorf("parse built-in configuration defaults: %w", err)
 	}
+	normalizeCanonicalSections(defaults.Content[0])
 	updated := make(map[string]*yaml.Node)
 	for _, change := range changes {
 		target := configPath
@@ -187,7 +227,14 @@ func saveChangedAreaValues(configPath string, requested *yaml.Node) error {
 			if readErr != nil {
 				return readErr
 			}
+			normalizeLegacyOverlaySections(document)
+			normalizeCanonicalSections(document.Content[0])
 			value := yamlNodeAtPath(document.Content[0], change.path)
+			if value == nil {
+				if legacyPath := canonicalNotifyLegacyPath(change.path); len(legacyPath) > 0 {
+					value = yamlNodeAtPath(document.Content[0], legacyPath)
+				}
+			}
 			if value != nil && value.Tag != "!!null" {
 				target = layer
 				current = value
@@ -212,6 +259,8 @@ func saveChangedAreaValues(configPath string, requested *yaml.Node) error {
 			if err != nil {
 				return err
 			}
+			normalizeLegacyOverlaySections(document)
+			normalizeCanonicalSections(document.Content[0])
 			updated[target] = document
 		}
 		if err := setYAMLNodeAtPath(document.Content[0], change.path, change.value); err != nil {
@@ -227,6 +276,51 @@ func saveChangedAreaValues(configPath string, requested *yaml.Node) error {
 		}
 	}
 	return nil
+}
+
+func canonicalNotifyLegacyPath(path []string) []string {
+	if len(path) < 1 || path[0] != "notify" {
+		return nil
+	}
+	if len(path) == 1 {
+		return []string{"server", "notifications"}
+	}
+	legacy := []string{"server", "notifications"}
+	legacy = append(legacy, path[1:]...)
+	if len(path) >= 3 && path[1] == "email" {
+		field := path[2]
+		var mapped []string
+		switch field {
+		case "smtp_host":
+			mapped = []string{"email", "smtp", "host"}
+		case "smtp_port":
+			mapped = []string{"email", "smtp", "port"}
+		case "smtp_username":
+			mapped = []string{"email", "smtp", "username"}
+		case "smtp_password":
+			mapped = []string{"email", "smtp", "password"}
+		case "smtp_tls":
+			mapped = []string{"email", "smtp", "tls"}
+		case "from_name":
+			mapped = []string{"email", "from", "name"}
+		case "from_email":
+			mapped = []string{"email", "from", "email"}
+		case "ssl_expiring_days":
+			mapped = []string{"ssl_expiring_days"}
+		default:
+			if strings.HasPrefix(field, "events_") {
+				mapped = []string{"email", "events", strings.TrimPrefix(field, "events_")}
+			}
+		}
+		if len(mapped) > 0 {
+			legacy = append(legacy[:2], mapped...)
+		} else {
+			legacy = append(legacy[:2], path[1:]...)
+		}
+	} else {
+		legacy = append(legacy, path[1:]...)
+	}
+	return legacy
 }
 
 func configurationWriteLayers(configPath string) ([]string, error) {

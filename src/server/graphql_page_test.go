@@ -24,7 +24,7 @@ func TestGraphQLPageUsesLocalGraphiQLAndTextBrowserFallback(t *testing.T) {
 		`/static/css/graphql-theme.css`,
 		`/static/js/docs-graphql.js`,
 		`id="graphiql"`,
-		`href="/api/v1/server/graphql"`,
+		`/api/v1/server/graphql`,
 	} {
 		if !strings.Contains(body, expected) {
 			t.Errorf("GraphQL page omitted %q", expected)
@@ -39,7 +39,7 @@ func TestGraphQLPageUsesLocalGraphiQLAndTextBrowserFallback(t *testing.T) {
 	textResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(textResponse, textRequest)
 	textBody := textResponse.Body.String()
-	if textResponse.Code != http.StatusOK || strings.Contains(textBody, "/static/js/docs-graphql.js") || !strings.Contains(textBody, `method="get" action="/api/v1/server/graphql"`) || !strings.Contains(textBody, `name="query"`) {
+	if textResponse.Code != http.StatusOK || strings.Contains(textBody, "/static/js/docs-graphql.js") || !strings.Contains(textBody, `method="get" action="`) || !strings.Contains(textBody, `/api/v1/server/graphql"`) || !strings.Contains(textBody, `name="query"`) {
 		t.Fatalf("text-browser GraphQL fallback = %d; GET query form missing or tool script present", textResponse.Code)
 	}
 

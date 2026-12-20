@@ -14,6 +14,7 @@ import (
 	"strings"
 
 	"github.com/webappsgo/usenexus/src/audit"
+	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/server/service"
 )
 
@@ -55,7 +56,7 @@ func (a *App) adminLogsPage(w http.ResponseWriter, r *http.Request, logDir strin
 			http.Error(w, "audit log is append-only", http.StatusForbidden)
 			return
 		}
-		file, err := adminLogPath(a.configSnapshot().Server.Logs.Audit.Filename, logDir, kind)
+		file, err := adminLogPath(a.configSnapshot().Server.Logs, logDir, kind)
 		if err != nil {
 			http.Error(w, "unknown log type", http.StatusBadRequest)
 			return
@@ -89,12 +90,12 @@ func (a *App) adminLogsPage(w http.ResponseWriter, r *http.Request, logDir strin
 	}
 	page := parsePositivePage(r.URL.Query().Get("page"))
 	query := strings.TrimSpace(r.URL.Query().Get("q"))
-	entries, pages, err := readAdminLog(a.configSnapshot().Server.Logs.Audit.Filename, logDir, kind, query, page)
+	entries, pages, err := readAdminLog(a.configSnapshot().Server.Logs, logDir, kind, query, page)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
 			entries, pages = []string{}, 1
 		} else {
-			if _, pathErr := adminLogPath(a.configSnapshot().Server.Logs.Audit.Filename, logDir, kind); pathErr != nil {
+			if _, pathErr := adminLogPath(a.configSnapshot().Server.Logs, logDir, kind); pathErr != nil {
 				http.Error(w, "unknown log type", http.StatusNotFound)
 				return
 			}
@@ -105,7 +106,7 @@ func (a *App) adminLogsPage(w http.ResponseWriter, r *http.Request, logDir strin
 	}
 	csrf := ""
 	if current, _, valid := a.currentAdmin(r); valid {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, current.CSRFHash) {
+		if cookie, err := r.Cookie(csrfCookieName); err == nil && service.CSRFMatches(cookie.Value, current.CSRFHash) {
 			csrf = cookie.Value
 		}
 	}
@@ -159,7 +160,7 @@ func (a *App) adminLogsAPI(w http.ResponseWriter, r *http.Request, logDir string
 			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "The audit log is append-only.")
 			return
 		}
-		file, err := adminLogPath(a.configSnapshot().Server.Logs.Audit.Filename, logDir, kind)
+		file, err := adminLogPath(a.configSnapshot().Server.Logs, logDir, kind)
 		if err != nil {
 			writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Log type was not found.")
 			return
@@ -178,7 +179,7 @@ func (a *App) adminLogsAPI(w http.ResponseWriter, r *http.Request, logDir string
 		return
 	}
 	page := parsePositivePage(r.URL.Query().Get("page"))
-	entries, pages, err := readAdminLog(a.configSnapshot().Server.Logs.Audit.Filename, logDir, kind, strings.TrimSpace(r.URL.Query().Get("q")), page)
+	entries, pages, err := readAdminLog(a.configSnapshot().Server.Logs, logDir, kind, strings.TrimSpace(r.URL.Query().Get("q")), page)
 	if err != nil {
 		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Log file is unavailable.")
 		return
@@ -187,7 +188,7 @@ func (a *App) adminLogsAPI(w http.ResponseWriter, r *http.Request, logDir string
 }
 
 func (a *App) downloadAdminLog(w http.ResponseWriter, r *http.Request, logDir, kind string) {
-	filePath, err := adminLogPath(a.configSnapshot().Server.Logs.Audit.Filename, logDir, kind)
+	filePath, err := adminLogPath(a.configSnapshot().Server.Logs, logDir, kind)
 	if err != nil {
 		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Log type was not found.")
 		return
@@ -212,13 +213,13 @@ func (a *App) downloadAdminLog(w http.ResponseWriter, r *http.Request, logDir, k
 	http.ServeContent(w, r, filepath.Base(filePath), info.ModTime(), file)
 }
 
-func adminLogPath(auditFilename, logDir, kind string) (string, error) {
+func adminLogPath(settings config.ServerLogsConfig, logDir, kind string) (string, error) {
 	if logDir == "" {
 		return "", errors.New("log directory is unavailable")
 	}
-	name := map[string]string{"access": "access.log", "error": "error.log", "audit": "audit.log", "security": "security.log", "debug": "debug.log"}[kind]
-	if kind == "audit" && auditFilename != "" {
-		name = filepath.Base(auditFilename)
+	name := map[string]string{"access": configuredAdminLogFilename(settings.Access.Filename, "access.log"), "server": "server.log", "error": configuredAdminLogFilename(settings.Error.Filename, "error.log"), "audit": configuredAdminLogFilename(settings.Audit.Filename, "audit.log"), "security": "security.log", "debug": "debug.log"}[kind]
+	if name != "" && (name == "." || name == ".." || filepath.Base(name) != name || strings.ContainsAny(name, `/\\`)) {
+		return "", errors.New("log file name is invalid")
 	}
 	if name == "" {
 		return "", errors.New("unknown log type")
@@ -226,8 +227,15 @@ func adminLogPath(auditFilename, logDir, kind string) (string, error) {
 	return filepath.Join(logDir, name), nil
 }
 
-func readAdminLog(auditFilename, logDir, kind, query string, page int) (result []string, currentPage int, resultErr error) {
-	filePath, err := adminLogPath(auditFilename, logDir, kind)
+func configuredAdminLogFilename(value, fallback string) string {
+	if value == "" {
+		return fallback
+	}
+	return value
+}
+
+func readAdminLog(settings config.ServerLogsConfig, logDir, kind, query string, page int) (result []string, currentPage int, resultErr error) {
+	filePath, err := adminLogPath(settings, logDir, kind)
 	if err != nil {
 		return nil, 0, err
 	}

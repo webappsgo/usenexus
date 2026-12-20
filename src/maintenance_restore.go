@@ -134,7 +134,7 @@ func recordMaintenanceRestoreAudit(logDir string, cfg config.Config, systemMode 
 	settings := cfg.Server.Logs.Audit
 	options := audit.Options{
 		Filename: settings.Filename, Group: settings.Group, SystemMode: systemMode,
-		Rotate: settings.Rotate, Keep: settings.Keep, Compress: settings.Compress,
+		Rotate: settings.Rotate, Keep: settings.Keep, Compress: config.EffectiveAuditLogCompression(cfg.Server.Logs.Defaults.Compress, settings.Compress),
 		Enabled: settings.Enabled, MaskUsernames: settings.MaskUsernames,
 		IncludeUserAgent: settings.IncludeUserAgent,
 		Events: map[string]bool{

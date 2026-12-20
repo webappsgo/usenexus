@@ -44,7 +44,11 @@ func newUserSecurityFixture(t *testing.T) userSecurityFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fixture := userSecurityFixture{app: app, user: user, password: password, apiToken: "usr_security-global-token", readToken: "usr_security-read-token", session: "security-owner-session", csrf: "security-owner-csrf"}
+	fixture := userSecurityFixture{app: app, user: user, password: password, apiToken: "usr_security-global-token", readToken: "usr_security-read-token", session: "security-owner-session"}
+	fixture.csrf, err = app.newCSRFToken(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, token := range []struct {
 		value string
 		scope string
@@ -78,6 +82,19 @@ func TestUserSecurityAPIAuthorizationAndTOTPEnrollmentLifecycle(t *testing.T) {
 
 	if response := f.api(http.MethodGet, prefix+"/2fa", "", ""); response.Code != http.StatusUnauthorized {
 		t.Fatalf("unauthenticated security request returned %d: %s", response.Code, response.Body.String())
+	}
+	for _, authorization := range []string{"", "Bearer usr_invalid-token"} {
+		request := negotiatedTestRequest(http.MethodPost, prefix+"/2fa/start", strings.NewReader(`{"password":"`+f.password+`"}`))
+		request.Header.Set("Content-Type", "application/json")
+		if authorization != "" {
+			request.Header.Set("Authorization", authorization)
+		}
+		request.AddCookie(&http.Cookie{Name: userSessionCookie, Value: f.session})
+		response := httptest.NewRecorder()
+		f.app.Handler().ServeHTTP(response, request)
+		if response.Code != http.StatusUnauthorized {
+			t.Fatalf("cookie-authenticated security API request with Authorization %q returned %d: %s", authorization, response.Code, response.Body.String())
+		}
 	}
 	if response := f.api(http.MethodPost, prefix+"/2fa/start", `{"password":"wrong"}`, f.readToken); response.Code != http.StatusForbidden {
 		t.Fatalf("read-only token changed security settings: %d %s", response.Code, response.Body.String())
@@ -220,6 +237,7 @@ func TestUserSecurityWebRoutesRequireSessionAndCSRF(t *testing.T) {
 	}
 	request = negotiatedTestRequest(http.MethodGet, "/users/security", nil)
 	request.AddCookie(&http.Cookie{Name: userSessionCookie, Value: f.session})
+	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: f.csrf})
 	response = httptest.NewRecorder()
 	f.app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Authenticator app is not enabled") {
@@ -240,6 +258,7 @@ func TestUserTOTPWebSetupRequiresPasswordAndRecoveryAcknowledgement(t *testing.T
 	f := newUserSecurityFixture(t)
 	request := negotiatedTestRequest(http.MethodGet, "/users/security/2fa", nil)
 	request.AddCookie(&http.Cookie{Name: userSessionCookie, Value: f.session})
+	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: f.csrf})
 	response := httptest.NewRecorder()
 	f.app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `action="/users/security/2fa"`) {

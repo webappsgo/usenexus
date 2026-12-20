@@ -14,10 +14,10 @@ import (
 )
 
 type adminNetworkPageData struct {
-	Address, HTTPSPort, NNTPAddress, NNTPTLS, SMTPAddress  string
-	AdminPath, CSRF, BindAddress, BindPort, TrustedProxies string
-	Status, Error                                          string
-	Checks                                                 []healthCheckRow
+	Address, HTTPSPort, NNTPAddress, NNTPTLS, SMTPAddress               string
+	AdminPath, CSRF, BindAddress, BindPort, TrustedProxies, ProxyHeader string
+	Status, Error                                                       string
+	Checks                                                              []healthCheckRow
 }
 
 type adminMaintenancePageData struct {
@@ -35,7 +35,7 @@ var adminNetworkPageTemplate = template.Must(template.New("admin-network-page").
     {{if .HTTPSPort}}<dt>HTTPS port</dt><dd><code>{{.HTTPSPort}}</code></dd>{{end}}
     <dt>NNTP address</dt><dd><code class="long-string">{{.NNTPAddress}}</code></dd>
     <dt>NNTP over TLS port</dt><dd><code>{{.NNTPTLS}}</code></dd>
-    <dt>Inbound SMTP address</dt><dd><code class="long-string">{{.SMTPAddress}}</code></dd>
+    <dt>SMTP listeners</dt><dd><code class="long-string">{{.SMTPAddress}}</code></dd>
   </dl>
 </section>
 <section class="section-card" aria-labelledby="network-settings-heading">
@@ -44,9 +44,10 @@ var adminNetworkPageTemplate = template.Must(template.New("admin-network-page").
   <p>Address and port changes take effect after the server restarts. Trusted proxy changes apply when the configuration reloads.</p>
   <form method="post" action="/server/{{.AdminPath}}/network">
     <input type="hidden" name="csrf_token" value="{{.CSRF}}">
-    <label for="server-address">HTTP bind address</label><input id="server-address" name="server.address" value="{{.BindAddress}}" required autocomplete="off">
-    <label for="server-port">HTTP port</label><input id="server-port" name="server.port" type="number" min="1" max="65535" value="{{.BindPort}}" required inputmode="numeric">
-    <label for="trusted-proxies">Trusted proxies</label><textarea id="trusted-proxies" name="server.trusted_proxies" rows="5" aria-describedby="trusted-proxies-help">{{.TrustedProxies}}</textarea><p id="trusted-proxies-help">Enter one IP address, CIDR range, or host name per line.</p>
+    <label for="server-address">HTTP bind address</label><input id="server-address" name="address" value="{{.BindAddress}}" required autocomplete="off">
+    <label for="server-port">HTTP port</label><input id="server-port" name="port" type="number" min="1" max="65535" value="{{.BindPort}}" required inputmode="numeric">
+    <label for="trusted-proxies">Trusted proxies</label><textarea id="trusted-proxies" name="proxy.trusted" rows="5" aria-describedby="trusted-proxies-help">{{.TrustedProxies}}</textarea><p id="trusted-proxies-help">Enter one IP address or CIDR range per line.</p>
+    <label for="proxy-ip-header">Client IP header</label><input id="proxy-ip-header" name="proxy.ip_header" value="{{.ProxyHeader}}" required aria-describedby="proxy-ip-header-help"><p id="proxy-ip-header-help">Use auto to detect a supported proxy header, or pin one header name.</p>
     <button class="btn btn-primary" type="submit">Save network settings</button>
   </form>
 </section>
@@ -91,10 +92,10 @@ func (a *App) adminNetworkPage(w http.ResponseWriter, r *http.Request) {
 			http.Error(w, "The form expired or could not be read.", http.StatusForbidden)
 			return
 		}
-		port, err := strconv.Atoi(strings.TrimSpace(r.FormValue("server.port")))
+		port, err := strconv.Atoi(strings.TrimSpace(r.FormValue("port")))
 		settings := config.ServerNetworkSettings{
-			Address: strings.TrimSpace(r.FormValue("server.address")), Port: port,
-			TrustedProxies: splitAdminLines(r.FormValue("server.trusted_proxies")),
+			Address: strings.TrimSpace(r.FormValue("address")), Port: port,
+			TrustedProxies: splitAdminLines(r.FormValue("proxy.trusted")), ClientIPHeader: strings.TrimSpace(r.FormValue("proxy.ip_header")),
 		}
 		if err == nil {
 			err = config.ValidateServerNetworkSettings(settings)
@@ -139,10 +140,10 @@ func (a *App) renderNetworkPage(w http.ResponseWriter, r *http.Request, status, 
 	if pending, reasons := a.pendingRestartState(); pending && status == "" {
 		status = "A server restart is required to apply: " + strings.Join(reasons, ", ") + "."
 	}
-	settings := config.ServerNetworkSettings{Address: cfg.Server.Address, Port: cfg.Server.Port, TrustedProxies: cfg.Server.TrustedProxies.Additional}
+	settings := config.ServerNetworkSettings{Address: cfg.Server.Address, Port: cfg.Server.Port, TrustedProxies: cfg.Server.TrustedProxies.Additional, ClientIPHeader: cfg.Server.TrustedProxies.ClientIPHeader}
 	if strings.TrimSpace(a.ConfigPath) != "" {
 		if saved, err := config.Load(a.ConfigPath); err == nil {
-			settings = config.ServerNetworkSettings{Address: saved.Server.Address, Port: saved.Server.Port, TrustedProxies: saved.Server.TrustedProxies.Additional}
+			settings = config.ServerNetworkSettings{Address: saved.Server.Address, Port: saved.Server.Port, TrustedProxies: saved.Server.TrustedProxies.Additional, ClientIPHeader: saved.Server.TrustedProxies.ClientIPHeader}
 		}
 	}
 	if submitted != nil {
@@ -152,11 +153,11 @@ func (a *App) renderNetworkPage(w http.ResponseWriter, r *http.Request, status, 
 		Address:     netAddress(cfg.Server.Address, cfg.Server.Port),
 		HTTPSPort:   configPort(cfg.Server.HTTPSPort),
 		NNTPAddress: netAddress(cfg.NNTP.Address, cfg.NNTP.Port), NNTPTLS: configPort(cfg.NNTP.TLSPort),
-		SMTPAddress: netAddress(cfg.SMTPIn.Address, cfg.SMTPIn.Port), AdminPath: cfg.Server.AdminPath,
-		BindAddress: settings.Address, BindPort: strconv.Itoa(settings.Port), TrustedProxies: strings.Join(settings.TrustedProxies, "\n"),
+		SMTPAddress: smtpListenerSummary(cfg), AdminPath: cfg.Server.AdminPath,
+		BindAddress: settings.Address, BindPort: strconv.Itoa(settings.Port), TrustedProxies: strings.Join(settings.TrustedProxies, "\n"), ProxyHeader: settings.ClientIPHeader,
 		Status: status, Error: pageError,
 	}
-	if csrf, err := r.Cookie("usenexus_csrf"); err == nil {
+	if csrf, err := r.Cookie(csrfCookieName); err == nil {
 		data.CSRF = csrf.Value
 	}
 	for _, check := range health.Checks.order {
@@ -170,6 +171,23 @@ func (a *App) renderNetworkPage(w http.ResponseWriter, r *http.Request, status, 
 		return
 	}
 	a.writeAdminUserForm(w, r, userPageData{Title: "Network", Body: template.HTML(body.String())}, statusCode)
+}
+
+func smtpListenerSummary(cfg config.Config) string {
+	addresses := make([]string, 0, 3)
+	if cfg.SMTPIn.Enabled && cfg.SMTPIn.Port > 0 {
+		addresses = append(addresses, netAddress(cfg.SMTPIn.Address, cfg.SMTPIn.Port)+" (MX)")
+	}
+	if cfg.SMTPSubmission.Enabled && cfg.SMTPSubmission.Port > 0 && cfg.Server.SSL.Enabled {
+		addresses = append(addresses, netAddress(cfg.SMTPSubmission.Address, cfg.SMTPSubmission.Port)+" (STARTTLS submission)")
+	}
+	if cfg.SMTPS.Enabled && cfg.SMTPS.Port > 0 && cfg.Server.SSL.Enabled {
+		addresses = append(addresses, netAddress(cfg.SMTPS.Address, cfg.SMTPS.Port)+" (implicit TLS submission)")
+	}
+	if len(addresses) == 0 {
+		return "disabled"
+	}
+	return strings.Join(addresses, "; ")
 }
 
 func (a *App) adminMaintenancePage(w http.ResponseWriter, r *http.Request) {

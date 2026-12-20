@@ -10,6 +10,17 @@ func (a *App) csrfRequired(r *http.Request) bool {
 	if r == nil || r.URL == nil || !a.configSnapshot().Server.CSRF.Enabled {
 		return false
 	}
+	switch r.Method {
+	case http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete:
+	default:
+		return false
+	}
+	if authorization := strings.TrimSpace(r.Header.Get("Authorization")); len(authorization) > len("Bearer ") && strings.EqualFold(authorization[:len("Bearer ")], "Bearer ") {
+		return false
+	}
+	if strings.EqualFold(strings.TrimSpace(r.Header.Get("Upgrade")), "websocket") {
+		return false
+	}
 	requestPath := r.URL.Path
 	if requestPath == "/api" || strings.HasPrefix(requestPath, "/api/") {
 		return false
@@ -51,5 +62,5 @@ func matchPathGlob(pattern, requestPath string) bool {
 }
 
 func (a *App) validPreferenceCSRF(r *http.Request) bool {
-	return !a.csrfRequired(r) || validPreferenceCSRF(r)
+	return !a.csrfRequired(r) || a.validateCSRFCookieRequest(r)
 }

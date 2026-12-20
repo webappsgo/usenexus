@@ -84,6 +84,8 @@ func TestSitemapListsAbsoluteIndexablePagesAndPublicGroups(t *testing.T) {
 		}
 	}
 	cfg := config.Default()
+	cfg.Server.Mode = "development"
+	cfg.Server.PublicOrigin = "http://example.test"
 	cfg.Web.Robots.Deny = []string{"/groups/comp.blocked"}
 	app := New(cfg, database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 	request := httptest.NewRequest(http.MethodGet, "http://example.test/sitemap.xml", nil)
@@ -200,5 +202,22 @@ func TestSitemapPageCountAndRanges(t *testing.T) {
 	}
 	if got := effectiveSitemapURLLimit(sitemapURLLimit + 1); got != sitemapURLLimit {
 		t.Fatalf("oversized configured limit = %d, want protocol limit %d", got, sitemapURLLimit)
+	}
+}
+
+func TestSitemapRequiresAbsoluteOriginAndRobotsOmitsUnavailableSitemap(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
+	app := newPreferenceTestApp(t)
+	request := negotiatedTestRequest(http.MethodGet, "/sitemap.xml", nil)
+	request.Host = "localhost"
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("sitemap status = %d, want 503: %s", response.Code, response.Body.String())
+	}
+	robots := app.renderRobotsText(request)
+	if strings.Contains(robots, "Sitemap:") {
+		t.Fatalf("robots.txt included an unresolved sitemap URL: %q", robots)
 	}
 }

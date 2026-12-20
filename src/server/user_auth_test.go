@@ -150,6 +150,31 @@ func TestRegularUserRegistrationProfileTokensAndSessions(t *testing.T) {
 	if writeResponse.Code != http.StatusForbidden || !strings.Contains(writeResponse.Body.String(), `"error":"FORBIDDEN"`) {
 		t.Fatalf("read-scoped token write returned %d: %s", writeResponse.Code, writeResponse.Body.String())
 	}
+	deleteForm := url.Values{"csrf_token": {csrfCookie.Value}}
+	deleteToken := negotiatedTestRequest(http.MethodPost, "/users/tokens/"+strconv.FormatInt(createdToken.ID, 10)+"/delete", strings.NewReader(deleteForm.Encode()))
+	deleteToken.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	deleteToken.AddCookie(sessionCookie)
+	deleteToken.AddCookie(csrfCookie)
+	deleteResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(deleteResponse, deleteToken)
+	if deleteResponse.Code != http.StatusSeeOther || deleteResponse.Header().Get("Location") != "/users/tokens" {
+		t.Fatalf("token deletion returned %d: %s", deleteResponse.Code, deleteResponse.Body.String())
+	}
+	if _, err := database.UserAPITokenByHash(context.Background(), service.HashToken(rotatedToken), time.Now()); err == nil {
+		t.Fatal("deleted user API token remained valid")
+	}
+}
+
+func TestEmailVerificationTTLUsesValidatedConfiguration(t *testing.T) {
+	app := &App{Config: config.Default()}
+	app.Config.Users.Registration.EmailVerifyTTL = "72h"
+	if got := app.emailVerificationTTL(); got != 72*time.Hour {
+		t.Fatalf("configured email verification TTL = %s, want 72h", got)
+	}
+	app.Config.Users.Registration.EmailVerifyTTL = "8d"
+	if got := app.emailVerificationTTL(); got != 48*time.Hour {
+		t.Fatalf("out-of-range email verification TTL = %s, want safe 48h fallback", got)
+	}
 }
 
 func cookieNamed(t *testing.T, cookies []*http.Cookie, name string) *http.Cookie {

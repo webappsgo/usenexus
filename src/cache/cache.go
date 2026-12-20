@@ -2,8 +2,10 @@ package cache
 
 import (
 	"context"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -15,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	redis "github.com/redis/go-redis/v9"
@@ -36,6 +39,13 @@ type Cache struct {
 	kind       string
 	prefix     string
 	defaultTTL time.Duration
+	logger     *slog.Logger
+	debugLogs  bool
+	hits       atomic.Int64
+	misses     atomic.Int64
+	sets       atomic.Int64
+	deletes    atomic.Int64
+	evictions  atomic.Int64
 	memory     map[string]memoryEntry
 	mu         sync.Mutex
 }
@@ -82,7 +92,7 @@ func New(ctx context.Context, settings config.CacheConfig, configDir string, log
 	if prefix == "" {
 		prefix = "usenexus:"
 	}
-	c := &Cache{kind: kind, prefix: prefix, defaultTTL: ttl}
+	c := &Cache{kind: kind, prefix: prefix, defaultTTL: ttl, logger: logger}
 	if kind == "memory" || kind == "none" {
 		c.memory = make(map[string]memoryEntry)
 		return c, nil
@@ -124,6 +134,37 @@ func (c *Cache) Kind() string {
 	return c.kind
 }
 
+func (c *Cache) SetDebugLogging(enabled bool) {
+	if c != nil {
+		c.debugLogs = enabled
+	}
+}
+
+func (c *Cache) Stats() map[string]any {
+	if c == nil {
+		return map[string]any{"available": false}
+	}
+	entries := -1
+	if c.memory != nil {
+		c.mu.Lock()
+		entries = len(c.memory)
+		c.mu.Unlock()
+	}
+	return map[string]any{
+		"available": true, "backend": c.kind, "entries": entries,
+		"hits": c.hits.Load(), "misses": c.misses.Load(), "sets": c.sets.Load(),
+		"deletes": c.deletes.Load(), "evictions": c.evictions.Load(),
+	}
+}
+
+func (c *Cache) logOperation(operation, key string, hit bool, started time.Time) {
+	if c == nil || !c.debugLogs || c.logger == nil {
+		return
+	}
+	digest := sha256.Sum256([]byte(key))
+	c.logger.Debug("cache", "operation", operation, "key_hash", hex.EncodeToString(digest[:8]), "hit", hit, "duration_us", time.Since(started).Microseconds())
+}
+
 func (c *Cache) IsExternal() bool {
 	return c != nil && c.client != nil
 }
@@ -135,14 +176,21 @@ func (c *Cache) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	started := time.Now()
 	key = c.key(key)
 	if c.client != nil {
 		if ttl <= 0 {
 			ttl = c.defaultTTL
 		}
-		return c.client.Set(ctx, key, value, ttl).Err()
+		err := c.client.Set(ctx, key, value, ttl).Err()
+		if err == nil {
+			c.sets.Add(1)
+		}
+		c.logOperation("set", key, err == nil, started)
+		return err
 	}
 	if c.kind == "none" {
+		c.logOperation("set", key, true, started)
 		return nil
 	}
 	if ttl <= 0 {
@@ -153,6 +201,8 @@ func (c *Cache) Set(ctx context.Context, key string, value []byte, ttl time.Dura
 	defer c.mu.Unlock()
 	c.removeExpired(time.Now())
 	c.memory[key] = memoryEntry{value: append([]byte(nil), value...), expiresAt: expiresAt}
+	c.sets.Add(1)
+	c.logOperation("set", key, true, started)
 	return nil
 }
 
@@ -163,27 +213,46 @@ func (c *Cache) Get(ctx context.Context, key string) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
+	started := time.Now()
 	key = c.key(key)
 	if c.client != nil {
 		value, err := c.client.Get(ctx, key).Bytes()
 		if errors.Is(err, redis.Nil) {
+			c.misses.Add(1)
+			c.logOperation("get", key, false, started)
 			return nil, ErrMiss
+		}
+		c.logOperation("get", key, err == nil, started)
+		if err == nil {
+			c.hits.Add(1)
+		} else if err != nil {
+			c.misses.Add(1)
 		}
 		return value, err
 	}
 	if c.kind == "none" {
+		c.misses.Add(1)
+		c.logOperation("get", key, false, started)
 		return nil, ErrMiss
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	entry, ok := c.memory[key]
 	if !ok {
+		c.misses.Add(1)
+		c.logOperation("get", key, false, started)
 		return nil, ErrMiss
 	}
 	if !entry.expiresAt.After(time.Now()) {
 		delete(c.memory, key)
+		c.evictions.Add(1)
+		c.misses.Add(1)
+		c.logOperation("evict", key, false, started)
+		c.logOperation("get", key, false, started)
 		return nil, ErrMiss
 	}
+	c.logOperation("get", key, true, started)
+	c.hits.Add(1)
 	return append([]byte(nil), entry.value...), nil
 }
 
@@ -194,13 +263,21 @@ func (c *Cache) Delete(ctx context.Context, key string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	started := time.Now()
 	key = c.key(key)
 	if c.client != nil {
-		return c.client.Del(ctx, key).Err()
+		err := c.client.Del(ctx, key).Err()
+		if err == nil {
+			c.deletes.Add(1)
+		}
+		c.logOperation("delete", key, err == nil, started)
+		return err
 	}
 	c.mu.Lock()
 	delete(c.memory, key)
+	c.deletes.Add(1)
 	c.mu.Unlock()
+	c.logOperation("delete", key, true, started)
 	return nil
 }
 
@@ -257,6 +334,8 @@ func (c *Cache) removeExpired(now time.Time) {
 	for key, entry := range c.memory {
 		if !entry.expiresAt.After(now) {
 			delete(c.memory, key)
+			c.evictions.Add(1)
+			c.logOperation("evict", key, false, time.Now())
 		}
 	}
 }

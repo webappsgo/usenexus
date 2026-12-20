@@ -116,6 +116,12 @@ func (a *App) notifyAdminsWithTemplateDetails(ctx context.Context, event, kind, 
 	if !a.emailConfigured() {
 		return
 	}
+	appURL, absolute := a.BuildAbsoluteURL(nil, "/")
+	if !absolute {
+		a.reportMissingPublicOrigin(ctx, "administrator notification email")
+		return
+	}
+	fqdn := a.requestFQDN(nil)
 	admins, err := a.Store.AdminNotificationRecipients(ctx)
 	if err != nil {
 		a.Logger.Warn("list notification recipients", "event", event, "error", err)
@@ -134,7 +140,7 @@ func (a *App) notifyAdminsWithTemplateDetails(ctx context.Context, event, kind, 
 			continue
 		}
 		mail, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).messageWithVariables(
-			event, "", admin.Email, admin.Username, "usenexus", a.BuildURL(nil, "/"), cfg.Server.FQDN, "", "", variables,
+			event, "", admin.Email, admin.Username, "usenexus", appURL, fqdn, "", "", variables,
 		)
 		if err != nil {
 			a.Logger.Warn("render notification email", "admin_id", admin.ID, "event", event, "error", err)
@@ -253,9 +259,14 @@ func (a *App) notifyUserLoginIfNew(ctx context.Context, r *http.Request, user st
 	if recipient == "" {
 		return
 	}
+	appURL, absolute := a.BuildAbsoluteURL(r, "/")
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "login alert email")
+		return
+	}
 	device = truncateNotificationText(device, 256)
 	email, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).messageWithVariables(
-		"login_alert", "", recipient, user.Username, "usenexus", a.publicURL(r, "/"), a.requestFQDN(r), "", ip,
+		"login_alert", "", recipient, user.Username, "usenexus", appURL, a.requestFQDN(r), "", ip,
 		map[string]string{"device": device, "location": "", "time": loggedAt.Format(time.RFC3339)},
 	)
 	if err != nil {

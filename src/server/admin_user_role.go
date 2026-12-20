@@ -2,7 +2,6 @@ package server
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"net/http"
 	"strings"
@@ -20,7 +19,7 @@ func (a *App) adminModerationUserRoleAPI(w http.ResponseWriter, r *http.Request)
 		Role string `json:"role"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A role name is required.")

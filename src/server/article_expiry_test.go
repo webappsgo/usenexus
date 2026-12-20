@@ -12,11 +12,11 @@ func TestRunSchedulerRegistersArticleExpiryGlobally(t *testing.T) {
 	app, _ := maintenanceTestApp(t)
 	app.SetArticleSpoolDir(t.TempDir())
 	app.UpdateConfig(func(cfg *config.Config) {
-		for name, settings := range cfg.Server.Scheduler.Tasks {
+		for name, settings := range cfg.Scheduler.Tasks {
 			settings.Enabled = false
-			cfg.Server.Scheduler.Tasks[name] = settings
+			cfg.Scheduler.Tasks[name] = settings
 		}
-		cfg.Server.Scheduler.Tasks["article_expiry"] = config.SchedulerTaskConfig{Schedule: "@daily", Enabled: true}
+		cfg.Scheduler.Tasks["article_expiry"] = config.SchedulerTaskConfig{Schedule: "@daily", Enabled: true}
 	})
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})

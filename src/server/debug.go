@@ -11,12 +11,52 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/go-chi/chi/v5"
+	"github.com/webappsgo/usenexus/src/logdelivery"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
+var (
+	debugRequestCount    = expvar.NewInt("requests_total")
+	debugRequestDuration = expvar.NewFloat("requests_duration_seconds")
+	debugErrorCount      = expvar.NewInt("errors_total")
+	debugStartedAt       = time.Now()
+)
+
+func init() {
+	expvar.Publish("uptime_seconds", expvar.Func(func() any {
+		return time.Since(debugStartedAt).Seconds()
+	}))
+	expvar.Publish("goroutines", expvar.Func(func() any {
+		return runtime.NumGoroutine()
+	}))
+	expvar.Publish("memory", expvar.Func(func() any {
+		var memory runtime.MemStats
+		runtime.ReadMemStats(&memory)
+		return map[string]uint64{
+			"alloc": memory.Alloc, "total_alloc": memory.TotalAlloc, "sys": memory.Sys,
+			"heap_alloc": memory.HeapAlloc, "heap_sys": memory.HeapSys,
+		}
+	}))
+}
+
+func recordDebugRequest(duration time.Duration, status int) {
+	debugRequestCount.Add(1)
+	debugRequestDuration.Add(duration.Seconds())
+	if status >= http.StatusInternalServerError {
+		debugErrorCount.Add(1)
+	}
+}
+
 func (a *App) debugHandler(w http.ResponseWriter, r *http.Request) {
+	settings := a.configSnapshot().Debug
+	pprofPath := r.URL.Path == "/debug/pprof" || strings.HasPrefix(r.URL.Path, "/debug/pprof/")
+	if pprofPath && !settings.Pprof || !pprofPath && r.URL.Path != "/debug" && r.URL.Path != "/debug/" && !settings.RuntimeEndpoints {
+		http.NotFound(w, r)
+		return
+	}
 	authorization := r.Header.Get("Authorization")
 	provided := strings.TrimPrefix(authorization, "Bearer ")
 	if strings.HasPrefix(authorization, "Bearer own_") {
@@ -45,7 +85,14 @@ func (a *App) debugHandler(w http.ResponseWriter, r *http.Request) {
 	case "/debug/routes":
 		a.debugRoutes(w)
 	case "/debug/cache":
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"enabled": false, "entries": 0}})
+		a.cacheMu.RLock()
+		backend := a.cacheBackend
+		a.cacheMu.RUnlock()
+		if stats, ok := backend.(interface{ Stats() map[string]any }); ok {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": stats.Stats()})
+		} else {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"available": false}})
+		}
 	case "/debug/db":
 		a.debugDatabase(w)
 	case "/debug/scheduler":
@@ -62,7 +109,11 @@ func (a *App) debugHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) renderErrorPage(w http.ResponseWriter, r *http.Request, status int, title, message string) {
-	if requestID := RequestIDFromContext(r.Context()); requestID != "" {
+	requestID := RequestIDFromContext(r.Context())
+	if requestID == "" {
+		requestID = w.Header().Get("X-Request-ID")
+	}
+	if requestID != "" {
 		message += " Request ID: " + requestID
 	}
 	writePageWithTracking(w, r, status, title, message, nil, a.trackingScriptMarkup(r), a.trackingNoscriptMarkup(r), a)
@@ -86,10 +137,9 @@ func (a *App) debugVars(w http.ResponseWriter) {
 }
 
 func (a *App) debugConfig(w http.ResponseWriter) {
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{
-		"server":   map[string]any{"address": a.configSnapshot().Server.Address, "port": a.configSnapshot().Server.Port, "https_port": a.configSnapshot().Server.HTTPSPort, "admin_path": a.configSnapshot().Server.AdminPath, "api_version": a.configSnapshot().Server.APIVersion, "mode": a.configSnapshot().Server.Mode},
-		"database": map[string]string{"driver": a.configSnapshot().Database.Driver},
-	}})
+	settings := a.configSnapshot()
+	sanitized := logdelivery.RedactValue(settings, "config", logdelivery.SecretValues(settings))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": sanitized})
 }
 
 func (a *App) debugRoutes(w http.ResponseWriter) {

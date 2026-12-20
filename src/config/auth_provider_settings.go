@@ -40,6 +40,13 @@ func SaveAuthSessionSettings(configPath string, session SessionConfig) error {
 
 // SaveExternalAuthSettings stores provider definitions separately from encrypted credentials.
 func SaveExternalAuthSettings(configPath string, settings ExternalAuthConfig, security SecurityConfig) error {
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
+	if key, exists, err := currentEncryptionKey(configPath); err != nil {
+		return err
+	} else if exists {
+		security.EncryptionKey = key
+	}
 	if err := ValidateExternalAuth(settings, security); err != nil {
 		return err
 	}
@@ -103,7 +110,10 @@ func saveExternalAuthSecrets(configPath string, settings ExternalAuthConfig, sec
 	if hasSecrets && (err != nil || len(key) != 32) {
 		return errors.New("server encryption key is unavailable for external authentication credentials")
 	}
-	secretAuth := ensureYAMLMapValue(ensureYAMLMapValue(secretDoc.Content[0], "server"), "auth")
+	secretAuth := canonicalSecretSection(secretDoc.Content[0], "auth")
+	if secretAuth == nil {
+		secretAuth = ensureYAMLMapValue(secretDoc.Content[0], "auth")
+	}
 	for _, family := range []struct{ name, key string }{{"oidc", "client_secret"}, {"ldap", "bind_password"}, {"saml", "sp_private_key_pem"}} {
 		familyNode := ensureYAMLMapValue(secretAuth, family.name)
 		providers := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
@@ -202,8 +212,8 @@ func loadExternalAuthSecrets(configPath string, auth *ExternalAuthConfig, securi
 	if err != nil || len(key) != 32 {
 		key, err = base64.RawStdEncoding.DecodeString(security.EncryptionKey)
 	}
-	root := yamlMapNode(doc.Content[0], "server")
-	authNode := yamlMapNode(root, "auth")
+	root := doc.Content[0]
+	authNode := canonicalSecretSection(root, "auth")
 	load := func(family, keyName string, name string) string {
 		familyNode := yamlMapNode(authNode, family)
 		providers := yamlMapNode(familyNode, "providers")

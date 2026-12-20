@@ -101,7 +101,7 @@ func (a *App) contentNegotiationMiddleware(next http.Handler) http.Handler {
 		} else if !adminPage {
 			format = httputil.FrontendResponseFormat(request)
 			if format == "json" {
-				if request.URL.Path != "/healthz" || a.configSnapshot().Server.Healthz.Root.Enabled {
+				if request.URL.Path != "/healthz" || a.configSnapshot().Healthz.Root.Enabled {
 					request.URL.Path = a.pairedAPIPath(request.URL.Path)
 					apiPath = true
 				}

@@ -77,7 +77,7 @@ type adminProfileUpdateRequest struct {
 	Username          *string `json:"username"`
 	Email             *string `json:"email"`
 	NotificationEmail *string `json:"notification_email"`
-	CurrentPassword   string  `json:"current_password"`
+	CurrentPassword   string  `json:"current_password" secret:"true"`
 	TOTPCode          string  `json:"totp_code"`
 }
 
@@ -138,7 +138,7 @@ func (a *App) updateAdminProfileAPI(r *http.Request, admin store.Admin, request 
 		}
 	}
 	if accountEmailChanged && len(admin.TOTPSecret) > 0 {
-		secret, err := service.DecryptSecret(a.installationKey, admin.TOTPSecret)
+		secret, _, err := a.decryptInstallationSecret(r.Context(), admin.TOTPSecret)
 		if err != nil || !service.VerifyTOTP(string(secret), request.TOTPCode, time.Now()) {
 			return &adminProfileReauthenticationError{}
 		}
@@ -270,7 +270,7 @@ func (a *App) adminProfileTokenPageAction(w http.ResponseWriter, r *http.Request
 		http.NotFound(w, r)
 		return
 	}
-	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096) != nil || !a.validSessionCSRF(r, session) {
+	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096, "current_password") != nil || !a.validSessionCSRF(r, session) {
 		http.Error(w, "request verification failed", http.StatusForbidden)
 		return
 	}
@@ -279,7 +279,7 @@ func (a *App) adminProfileTokenPageAction(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if len(admin.TOTPSecret) > 0 {
-		secret, err := service.DecryptSecret(a.installationKey, admin.TOTPSecret)
+		secret, _, err := a.decryptInstallationSecret(r.Context(), admin.TOTPSecret)
 		if err != nil || !service.VerifyTOTP(string(secret), r.FormValue("totp_code"), time.Now()) {
 			http.Error(w, "current credentials could not be verified", http.StatusForbidden)
 			return

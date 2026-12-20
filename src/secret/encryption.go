@@ -8,10 +8,10 @@ import (
 	"io"
 )
 
-// Encrypt protects a secret with AES-GCM using the installation key.
+// Encrypt protects a secret with AES-GCM using the configured encryption key.
 func Encrypt(key, plaintext []byte) ([]byte, error) {
 	if len(key) != 32 {
-		return nil, fmt.Errorf("installation encryption key must be 32 bytes")
+		return nil, fmt.Errorf("encryption key must be 32 bytes")
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {
@@ -28,10 +28,10 @@ func Encrypt(key, plaintext []byte) ([]byte, error) {
 	return append(nonce, aead.Seal(nil, nonce, plaintext, nil)...), nil
 }
 
-// Decrypt authenticates and decrypts an AES-GCM secret using the installation key.
+// Decrypt authenticates and decrypts an AES-GCM secret using the configured encryption key.
 func Decrypt(key, ciphertext []byte) ([]byte, error) {
 	if len(key) != 32 {
-		return nil, fmt.Errorf("installation encryption key must be 32 bytes")
+		return nil, fmt.Errorf("encryption key must be 32 bytes")
 	}
 	block, err := aes.NewCipher(key)
 	if err != nil {

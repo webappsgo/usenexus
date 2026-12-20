@@ -33,6 +33,7 @@ func (s *emailTemplateCaptureSender) Send(_ context.Context, message service.Ema
 }
 
 func TestAdminEmailTemplateAPIRequiresBearerAndSupportsUpdatePreviewReset(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	database, err := store.Open(context.Background(), "sqlite", "", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -69,7 +70,7 @@ func TestAdminEmailTemplateAPIRequiresBearerAndSupportsUpdatePreviewReset(t *tes
 		if cookie.Name == "admin_session" {
 			sessionCookie = cookie
 		}
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			csrfCookie = cookie
 		}
 	}
@@ -162,6 +163,7 @@ func TestAdminEmailSettingsAPIReadsAndSavesRedactedSettings(t *testing.T) {
 }
 
 func TestAdminEmailTemplatePageSupportsCustomTemplateEditing(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	database, err := store.Open(context.Background(), "sqlite", "", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +199,7 @@ func TestAdminEmailTemplatePageSupportsCustomTemplateEditing(t *testing.T) {
 		if cookie.Name == "admin_session" {
 			sessionCookie = cookie
 		}
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			csrfCookie = cookie
 		}
 	}
@@ -297,6 +299,7 @@ func TestAdminEmailTemplatePageSupportsCustomTemplateEditing(t *testing.T) {
 }
 
 func TestAdminEmailTestAPIDefaultsToNotificationAddressAndMasksIt(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	database, err := store.Open(context.Background(), "sqlite", "", t.TempDir())
 	if err != nil {
 		t.Fatal(err)

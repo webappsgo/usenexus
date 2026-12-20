@@ -20,23 +20,15 @@ import (
 )
 
 func (a *App) userPasskeysPage(w http.ResponseWriter, r *http.Request) {
-	session, account, ok := a.currentUser(r)
+	_, account, ok := a.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	csrf := ""
-	if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
-	if csrf == "" {
-		var err error
-		csrf, err = service.NewSecret(32)
-		if err != nil {
-			a.internalError(w, r, err)
-			return
-		}
-		a.setUserCSRFCookie(w, r, csrf, session.ExpiresAt)
+	csrf, err := a.userFormCSRFToken(w, r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
 	}
 	records, err := a.Store.UserPasskeys(r.Context(), account.ID)
 	if err != nil {
@@ -125,7 +117,7 @@ func (a *App) userPasskeyAPI(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) userPasskeySetupAPI(w http.ResponseWriter, r *http.Request, account store.User) {
 	var input struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &input); err != nil || !service.VerifyPassword(account.PasswordHash, input.Password) {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", translateServerPageText(requestLanguage(r), "Current password is required to set up a passkey."))

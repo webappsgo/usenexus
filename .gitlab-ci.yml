@@ -5,8 +5,8 @@ variables:
   CGO_ENABLED: "0"
   GOOS: linux
   GOARCH: amd64
-  # Go CI defaults to casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a — a docker/Dockerfile.build only for a genuine custom need, and then FROM casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a.
-  BUILD_IMAGE: "casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a"
+  # Go CI defaults to casjaysdev/go:latest — a docker/Dockerfile.build only for a genuine custom need, and then FROM casjaysdev/go:latest.
+  BUILD_IMAGE: "casjaysdev/go:latest"
 
 stages:
   - lint
@@ -32,7 +32,7 @@ stages:
     - export BINDIR="$PROJECT_TMP_DIR/go/bin" RELDIR="$PROJECT_TMP_DIR/go/release"
     - mkdir -p "$BINDIR" "$RELDIR" "$PROJECT_TMP_DIR/runs"
     # NOTE: all tooling (git, bash, govulncheck, cyclonedx-gomod, etc.) is pre-installed
-    # in casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a — never `apk add` or `go install` inside a CI job.
+    # in casjaysdev/go:latest — never `apk add` or `go install` inside a CI job.
     - export VERSION="${CI_COMMIT_TAG#v}"
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - export BUILD_EPOCH="$(date -u +%s)"
@@ -174,7 +174,7 @@ build:linux-amd64:
     - if [ -d "src/client/gui" ]; then GOOS=linux GOARCH=amd64 go build -buildvcs=false -trimpath -tags gui -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-cli-gui-linux-amd64 ./src/client; fi
     - if [ -d "src/agent" ]; then go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-agent-linux-amd64 ./src/agent; fi
     # SBOM is release-level - generate once on this leg (cyclonedx-gomod is
-    # pre-installed in casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a)
+    # pre-installed in casjaysdev/go:latest)
     - cyclonedx-gomod mod -json -output ${RELDIR}/${PROJECT_NAME}-sbom.cdx.json
     # release's declarative `release:` block can't shell-expand and can't see
     # a dotenv report the release job exports on itself - only upstream
@@ -343,6 +343,7 @@ test:
       cmp src/swagger/openapi.json "$RUN_DIR/generated-api/openapi.json"
       go run ./src/graphql/cmd/generate -output "$RUN_DIR/generated-api/schema.graphql"
       cmp src/graphql/schema.graphql "$RUN_DIR/generated-api/schema.graphql"
+      ./scripts/verify-licenses.sh
       if ls tests/*.sh >/dev/null 2>&1; then shellcheck tests/*.sh; shfmt -d -i 2 -ci tests/*.sh; fi
       for arch in amd64 arm64; do GOOS=windows GOARCH=$arch go test -c -o "$RUN_DIR/runtime-windows-$arch.test.exe" ./src/runtime; done
       COVDIR="$RUN_DIR/coverage"
@@ -467,7 +468,7 @@ build:beta:
     - export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
     - export BINDIR="$PROJECT_TMP_DIR/go/bin" RELDIR="$PROJECT_TMP_DIR/go/release"
     - mkdir -p "$BINDIR" "$RELDIR" "$PROJECT_TMP_DIR/runs"
-    # all tooling is pre-installed in casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a — never `apk add` inside a CI job
+    # all tooling is pre-installed in casjaysdev/go:latest — never `apk add` inside a CI job
     - export VERSION="${CI_COMMIT_TAG}"
     - export COMMIT_ID="${CI_COMMIT_SHA:0:7}"
     - export BUILD_EPOCH="$(date -u +%s)"
@@ -522,7 +523,7 @@ build:beta:
     - if [ -d "src/agent" ]; then GOOS=freebsd GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-agent-freebsd-amd64 ./src/agent; fi
     - if [ -d "src/agent" ]; then GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-agent-freebsd-arm64 ./src/agent; fi
     # SBOM is release-level - generate once per build (cyclonedx-gomod is
-    # pre-installed in casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a)
+    # pre-installed in casjaysdev/go:latest)
     - cyclonedx-gomod mod -json -output ${RELDIR}/${PROJECT_NAME}-sbom.cdx.json
     # Export VERSION via dotenv so release:beta can consume the exact version
     # embedded in these binaries - the release identity must match the embedded
@@ -627,7 +628,7 @@ build:devel:
     - export PROJECT_TMP_DIR="${TMPDIR:-$HOME/.local/tmp}/${PROJECT_ORG}/${INTERNAL_NAME}"
     - export BINDIR="$PROJECT_TMP_DIR/go/bin" RELDIR="$PROJECT_TMP_DIR/go/release"
     - mkdir -p "$BINDIR" "$RELDIR" "$PROJECT_TMP_DIR/runs"
-    # all tooling is pre-installed in casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a — never `apk add` inside a CI job
+    # all tooling is pre-installed in casjaysdev/go:latest — never `apk add` inside a CI job
     # Devel identity is the commit, not a timestamp - the devel
     # release is a single rolling release, not a versioned tag
     - export VERSION="${CI_COMMIT_SHA:0:7}"
@@ -685,7 +686,7 @@ build:devel:
     - if [ -d "src/agent" ]; then GOOS=freebsd GOARCH=amd64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-agent-freebsd-amd64 ./src/agent; fi
     - if [ -d "src/agent" ]; then GOOS=freebsd GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags "${LDFLAGS}" -o ${BINDIR}/${PROJECT_NAME}-agent-freebsd-arm64 ./src/agent; fi
     # SBOM is release-level - generate once per build (cyclonedx-gomod is
-    # pre-installed in casjaysdev/go:latest@sha256:0db19a251249c5aca053d4c25a7b832cdc66422bdb10067a8b072f15a785330a)
+    # pre-installed in casjaysdev/go:latest)
     - cyclonedx-gomod mod -json -output ${RELDIR}/${PROJECT_NAME}-sbom.cdx.json
   artifacts:
     paths:

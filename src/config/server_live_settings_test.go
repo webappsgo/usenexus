@@ -33,7 +33,7 @@ func TestSaveServerLiveSettingsRestoresPriorAreaFilesOnSecondWriteFailure(t *tes
 	}
 	securityPath := filepath.Join(areaDir, "security.yml")
 	logsPath := filepath.Join(areaDir, "logs.yml")
-	securityBefore := []byte("server:\n  limits:\n    read_timeout: 30s\n")
+	securityBefore := []byte("limit:\n  read_timeout: 30s\n")
 	logsBefore := []byte("server: [invalid\n")
 	if err := os.WriteFile(securityPath, securityBefore, 0600); err != nil {
 		t.Fatal(err)

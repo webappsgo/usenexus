@@ -1,6 +1,7 @@
 package config
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -65,7 +66,18 @@ func MigrateLegacyAppSecrets(configPath string, persist func(map[string]string) 
 			if value.Kind != yaml.ScalarNode || value.Tag == "!!null" || value.Value == "" {
 				return false, fmt.Errorf("legacy application secret %s in %s is invalid", field.key, filepath.Base(path))
 			}
-			values[field.name] = value.Value
+			secretValue := value.Value
+			if field.name == "installation_secret" {
+				key, decodeErr := base64.RawStdEncoding.DecodeString(secretValue)
+				if decodeErr != nil || len(key) != 32 {
+					key, decodeErr = base64.StdEncoding.DecodeString(secretValue)
+				}
+				if decodeErr != nil || len(key) != 32 {
+					return false, fmt.Errorf("legacy application secret %s in %s is not a valid 32-byte key", field.key, filepath.Base(path))
+				}
+				secretValue = base64.RawStdEncoding.EncodeToString(key)
+			}
+			values[field.name] = secretValue
 		}
 		if len(fieldKeys) > 0 {
 			sources = append(sources, legacyAppSecretSource{path: path, data: data, document: document, fieldKeys: fieldKeys})

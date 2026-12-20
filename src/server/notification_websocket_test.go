@@ -116,6 +116,27 @@ func TestUserNotificationWebSocketStreamsAndScopesChanges(t *testing.T) {
 	}
 }
 
+func TestSameOriginWebSocketRejectsHostEchoAndAcceptsConfiguredOrigin(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	app := newPreferenceTestApp(t)
+	request := httptest.NewRequest(http.MethodGet, "http://attacker.example/socket", nil)
+	request.Host = "attacker.example"
+	request.Header.Set("Origin", "http://attacker.example")
+	if app.sameOriginWebSocketRequest(request) {
+		t.Fatal("DNS-rebinding Host/Origin pair was accepted")
+	}
+	app.Config.Server.PublicOrigin = "https://lists.example.com"
+	request.Host = "lists.example.com"
+	request.Header.Set("Origin", "https://lists.example.com")
+	if !app.sameOriginWebSocketRequest(request) {
+		t.Fatal("configured public origin was rejected")
+	}
+	request.Header.Set("Origin", "https://lists.example.test:444")
+	if app.sameOriginWebSocketRequest(request) {
+		t.Fatal("origin on an unconfigured listener port was accepted")
+	}
+}
+
 func TestParseNotificationSocketMessageRejectsInvalidFrames(t *testing.T) {
 	for _, payload := range []string{
 		`{`,

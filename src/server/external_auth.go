@@ -218,7 +218,7 @@ func (a *App) externalLDAPLogin(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if parseLimitedForm(w, r, 8192) != nil || !validExternalCSRF(r) {
+	if parseLimitedForm(w, r, 8192, "password") != nil || !a.validExternalCSRF(r) {
 		http.Error(w, "The sign-in form expired.", http.StatusForbidden)
 		return
 	}
@@ -392,7 +392,7 @@ func (a *App) externalUsername(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if parseLimitedForm(w, r, 4096) != nil || !service.CSRFMatches(r.FormValue("csrf_token"), pending.CSRF) {
+	if parseLimitedForm(w, r, 4096) != nil || !a.validateCSRFSource(r) || !service.CSRFMatches(r.PostFormValue("csrf_token"), pending.CSRF) {
 		http.Error(w, "The form expired.", http.StatusForbidden)
 		return
 	}
@@ -568,7 +568,7 @@ func suggestExternalUsername(base, accountType string, available func(string) (b
 func (a *App) setExternalCookie(w http.ResponseWriter, r *http.Request, name, value string, expires time.Time) {
 	http.SetCookie(w, &http.Cookie{Name: name, Value: value, Path: "/server/auth", Expires: expires, MaxAge: int(time.Until(expires).Seconds()), HttpOnly: true, Secure: a.sessionCookieSecure(r), SameSite: http.SameSiteLaxMode})
 }
-func validExternalCSRF(r *http.Request) bool {
+func (a *App) validExternalCSRF(r *http.Request) bool {
 	cookie, err := r.Cookie("usenexus_external_csrf")
-	return err == nil && service.CSRFMatches(r.FormValue("csrf_token"), service.HashToken(cookie.Value))
+	return err == nil && a.validateCSRFSource(r) && service.CSRFMatches(r.PostFormValue("csrf_token"), service.HashToken(cookie.Value))
 }

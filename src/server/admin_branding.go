@@ -17,7 +17,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type brandingField struct{ Name, Label, Value string }
@@ -157,9 +156,7 @@ func (a *App) adminBrandingPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderBrandingPage(w http.ResponseWriter, r *http.Request, b config.BrandingConfig, s config.SEOConfig, u config.WebUIConfig, problem string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	fields := []brandingField{{"title", "Title", b.Title}, {"tagline", "Tagline", b.Tagline}, {"description", "Description", b.Description}, {"logo", "Logo URL/data URI/asset filename", b.Logo}, {"favicon", "Favicon URL/data URI/asset filename", b.Favicon}, {"theme", "Theme (dark/light/auto)", u.Theme}, {"accent", "Accent color", u.Accent}, {"keywords", "Keywords (comma separated)", strings.Join(s.Keywords, ", ")}, {"author", "Author", s.Author}, {"og_image", "OpenGraph image URL/data URI/asset filename", s.OGImage}, {"twitter_handle", "Twitter handle", s.TwitterHandle}, {"title_separator", "Title separator", s.TitleSeparator}, {"canonical", "Canonical HTTPS origin", s.Canonical}, {"opengraph_type", "OpenGraph type", s.OpenGraph.Type}, {"opengraph_site_name", "OpenGraph site name", s.OpenGraph.SiteName}, {"twitter_card", "Twitter card (summary/summary_large_image)", s.Twitter.Card}, {"twitter_creator", "Twitter creator", s.Twitter.Creator}, {"verification_google", "Google Search Console code", s.Verification.Google}, {"verification_bing", "Bing Webmaster code", s.Verification.Bing}, {"verification_yandex", "Yandex Webmaster code", s.Verification.Yandex}, {"verification_baidu", "Baidu Webmaster code", s.Verification.Baidu}, {"verification_pinterest", "Pinterest verification code", s.Verification.Pinterest}, {"verification_facebook", "Facebook domain verification code", s.Verification.Facebook}}
 	fields = append(fields, brandingField{"sitemap_max_urls", "Sitemap maximum URLs (1–50000)", strconv.Itoa(s.Sitemap.MaxURLs)})

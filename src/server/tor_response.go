@@ -21,7 +21,7 @@ func (a *App) torResponseMiddleware(next http.Handler) http.Handler {
 		onionHost := a.torOnionAddress()
 		tor := a.isTorRequest(r)
 		i2p := a.isI2PRequest(r)
-		secure := tor || !i2p && (r.TLS != nil || strings.HasPrefix(a.publicURL(r, "/"), "https://"))
+		secure := tor || !i2p && (r.TLS != nil || strings.HasPrefix(a.BuildURL(r, "/"), "https://"))
 		next.ServeHTTP(&torResponseWriter{ResponseWriter: w, app: a, request: r, tor: tor, i2p: i2p, secure: secure, onionHost: onionHost}, r)
 	})
 }

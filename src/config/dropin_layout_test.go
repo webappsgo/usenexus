@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -61,7 +62,7 @@ func TestDropInDirectoryPrefersCurrentAndWarnsForLegacy(t *testing.T) {
 	}
 }
 
-func TestLoadDoesNotSplitConfigurationIntoDropIns(t *testing.T) {
+func TestLoadMigratesLegacyServerLayoutWithoutSplittingDropIns(t *testing.T) {
 	root := t.TempDir()
 	configPath := filepath.Join(root, "server.yml")
 	contents := []byte("server:\n  port: 8123\n  logs:\n    level: debug\nweb:\n  base_url: https://example.test\n")
@@ -75,8 +76,12 @@ func TestLoadDoesNotSplitConfigurationIntoDropIns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(saved) != string(contents) {
-		t.Fatalf("Load() changed server.yml; got %q, want unchanged bytes %q", saved, contents)
+	if !strings.Contains(string(saved), "server:\n  port: 8123") || !strings.Contains(string(saved), "log:\n  level: debug") || strings.Contains(string(saved), "server:\n  port: 8123\n  logs:") {
+		t.Fatalf("Load() did not migrate the legacy section in place: %s", saved)
+	}
+	backup, err := os.ReadFile(configPath + ".bak")
+	if err != nil || string(backup) != string(contents) {
+		t.Fatalf("legacy source backup mismatch: %v", err)
 	}
 	if _, err := os.Stat(filepath.Join(root, "server.d")); !os.IsNotExist(err) {
 		t.Fatalf("Load() created server.d without a configured drop-in: %v", err)

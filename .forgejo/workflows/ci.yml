@@ -90,6 +90,7 @@ jobs:
           cmp src/swagger/openapi.json "$RUN_DIR/generated-api/openapi.json"
           go run ./src/graphql/cmd/generate -output "$RUN_DIR/generated-api/schema.graphql"
           cmp src/graphql/schema.graphql "$RUN_DIR/generated-api/schema.graphql"
+          ./scripts/verify-licenses.sh
           if ls tests/*.sh >/dev/null 2>&1; then
             shellcheck tests/*.sh
             shfmt -d -i 2 -ci tests/*.sh

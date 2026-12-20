@@ -147,9 +147,9 @@ func TestRunScheduledTaskStopsRetryWhenContextIsCanceled(t *testing.T) {
 
 func TestRunSchedulerStoresDisabledTasksAndStopsOnCanceledContext(t *testing.T) {
 	app, _ := maintenanceTestApp(t)
-	for name, settings := range app.Config.Server.Scheduler.Tasks {
+	for name, settings := range app.Config.Scheduler.Tasks {
 		settings.Enabled = false
-		app.Config.Server.Scheduler.Tasks[name] = settings
+		app.Config.Scheduler.Tasks[name] = settings
 	}
 	app.RunScheduler(context.Background())
 	tasks, err := app.Store.SchedulerTasks(context.Background())

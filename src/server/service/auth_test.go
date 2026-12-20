@@ -1,6 +1,7 @@
 package service
 
 import (
+	"errors"
 	"testing"
 	"time"
 )
@@ -16,8 +17,24 @@ func TestPasswordHashRoundTrip(t *testing.T) {
 	if VerifyPassword(hash, "incorrect password") {
 		t.Fatal("an incorrect password was accepted")
 	}
+	if VerifyPassword(hash, " CorrectHorseBattery9") || VerifyPassword(hash, "CorrectHorseBattery9 ") {
+		t.Fatal("a password with surrounding whitespace was accepted")
+	}
 	if VerifyPassword("malformed", "CorrectHorseBattery9") {
 		t.Fatal("a malformed password hash was accepted")
+	}
+}
+
+func TestHashPasswordRejectsSurroundingWhitespace(t *testing.T) {
+	for _, password := range []string{
+		" CorrectHorseBattery9",
+		"CorrectHorseBattery9 ",
+		"\tCorrectHorseBattery9",
+		"CorrectHorseBattery9\n",
+	} {
+		if _, err := HashPassword(password); !errors.Is(err, ErrPasswordSurroundingWhitespace) {
+			t.Errorf("HashPassword error = %v, want surrounding-whitespace validation error", err)
+		}
 	}
 }
 

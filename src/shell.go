@@ -6,9 +6,11 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+
+	"github.com/webappsgo/usenexus/src/common/i18n"
 )
 
-var shellCommands = []string{"--help", "--version", "--status", "--shell", "--service", "--maintenance", "--update", "--mode", "--config", "--data", "--cache", "--log", "--backup", "--pid", "--address", "--port", "--baseurl", "--daemon", "--debug", "--i2p", "--color", "--lang"}
+var shellCommands = []string{"--help", "--version", "--status", "--shell", "--service", "--maintenance", "--update", "--mode", "--config", "--data", "--cache", "--log", "--backup", "--pid", "--address", "--port", "--baseurl", "--daemon", "--debug", "--color", "--lang"}
 
 func runShellCommand(binaryName, operation string, positional []string) error {
 	if len(positional) > 1 {
@@ -122,7 +124,7 @@ Usage:
 }
 
 func maintenanceHelp(binaryName string) string {
-	return strings.ReplaceAll(`Maintenance commands:
+	help := strings.ReplaceAll(`Maintenance commands:
 
 backup [file] [options]               - Create and verify a full backup
   --include-ssl                       - Include the complete config ssl/ directory
@@ -132,8 +134,9 @@ backup test [file]                    - Verify a backup and its incremental base
 restore [backup-file]                 - Verify and restore a backup (typed confirmation required)
 update [cmd]                          - Manage updates
 mode <mode>                           - Set application mode
-setup                                 - Run interactive setup wizard
+setup                                 - {setup_help}
 setup-token                           - Rotate a pending setup token (root + TTY only)
+secret rotate installation_secret   - Rotate the installation secret (root or operator token)
 data adopt "ADOPT EXISTING DATA"     - One-time split of a pre-template combined SQLite database
 
 Examples:
@@ -144,8 +147,10 @@ Examples:
   usenexus --maintenance mode development
   usenexus --maintenance setup
   usenexus --maintenance setup-token
+  usenexus --maintenance secret rotate installation_secret --confirm installation_secret --reason "planned key replacement"
   usenexus --maintenance data adopt "ADOPT EXISTING DATA"
 `, "usenexus", binaryName)
+	return strings.ReplaceAll(help, "{setup_help}", i18n.Translate(maintenanceHelpLanguage, "cli.setup_help"))
 }
 
 func updateHelp(binaryName string) string {

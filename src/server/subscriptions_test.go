@@ -134,6 +134,7 @@ func TestGroupSubscriptionValidationAndUnavailableEmail(t *testing.T) {
 }
 
 func TestUserSubscriptionServerRenderedManageForms(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	database, err := store.Open(context.Background(), "sqlite", "", t.TempDir())
 	if err != nil {
 		t.Fatal(err)
@@ -153,7 +154,7 @@ func TestUserSubscriptionServerRenderedManageForms(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrfToken := "subscription-ssr-session", "subscription-ssr-csrf"
+	sessionToken, csrfToken := "subscription-ssr-session", signedTestCSRF(t, database)
 	if err := database.CreateUserSession(context.Background(), store.UserSession{TokenHash: service.HashToken(sessionToken), UserID: user.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -254,7 +255,7 @@ func (s *subscriptionTestSender) Send(_ context.Context, message service.EmailMe
 }
 
 func TestGroupSubscriptionConfirmationPreferencesAndModeratorRemoval(t *testing.T) {
-	t.Setenv("DOMAIN", "example.test")
+	t.Setenv("DOMAIN", "example.com")
 	ctx := context.Background()
 	database, err := store.Open(ctx, "sqlite", "", t.TempDir())
 	if err != nil {
@@ -282,7 +283,7 @@ func TestGroupSubscriptionConfirmationPreferencesAndModeratorRemoval(t *testing.
 	if err != nil {
 		t.Fatal(err)
 	}
-	userToken, userCSRF := "subscription-user-session", "subscription-user-csrf"
+	userToken, userCSRF := "subscription-user-session", signedTestCSRF(t, database)
 	if err := database.CreateUserSession(context.Background(), store.UserSession{TokenHash: service.HashToken(userToken), UserID: user.ID, CSRFHash: service.HashToken(userCSRF), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -294,7 +295,8 @@ func TestGroupSubscriptionConfirmationPreferencesAndModeratorRemoval(t *testing.
 		t.Fatal(err)
 	}
 	moderatorToken := "subscription-moderator-session"
-	if err := database.CreateUserSession(context.Background(), store.UserSession{TokenHash: service.HashToken(moderatorToken), UserID: moderator.ID, CSRFHash: service.HashToken("moderator-csrf"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	moderatorCSRF := signedTestCSRF(t, database)
+	if err := database.CreateUserSession(context.Background(), store.UserSession{TokenHash: service.HashToken(moderatorToken), UserID: moderator.ID, CSRFHash: service.HashToken(moderatorCSRF), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	if err := database.Write(ctx, store.UsersOwner, func(ctx context.Context, tx store.WriteTx) error {
@@ -346,7 +348,7 @@ func TestGroupSubscriptionConfirmationPreferencesAndModeratorRemoval(t *testing.
 	if confirmResponse.Code != http.StatusSeeOther || len(sender.messages) != 2 {
 		t.Fatalf("subscription confirmation returned %d: %s", confirmResponse.Code, confirmResponse.Body.String())
 	}
-	if !strings.HasPrefix(sender.messages[1].Text, "Welcome subscriber to comp.subscriptions at list+comp.subscriptions@example.test; unsubscribe http://example.test") || !strings.Contains(sender.messages[1].Text, "/users/subscriptions?group=comp.subscriptions") {
+	if !strings.HasPrefix(sender.messages[1].Text, "Welcome subscriber to comp.subscriptions at list+comp.subscriptions@example.com; unsubscribe http://example.com") || !strings.Contains(sender.messages[1].Text, "/users/subscriptions?group=comp.subscriptions") {
 		t.Fatalf("custom welcome message = %q", sender.messages[1].Text)
 	}
 	if strings.Contains(sender.messages[0].Text, user.Email) {
@@ -379,7 +381,7 @@ func TestGroupSubscriptionConfirmationPreferencesAndModeratorRemoval(t *testing.
 	removeMember.Header.Set("Authorization", "Bearer "+moderatorToken)
 	removed := httptest.NewRecorder()
 	app.Handler().ServeHTTP(removed, removeMember)
-	if removed.Code != http.StatusOK || len(sender.messages) != 3 || !strings.HasPrefix(sender.messages[2].Text, "Goodbye subscriber@example.test from comp.subscriptions; manage http://example.test") || !strings.Contains(sender.messages[2].Text, "/users/subscriptions?group=comp.subscriptions") {
+	if removed.Code != http.StatusOK || len(sender.messages) != 3 || !strings.HasPrefix(sender.messages[2].Text, "Goodbye subscriber@example.test from comp.subscriptions; manage http://example.com") || !strings.Contains(sender.messages[2].Text, "/users/subscriptions?group=comp.subscriptions") {
 		t.Fatalf("moderator removal returned %d: %s", removed.Code, removed.Body.String())
 	}
 	if _, err := database.SubscriptionByUserGroup(context.Background(), user.ID, group.ID); err == nil {
@@ -396,6 +398,7 @@ func TestGroupSubscriptionConfirmationPreferencesAndModeratorRemoval(t *testing.
 }
 
 func TestModeratedSubscriptionRequestConfirmationAndReview(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	ctx := context.Background()
 	database, err := store.Open(ctx, "sqlite", "", t.TempDir())
 	if err != nil {
@@ -433,7 +436,7 @@ func TestModeratedSubscriptionRequestConfirmationAndReview(t *testing.T) {
 	if err := database.SetGroupModerator(ctx, group.ID, reviewer.ID, reviewer.ID, true); err != nil {
 		t.Fatal(err)
 	}
-	requesterToken, reviewerToken, reviewerCSRF := "moderated-requester-session", "moderated-reviewer-session", "moderated-reviewer-csrf"
+	requesterToken, reviewerToken, reviewerCSRF := "moderated-requester-session", "moderated-reviewer-session", signedTestCSRF(t, database)
 	for _, session := range []store.UserSession{
 		{TokenHash: service.HashToken(requesterToken), UserID: requester.ID, CSRFHash: service.HashToken("requester-csrf"), ExpiresAt: time.Now().Add(time.Hour)},
 		{TokenHash: service.HashToken(reviewerToken), UserID: reviewer.ID, CSRFHash: service.HashToken(reviewerCSRF), ExpiresAt: time.Now().Add(time.Hour)},
@@ -607,7 +610,7 @@ func TestEmailCommandChangesSubscriptionOnlyAfterSubmittedConfirmation(t *testin
 	app.Config.Server.FQDN = "example.test"
 	app.Config.Server.Port = 80
 	app.Config.Server.Notifications.Email.From.Email = "lists@example.test"
-	t.Setenv("DOMAIN", "example.test")
+	t.Setenv("DOMAIN", "example.com")
 	if err := app.HandleSMTPEmailCommand(ctx, "unknown@example.test", group.Name, "SUBSCRIBE"); err != nil {
 		t.Fatal(err)
 	}
@@ -625,7 +628,7 @@ func TestEmailCommandChangesSubscriptionOnlyAfterSubmittedConfirmation(t *testin
 	}
 	confirmationLink := regexp.MustCompile(`https?://[^\s]+`).FindString(sender.messages[0].Text)
 	parsedLink, err := url.Parse(confirmationLink)
-	if err != nil || parsedLink.Host != "example.test" {
+	if err != nil || parsedLink.Host != "example.com" {
 		t.Fatalf("email confirmation link = %q, %v", confirmationLink, err)
 	}
 	get := httptest.NewRequest(http.MethodGet, parsedLink.RequestURI(), nil)
@@ -671,7 +674,7 @@ func TestEmailCommandChangesSubscriptionOnlyAfterSubmittedConfirmation(t *testin
 }
 
 func TestGroupAutoresponsesReachOnlyNonSubscribers(t *testing.T) {
-	t.Setenv("DOMAIN", "example.test")
+	t.Setenv("DOMAIN", "example.com")
 	ctx := context.Background()
 	database, err := store.Open(ctx, "sqlite", "", t.TempDir())
 	if err != nil {
@@ -712,7 +715,7 @@ func TestGroupAutoresponsesReachOnlyNonSubscribers(t *testing.T) {
 		t.Fatalf("non-subscriber received %d autoresponses", len(sender.messages))
 	}
 	message := sender.messages[0]
-	if message.To != "outsider@example.test" || message.Subject != "[comp.autoreply] Automatic reply from comp.autoreply" || !strings.Contains(message.Text, "<outside@example.test> received by comp.autoreply for outsider@example.test") || !strings.Contains(message.Text, "display outsider@example.test") || !strings.Contains(message.Text, "list+comp.autoreply@example.test") || !strings.Contains(message.Text, "/users/subscriptions?group=comp.autoreply") {
+	if message.To != "outsider@example.test" || message.Subject != "[comp.autoreply] Automatic reply from comp.autoreply" || !strings.Contains(message.Text, "<outside@example.test> received by comp.autoreply for outsider@example.test") || !strings.Contains(message.Text, "display outsider@example.test") || !strings.Contains(message.Text, "list+comp.autoreply@example.com") || !strings.Contains(message.Text, "https://example.com/users/subscriptions?group=comp.autoreply") {
 		t.Fatalf("non-subscriber autoresponse = %+v", message)
 	}
 	app.SendGroupAutoresponses(ctx, member.Email, "<member-post@example.test>", []string{group.Name})

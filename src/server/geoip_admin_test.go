@@ -37,7 +37,7 @@ func TestAdminGeoIPPageSettingsPresetsAndAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, csrf := "geoip-admin-session", "geoip-admin-csrf"
+	token, csrf := "geoip-admin-session", signedTestCSRF(t, database)
 	if err := database.CreateSession(ctx, store.Session{TokenHash: service.HashToken(token), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +72,7 @@ func TestAdminGeoIPPageSettingsPresetsAndAPI(t *testing.T) {
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.Header.Set("X-CSRF-Token", csrf)
 		request.AddCookie(&http.Cookie{Name: "admin_session", Value: token})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		return response

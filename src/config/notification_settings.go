@@ -3,7 +3,9 @@ package config
 import (
 	"errors"
 	"fmt"
+	"os"
 	"reflect"
+	"sort"
 	"strings"
 	"time"
 
@@ -122,17 +124,34 @@ func LoadNotificationsSettings(configPath string, bases ...NotificationsConfig) 
 	if strings.TrimSpace(configPath) == "" {
 		return defaults, errors.New("configuration path is required")
 	}
-	_, document, err := readAreaDocument(configPath, "notifications.yml")
+	data, err := os.ReadFile(configPath)
+	if err != nil {
+		return defaults, fmt.Errorf("read notification settings: %w", err)
+	}
+	merged, _, err := mergeDropIns(configPath, data)
 	if err != nil {
 		return defaults, err
 	}
-	if err := rejectDuplicateYAMLKeys(document); err != nil {
+	return loadNotificationsSettingsFromData(merged, defaults)
+}
+
+func loadNotificationsSettingsFromData(data []byte, defaults NotificationsConfig) (NotificationsConfig, error) {
+	var document yaml.Node
+	if err := yaml.Unmarshal(data, &document); err != nil {
 		return defaults, fmt.Errorf("parse notification settings: %w", err)
+	}
+	if err := rejectDuplicateYAMLKeys(&document); err != nil {
+		return defaults, fmt.Errorf("parse notification settings: %w", err)
+	}
+	normalizeLegacyOverlaySections(&document)
+	normalizeCanonicalSections(&document)
+	if len(document.Content) == 0 || document.Content[0].Kind != yaml.MappingNode {
+		return defaults, errors.New("notification settings must contain a YAML mapping")
 	}
 	root := document.Content[0]
 	server := privacyYAMLValue(root, "server")
 	if server != nil && server.Kind != yaml.MappingNode {
-		return defaults, errors.New("server in notifications.yml must be a mapping")
+		return defaults, errors.New("server in notification settings must be a mapping")
 	}
 	notifications := privacyYAMLValue(server, "notifications")
 	if notifications == nil {
@@ -150,6 +169,12 @@ func LoadNotificationsSettings(configPath string, bases ...NotificationsConfig) 
 	if err := base.Decode(&settings); err != nil {
 		return defaults, fmt.Errorf("decode notification settings: %w", err)
 	}
+	settings.BackupSuccess = settings.Email.Events["backup_complete"]
+	settings.BackupFailure = settings.Email.Events["backup_failed"]
+	settings.SSLExpiring = settings.Email.Events["ssl_expiring"]
+	settings.SSLRenewalFailed = settings.Email.Events["ssl_renewal_failed"]
+	settings.SecurityAlerts = settings.Email.Events["security_alert"]
+	settings.UpdateAvailable = settings.Email.Events["update_available"]
 	settings.Email.SMTP.Password = ""
 	if err := ValidateNotificationsSettings(settings); err != nil {
 		return defaults, err
@@ -172,21 +197,27 @@ func SaveNotificationsSettings(configPath string, settings NotificationsConfig) 
 	if err := rejectDuplicateYAMLKeys(document); err != nil {
 		return fmt.Errorf("parse notification settings: %w", err)
 	}
-	server := ensureYAMLMapValue(document.Content[0], "server")
-	notifications := ensureYAMLMapValue(server, "notifications")
+	notifications := ensureYAMLMapValue(document.Content[0], "notify")
 	setYAMLScalar(notifications, "retention_days", fmt.Sprint(settings.RetentionDays), "!!int")
 	setNotificationNode(notifications, "webui", settings.WebUI)
 	setNotificationNode(notifications, "database_error", settings.DatabaseError)
 	setNotificationNode(notifications, "disk_low", settings.DiskLow)
-	setYAMLScalar(notifications, "backup_success", fmt.Sprint(settings.BackupSuccess), "!!bool")
-	setYAMLScalar(notifications, "backup_failure", fmt.Sprint(settings.BackupFailure), "!!bool")
-	setYAMLScalar(notifications, "ssl_expiring", fmt.Sprint(settings.SSLExpiring), "!!bool")
-	setYAMLScalar(notifications, "ssl_expiring_days", fmt.Sprint(settings.SSLExpiringDays), "!!int")
-	setYAMLScalar(notifications, "ssl_renewal_failed", fmt.Sprint(settings.SSLRenewalFailed), "!!bool")
-	setYAMLScalar(notifications, "security_alerts", fmt.Sprint(settings.SecurityAlerts), "!!bool")
-	setYAMLScalar(notifications, "update_available", fmt.Sprint(settings.UpdateAvailable), "!!bool")
 	email := ensureYAMLMapValue(notifications, "email")
-	setNotificationNode(email, "events", settings.Email.Events)
+	setYAMLScalar(email, "ssl_expiring_days", fmt.Sprint(settings.SSLExpiringDays), "!!int")
+	settings.Email.Events["backup_complete"] = settings.BackupSuccess || settings.Email.Events["backup_complete"]
+	settings.Email.Events["backup_failed"] = settings.BackupFailure || settings.Email.Events["backup_failed"]
+	settings.Email.Events["ssl_expiring"] = settings.SSLExpiring || settings.Email.Events["ssl_expiring"]
+	settings.Email.Events["ssl_renewal_failed"] = settings.SSLRenewalFailed || settings.Email.Events["ssl_renewal_failed"]
+	settings.Email.Events["security_alert"] = settings.SecurityAlerts || settings.Email.Events["security_alert"]
+	settings.Email.Events["update_available"] = settings.UpdateAvailable || settings.Email.Events["update_available"]
+	eventNames := make([]string, 0, len(settings.Email.Events))
+	for name := range settings.Email.Events {
+		eventNames = append(eventNames, name)
+	}
+	sort.Strings(eventNames)
+	for _, name := range eventNames {
+		setYAMLScalar(email, "events_"+name, fmt.Sprint(settings.Email.Events[name]), "!!bool")
+	}
 	return saveAreaDocument(configPath, "notifications.yml", document)
 }
 

@@ -125,12 +125,12 @@ func (a *App) groupModerationPage(w http.ResponseWriter, r *http.Request) {
 		AdminPath: a.configSnapshot().Server.AdminPath, Theme: a.adminPreferenceTheme(r),
 		Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)),
 		NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)), ThemeIcon: themeIcon(a.adminPreferenceTheme(r)),
-		GuestCSRF: ensurePreferenceCSRF(w, r), Username: user.Username, Group: group,
+		GuestCSRF: ensurePreferenceCSRF(w, r, a), Username: user.Username, Group: group,
 		Error: r.URL.Query().Get("error"), Status: r.URL.Query().Get("status"),
 	}
 	if isAdmin {
 		data.Username = admin.Username
-		if cookie, cookieErr := r.Cookie("usenexus_csrf"); cookieErr == nil {
+		if cookie, cookieErr := r.Cookie(csrfCookieName); cookieErr == nil {
 			data.CSRF = cookie.Value
 		}
 	} else if cookie, cookieErr := r.Cookie(userCSRFCookie); cookieErr == nil {

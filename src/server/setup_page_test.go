@@ -4,11 +4,18 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/webappsgo/usenexus/src/server/service"
+	"github.com/webappsgo/usenexus/src/server/store"
 )
 
 func TestSetupPageGETShowsTokenFormWithoutIssuingCSRF(t *testing.T) {
@@ -68,8 +75,126 @@ func TestSetupPagePOSTRendersFirstStepAtSameURL(t *testing.T) {
 	if !strings.Contains(body, `action="/server/admin/setup/account"`) || !strings.Contains(body, `name="setup_token" value="`+token+`"`) || !strings.Contains(body, `name="csrf_token"`) {
 		t.Fatal("setup token POST did not render the first wizard form with its hidden credential")
 	}
-	if len(response.Result().Cookies()) == 0 || response.Result().Cookies()[0].Name != "usenexus_csrf" {
+	if len(response.Result().Cookies()) == 0 || response.Result().Cookies()[0].Name != csrfCookieName {
 		t.Fatal("validated setup token did not issue CSRF state for subsequent forms")
+	}
+}
+
+func TestSetupCredentialRecoveryPageRendersAndDisclosesTokenOnce(t *testing.T) {
+	app := newPreferenceTestApp(t)
+	oldPassword := "OldPassword123!"
+	oldHash, err := service.HashPassword(oldPassword)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.Store.CreatePrimaryAdmin(t.Context(), store.Admin{Username: "steward", Email: "steward@example.test", PasswordHash: oldHash}); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.saveSetupProgress(t.Context(), setupProgress{Step: 6, Completed: true}); err != nil {
+		t.Fatal(err)
+	}
+	const setupToken = "0123456789abcdef0123456789abcdef"
+	digest := sha256.Sum256([]byte(setupToken))
+	setupDir := t.TempDir()
+	setupPath := filepath.Join(setupDir, "setup_token.txt")
+	if err := os.WriteFile(setupPath, []byte("recovery:credentials:"+hex.EncodeToString(digest[:])+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	app.SetupTokenPath = setupPath
+	app.SetupToken = hex.EncodeToString(digest[:])
+	rootPage := httptest.NewRequest(http.MethodGet, "/server/"+app.Config.Server.AdminPath, nil)
+	rootResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rootResponse, rootPage)
+	if rootResponse.Code != http.StatusOK || !strings.Contains(rootResponse.Body.String(), `name="setup_token"`) {
+		t.Fatalf("recovery-pending admin root returned %d without token entry", rootResponse.Code)
+	}
+	loginCSRF, err := app.newCSRFToken(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	loginForm := url.Values{"csrf_token": {loginCSRF}, "username": {"steward"}, "password": {oldPassword}}
+	loginRequest := httptest.NewRequest(http.MethodPost, "/server/auth/login?admin=1", strings.NewReader(loginForm.Encode()))
+	loginRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	loginRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: loginCSRF})
+	loginResponse := httptest.NewRecorder()
+	app.login(loginResponse, loginRequest)
+	if loginResponse.Code != http.StatusUnauthorized || !strings.Contains(loginResponse.Body.String(), "Invalid credentials.") {
+		t.Fatalf("primary admin login during recovery returned %d: %s", loginResponse.Code, loginResponse.Body.String())
+	}
+	recoveryAdmin, err := app.Store.PrimaryAdmin(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	const sessionToken = "recovery-active-session"
+	if err := app.Store.CreateSession(t.Context(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: recoveryAdmin.ID, CSRFHash: service.HashToken("csrf"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+		t.Fatal(err)
+	}
+	requestWithSession := httptest.NewRequest(http.MethodGet, "/server/"+app.Config.Server.AdminPath, nil)
+	requestWithSession.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
+	if _, _, ok := app.currentAdmin(requestWithSession); ok {
+		t.Fatal("admin session remained usable while credential recovery was pending")
+	}
+	if _, err := app.Store.SessionByToken(t.Context(), service.HashToken(sessionToken)); err != nil {
+		t.Fatalf("pending recovery deleted the session before completion: %v", err)
+	}
+	rootWithSession := httptest.NewRequest(http.MethodGet, "/server/"+app.Config.Server.AdminPath, nil)
+	rootWithSession.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
+	rootWithSessionResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(rootWithSessionResponse, rootWithSession)
+	if rootWithSessionResponse.Code != http.StatusOK || !strings.Contains(rootWithSessionResponse.Body.String(), `name="setup_token"`) {
+		t.Fatalf("primary admin root during recovery returned %d without token entry", rootWithSessionResponse.Code)
+	}
+	const profileToken = "adm_pending-profile-token"
+	if err := app.Store.CreateAdminAPIToken(t.Context(), store.AdminAPIToken{AdminID: recoveryAdmin.ID, Name: "profile", TokenHash: service.HashToken(profileToken), TokenPrefix: profileToken[:12], TokenLast4: profileToken[len(profileToken)-4:], Scope: "global"}); err != nil {
+		t.Fatal(err)
+	}
+	requestWithToken := httptest.NewRequest(http.MethodGet, "/api/v1/server/admin/status", nil)
+	requestWithToken.Header.Set("Authorization", "Bearer "+profileToken)
+	if _, _, ok := app.adminAPIIdentity(requestWithToken); ok {
+		t.Fatal("admin bearer token remained usable while credential recovery was pending")
+	}
+	setupURL := "/server/" + app.Config.Server.AdminPath + "/setup"
+	recoveryURL := setupURL + "/recovery"
+	entry := httptest.NewRequest(http.MethodPost, setupURL, strings.NewReader(url.Values{"setup_token": {setupToken}}.Encode()))
+	entry.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	entryResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(entryResponse, entry)
+	if entryResponse.Code != http.StatusOK || !strings.Contains(entryResponse.Body.String(), `action="`+recoveryURL+`"`) || !strings.Contains(entryResponse.Body.String(), `name="csrf_token"`) {
+		t.Fatalf("credential recovery form returned %d: %s", entryResponse.Code, entryResponse.Body.String())
+	}
+	var csrfCookie *http.Cookie
+	for _, cookie := range entryResponse.Result().Cookies() {
+		if cookie.Name == csrfCookieName {
+			csrfCookie = cookie
+		}
+	}
+	if csrfCookie == nil {
+		t.Fatal("credential recovery form did not issue its CSRF cookie")
+	}
+	form := url.Values{"csrf_token": {csrfCookie.Value}, "setup_token": {setupToken}, "password": {"NewPassword2026!"}, "confirm_password": {"NewPassword2026!"}}
+	recovery := httptest.NewRequest(http.MethodPost, recoveryURL, strings.NewReader(form.Encode()))
+	recovery.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	recovery.AddCookie(csrfCookie)
+	recoveryResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(recoveryResponse, recovery)
+	if recoveryResponse.Code != http.StatusOK || !strings.Contains(recoveryResponse.Body.String(), "Copy this profile token now") {
+		t.Fatalf("credential recovery completion returned %d: %s", recoveryResponse.Code, recoveryResponse.Body.String())
+	}
+	admin, err := app.Store.PrimaryAdmin(t.Context())
+	if err != nil || !service.VerifyPassword(admin.PasswordHash, "NewPassword2026!") {
+		t.Fatalf("credential recovery did not update the admin password: %v", err)
+	}
+	if _, err := os.Stat(setupPath); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("credential recovery marker remains: %v", err)
+	}
+	if _, err := app.Store.SessionByToken(t.Context(), service.HashToken(sessionToken)); err == nil {
+		t.Fatal("credential recovery left the old administrator session active")
+	}
+	if strings.Contains(recoveryResponse.Body.String(), setupToken) {
+		t.Fatal("completion page exposed the setup token")
+	}
+	if responseTokenCount := strings.Count(recoveryResponse.Body.String(), "adm_"); responseTokenCount != 1 {
+		t.Fatalf("completion page must disclose one profile token, found %d", responseTokenCount)
 	}
 }
 
@@ -83,7 +208,7 @@ func TestSetupPageUsesStepRoutesAndReplacesUnacknowledgedToken(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		if csrf != "" {
-			request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		}
 		response := httptest.NewRecorder()
 		app.setupPage(response, request)
@@ -95,7 +220,7 @@ func TestSetupPageUsesStepRoutesAndReplacesUnacknowledgedToken(t *testing.T) {
 	}
 	var csrf string
 	for _, cookie := range verified.Result().Cookies() {
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			csrf = cookie.Value
 		}
 	}
@@ -175,11 +300,11 @@ func TestSetupPageInvalidTOTPCodeKeepsEnrollmentAvailable(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	csrf := strings.Repeat("c", 32)
+	csrf := signedTestCSRF(t, app.Store)
 	values := url.Values{"setup_token": {token}, "csrf_token": {csrf}, "code": {"invalid"}}
 	request := httptest.NewRequest(http.MethodPost, "/server/admin/setup/totp/verify", strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.setupPage(response, request)
 	body := response.Body.String()

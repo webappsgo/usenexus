@@ -89,12 +89,32 @@ func (a *App) groupRSSFeed(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) writeSyndicationFeed(w http.ResponseWriter, r *http.Request, groupName string, atom bool) {
+	feedPath := "/feed.xml"
+	if groupName != "" {
+		feedPath = "/groups/" + groupName + "/feed.xml"
+		if !atom {
+			feedPath = "/groups/" + groupName + "/rss.xml"
+		}
+	} else if !atom {
+		feedPath = "/rss.xml"
+	}
+	feedURL, absolute := a.BuildAbsoluteURL(r, feedPath)
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "syndication feed")
+		http.Error(w, "feed URL is unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	title := strings.TrimSpace(a.configSnapshot().Server.SEO.Feed.Title)
 	if title == "" {
 		title = "usenexus"
 	}
 	items, err := a.publicFeedItems(r, groupName)
 	if err != nil {
+		if errors.Is(err, errPublicOriginUnavailable) {
+			a.warnMissingPublicOrigin(r, "syndication feed")
+			http.Error(w, "feed URL is unavailable", http.StatusServiceUnavailable)
+			return
+		}
 		if errors.Is(err, errFeedGroupUnavailable) {
 			http.NotFound(w, r)
 			return
@@ -108,20 +128,6 @@ func (a *App) writeSyndicationFeed(w http.ResponseWriter, r *http.Request, group
 	}
 	if len(items) > maxItems {
 		items = items[:maxItems]
-	}
-	feedPath := "/feed.xml"
-	if groupName != "" {
-		feedPath = "/groups/" + groupName + "/feed.xml"
-		if !atom {
-			feedPath = "/groups/" + groupName + "/rss.xml"
-		}
-	} else if !atom {
-		feedPath = "/rss.xml"
-	}
-	feedURL := a.publicURL(r, feedPath)
-	if feedURL == "" {
-		http.Error(w, "feed URL is unavailable", http.StatusServiceUnavailable)
-		return
 	}
 	var data []byte
 	contentType := atomFeedType
@@ -192,9 +198,9 @@ func (a *App) publicFeedItems(r *http.Request, groupName string) ([]feedItem, er
 				continue
 			}
 			seen[article.MessageID] = struct{}{}
-			permalink := a.publicURL(r, "/articles/"+url.PathEscape(article.MessageID))
-			if permalink == "" {
-				continue
+			permalink, absolute := a.BuildAbsoluteURL(r, "/articles/"+url.PathEscape(article.MessageID))
+			if !absolute {
+				return nil, errPublicOriginUnavailable
 			}
 			items = append(items, feedItem{Article: article, Group: group.Name, Link: permalink})
 		}

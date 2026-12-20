@@ -10,7 +10,6 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/webappsgo/usenexus/src/common/i18n"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -54,13 +53,13 @@ func (a *App) adminNotificationCenterPage(w http.ResponseWriter, r *http.Request
 			fmt.Fprintf(&body, `<p><a href="%s">View details</a></p>`, template.HTMLEscapeString(link))
 		}
 		if !notification.Read {
-			fmt.Fprintf(&body, `<form method="post" action="/server/%s/%s/notifications/%s/read"><input type="hidden" name="csrf_token" value="%s"><button type="submit">Mark as read</button></form>`, template.HTMLEscapeString(a.configSnapshot().Server.AdminPath), url.PathEscape(admin.Username), url.PathEscape(notification.ID), template.HTMLEscapeString(a.adminCSRFToken(r)))
+			fmt.Fprintf(&body, `<form method="post" action="/server/%s/%s/notifications/%s/read"><input type="hidden" name="csrf_token" value="%s"><button type="submit">Mark as read</button></form>`, template.HTMLEscapeString(a.configSnapshot().Server.AdminPath), url.PathEscape(admin.Username), url.PathEscape(notification.ID), template.HTMLEscapeString(a.adminCSRFToken(w, r)))
 		}
 		body.WriteString(`</li>`)
 	}
 	body.WriteString(`</ol>`)
 	body.WriteString(`</section>`)
-	csrf := template.HTMLEscapeString(a.adminCSRFToken(r))
+	csrf := template.HTMLEscapeString(a.adminCSRFToken(w, r))
 	fmt.Fprintf(&body, `<form method="post" action="/server/%s/%s/notifications/read-all"><input type="hidden" name="csrf_token" value="%s"><button type="submit">Mark all read</button></form>`, template.HTMLEscapeString(a.configSnapshot().Server.AdminPath), url.PathEscape(admin.Username), csrf)
 	if r.URL.Query().Get("confirm_clear") == "true" {
 		fmt.Fprintf(&body, `<dialog open aria-labelledby="clear-notifications-heading"><h2 id="clear-notifications-heading">Clear notifications?</h2><p>This removes notification history for this administrator. Security events remain in the audit log.</p><form method="post" action="/server/%s/%s/notifications/clear"><input type="hidden" name="csrf_token" value="%s"><button type="submit">Clear all notifications</button></form><a href="/server/%s/%s/notifications">Cancel</a></dialog>`, template.HTMLEscapeString(a.configSnapshot().Server.AdminPath), url.PathEscape(admin.Username), csrf, template.HTMLEscapeString(a.configSnapshot().Server.AdminPath), url.PathEscape(admin.Username))
@@ -171,16 +170,12 @@ func (a *App) adminNotificationReadAPI(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{"updated": true}})
 }
 
-func (a *App) adminCSRFToken(r *http.Request) string {
+func (a *App) adminCSRFToken(w http.ResponseWriter, r *http.Request) string {
 	session, _, ok := a.currentAdmin(r)
 	if !ok {
 		return ""
 	}
-	cookie, err := r.Cookie("usenexus_csrf")
-	if err != nil || !service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		return ""
-	}
-	return cookie.Value
+	return a.adminCSRFCookie(w, r, session)
 }
 
 func safeNotificationLink(value string) string {

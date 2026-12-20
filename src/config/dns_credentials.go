@@ -369,6 +369,13 @@ func decodeEncryptionKey(value string) ([]byte, error) {
 }
 
 func SaveDNSCredentials(configPath string, security SecurityConfig, provider string, updates map[string]*string, clearAll bool) ([]string, error) {
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
+	if key, exists, err := currentEncryptionKey(configPath); err != nil {
+		return nil, err
+	} else if exists {
+		security.EncryptionKey = key
+	}
 	provider = strings.ToLower(strings.TrimSpace(provider))
 	if provider == "" {
 		return nil, errors.New("a DNS provider must be configured")

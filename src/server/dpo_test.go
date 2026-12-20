@@ -36,4 +36,12 @@ func TestDPOPageAndAPIUseConfiguredContactFallbacks(t *testing.T) {
 	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), `href="/server/security"`) || strings.Contains(pageResponse.Body.String(), "mailto:") {
 		t.Fatalf("empty DPO page response = %d %s", pageResponse.Code, pageResponse.Body.String())
 	}
+
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
+	apiResponse = httptest.NewRecorder()
+	app.Handler().ServeHTTP(apiResponse, negotiatedTestRequest(http.MethodGet, "/api/v1/server/dpo", nil))
+	if apiResponse.Code != http.StatusOK || !strings.Contains(apiResponse.Body.String(), `"privacy_url":null`) {
+		t.Fatalf("DPO API unresolved privacy URL = %d %s, want null", apiResponse.Code, apiResponse.Body.String())
+	}
 }

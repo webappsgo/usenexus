@@ -3,6 +3,7 @@ package config
 import (
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 )
 
@@ -12,6 +13,17 @@ func validateLogFiles(settings ServerLogsConfig) error {
 	}
 	if settings.Defaults.Keep == "" || !validAuditRetention(settings.Defaults.Keep) {
 		return errors.New("server.logs.defaults.keep must be a supported retention policy")
+	}
+	accessFile := configuredLogFilename(settings.Access.Filename, "access.log")
+	errorFile := configuredLogFilename(settings.Error.Filename, "error.log")
+	if err := validLogFilename(accessFile); err != nil {
+		return fmt.Errorf("log.access.file: %w", err)
+	}
+	if err := validLogFilename(errorFile); err != nil {
+		return fmt.Errorf("log.error.file: %w", err)
+	}
+	if accessFile == errorFile || accessFile == "server.log" || errorFile == "server.log" || accessFile == "security.log" || errorFile == "security.log" || accessFile == "debug.log" || errorFile == "debug.log" || accessFile == settings.Audit.Filename || errorFile == settings.Audit.Filename {
+		return errors.New("log file names must be unique")
 	}
 	for _, item := range []struct {
 		name     string
@@ -39,6 +51,28 @@ func validateLogFiles(settings ServerLogsConfig) error {
 			if err := validateAccessFormat(format); err != nil {
 				return fmt.Errorf("server.logs.%s: %w", item.name, err)
 			}
+		}
+	}
+	return nil
+}
+
+func configuredLogFilename(value, fallback string) string {
+	if strings.TrimSpace(value) == "" {
+		return fallback
+	}
+	return strings.TrimSpace(value)
+}
+
+func validLogFilename(value string) error {
+	if value == "" || value == "." || value == ".." || filepath.Base(value) != value || strings.ContainsAny(value, "/\\\x00\r\n\t") || strings.HasSuffix(value, ".anchor") {
+		return errors.New("must be a safe file name inside log.dir")
+	}
+	if len(value) > 64 {
+		return errors.New("must be at most 64 characters")
+	}
+	for _, character := range value {
+		if (character < 'A' || character > 'Z') && (character < 'a' || character > 'z') && (character < '0' || character > '9') && character != '.' && character != '_' && character != '-' {
+			return errors.New("must contain only letters, digits, period, underscore, and hyphen")
 		}
 	}
 	return nil

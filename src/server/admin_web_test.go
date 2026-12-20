@@ -14,6 +14,7 @@ import (
 )
 
 func TestWellKnownAndRobotsPagesUseConfiguredValues(t *testing.T) {
+	t.Setenv("DOMAIN", "usenexus.example.com")
 	ctx := context.Background()
 	database, err := store.Open(ctx, "sqlite", "", t.TempDir())
 	if err != nil {
@@ -38,6 +39,7 @@ func TestWellKnownAndRobotsPagesUseConfiguredValues(t *testing.T) {
 		{path: "/.well-known/llms.txt", contains: []string{"# usenexus", "## Endpoints"}},
 	} {
 		request := negotiatedTestRequest(http.MethodGet, testCase.path, nil)
+		request.Host = "usenexus.example.com"
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		if response.Code != http.StatusOK {

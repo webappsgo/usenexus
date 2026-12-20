@@ -1207,6 +1207,17 @@ func (s *Store) TouchUserSession(ctx context.Context, tokenHash string, now time
 	return requireOneRow(result)
 }
 
+func (s *Store) UpdateUserSessionCSRF(ctx context.Context, tokenHash, csrfHash string, now time.Time) error {
+	if tokenHash == "" || csrfHash == "" {
+		return errors.New("regular user session and CSRF hashes are required")
+	}
+	result, err := s.execWriteUsers(ctx, s.Bind(`UPDATE user_sessions SET csrf_hash = ? WHERE token_hash = ? AND expires_at > ?`), csrfHash, tokenHash, now)
+	if err != nil {
+		return fmt.Errorf("refresh regular user session CSRF token: %w", err)
+	}
+	return requireOneRow(result)
+}
+
 func (s *Store) RotateUserSession(ctx context.Context, previousHash string, session UserSession, now time.Time) error {
 	return s.Write(ctx, UsersOwner, func(ctx context.Context, tx WriteTx) error {
 		result, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM user_sessions WHERE token_hash = ? AND expires_at > ?`), previousHash, now)

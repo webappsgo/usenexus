@@ -10,6 +10,7 @@ import (
 
 func mcpTestRequest(method, token, body string) *http.Request {
 	request := httptest.NewRequest(http.MethodPost, "http://example.test/api/v1/server/mcp", strings.NewReader(body))
+	request.Host = "localhost"
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+token)
 	request.Header.Set("MCP-Protocol-Version", mcpProtocolVersion)
@@ -20,10 +21,11 @@ func mcpTestRequest(method, token, body string) *http.Request {
 func TestMCPRequiresBearerAndReportsUnsupportedProtocolFirst(t *testing.T) {
 	app := newPreferenceTestApp(t)
 	legacy := httptest.NewRequest(http.MethodPost, "http://example.test/api/v1/server/mcp", strings.NewReader(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{}}`))
+	legacy.Host = "localhost"
 	legacy.Header.Set("Mcp-Method", "initialize")
 	unauthorized := httptest.NewRecorder()
 	app.Handler().ServeHTTP(unauthorized, legacy)
-	if unauthorized.Code != http.StatusUnauthorized || unauthorized.Header().Get("WWW-Authenticate") != "Bearer" {
+	if unauthorized.Code != http.StatusUnauthorized || unauthorized.Header().Get("WWW-Authenticate") != `Bearer realm="usenexus"` {
 		t.Fatalf("missing-token response = %d, challenge %q", unauthorized.Code, unauthorized.Header().Get("WWW-Authenticate"))
 	}
 
@@ -58,6 +60,7 @@ func TestMCPToolsListAndAliases(t *testing.T) {
 		}
 	}
 	get := httptest.NewRequest(http.MethodGet, "http://example.test/mcp", nil)
+	get.Host = "localhost"
 	get.Header.Set("Accept", "text/html")
 	getResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(getResponse, get)
@@ -103,12 +106,12 @@ func TestMCPOriginUsesExplicitCORSOriginsAndIgnoresWildcard(t *testing.T) {
 	if app.validMCPOrigin(request) {
 		t.Fatal("untrusted forwarded scheme or wildcard CORS authorized a remote Origin")
 	}
-	app.Config.Server.FQDN = "remote.example"
 	request.Header.Set("Origin", "http://remote.example")
-	if !app.validMCPOrigin(request) {
-		t.Fatal("configured public FQDN origin was rejected")
+	request.Host = "remote.example"
+	if app.validMCPOrigin(request) {
+		t.Fatal("request Host or informational FQDN authorized a remote Origin")
 	}
-	app.Config.Server.FQDN = ""
+	request.Host = "example.test"
 	request.Header.Set("Origin", "https://remote.example")
 	app.Config.Web.CORS = "https://remote.example"
 	if !app.validMCPOrigin(request) {

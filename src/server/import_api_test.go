@@ -132,7 +132,7 @@ func TestImportAPIMailman3TemplateMapPersistsListTemplates(t *testing.T) {
 		t.Fatal(err)
 	}
 	response := importAPIFormatRequest(app, token, "mailman3", `{"database_dsn":"mailman.sqlite","list":"announce"}`)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"groups":1`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"groups":1`) || !strings.Contains(response.Body.String(), `"warnings":["Mailman 3 list \"announce\" has no non-null allow_list_posts value; announcement-only behavior was not inferred"]`) {
 		t.Fatalf("Mailman 3 import response = %d %s", response.Code, response.Body.String())
 	}
 	group, err := database.GroupByName(context.Background(), "announce")

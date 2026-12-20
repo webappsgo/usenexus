@@ -145,6 +145,8 @@ func OpenWithOptions(dir string, options Options, mirror MirrorFunc, notify func
 			if chmodErr := os.Chmod(dir, logMode); chmodErr != nil {
 				return nil, fmt.Errorf("secure audit log directory after group failure: %w", chmodErr)
 			}
+		} else if err := os.Chmod(dir, logMode); err != nil {
+			return nil, fmt.Errorf("set audit log directory permissions after group ownership: %w", err)
 		}
 	}
 	lockFile, err := lockAuditFile(filepath.Join(dir, "audit.lock"))
@@ -312,7 +314,7 @@ func auditPermissions(directory string, systemMode bool, groupName string) (os.F
 		log.Printf("WARN configured audit log group %q is invalid; using private permissions", groupName)
 		return privateDirectory, 0600, -1
 	}
-	return 02750, 0640, groupID
+	return 0750 | os.ModeSetgid, 0640, groupID
 }
 
 func (w *Writer) Close() error {

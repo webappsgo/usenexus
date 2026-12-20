@@ -17,7 +17,6 @@ import (
 	"time"
 
 	"github.com/webappsgo/usenexus/src/audit"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -62,7 +61,7 @@ func (a *App) queueWebhookSummary(ctx context.Context, event, subject, summary, 
 		"role": "server", "event": event, "subject": subject, "body": summary,
 		"severity": severity, "timestamp": time.Now().UTC().Truncate(time.Second).Format(time.RFC3339),
 		"project_name": "usenexus", "project_version": a.version,
-		"app_url": "https://" + a.configSnapshot().Server.FQDN,
+		"app_url": a.BuildURL(nil, "/"),
 	}
 	if err := a.Store.EnqueueWebhookEvent(ctx, event, payload); err != nil {
 		if a.Logger != nil {
@@ -73,7 +72,7 @@ func (a *App) queueWebhookSummary(ctx context.Context, event, subject, summary, 
 }
 
 func (a *App) deliverWebhook(ctx context.Context, item store.WebhookDelivery) (int, string) {
-	secret, err := service.DecryptSecret(a.installationKey, item.Secret)
+	secret, _, err := a.decryptInstallationSecret(ctx, item.Secret)
 	if err != nil {
 		return 0, "signing secret unavailable"
 	}
@@ -110,7 +109,11 @@ func (a *App) deliverWebhook(ctx context.Context, item store.WebhookDelivery) (i
 	request.Header.Set("X-Webhook-Timestamp", strconv.FormatInt(time.Now().UTC().Unix(), 10))
 	request.Header.Set("X-Webhook-ID", item.ID)
 	request.Header.Set("X-Webhook-Event", item.Event)
-	request.Header.Set("User-Agent", "usenexus/"+a.version+" (+https://"+a.configSnapshot().Server.FQDN+")")
+	userAgent := "usenexus/" + a.version
+	if publicURL, ok := a.BuildStartupURL("/"); ok {
+		userAgent += " (+" + strings.TrimRight(publicURL, "/") + ")"
+	}
+	request.Header.Set("User-Agent", userAgent)
 	client := &http.Client{
 		Timeout: 10 * time.Second,
 		Transport: &http.Transport{

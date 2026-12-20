@@ -11,8 +11,12 @@ import (
 	"strings"
 	"time"
 
+	"github.com/webappsgo/usenexus/src/config"
+	"github.com/webappsgo/usenexus/src/server/store"
 	"golang.org/x/net/publicsuffix"
 )
+
+var errPublicOriginUnavailable = errors.New("public origin is unavailable")
 
 func (a *App) schemeWithoutRequest(ctx context.Context) string {
 	if origin := strings.TrimSpace(a.configSnapshot().Server.PublicOrigin); origin != "" {
@@ -33,17 +37,88 @@ func (a *App) schemeWithoutRequest(ctx context.Context) string {
 }
 
 func (a *App) BuildURL(r *http.Request, path string) string {
-	return a.publicURL(r, path)
+	if r == nil {
+		if resolved, ok := a.BuildStartupURL(path); ok {
+			return resolved
+		}
+		return path
+	}
+	return relativeURLWhenUnresolved(a.publicURL(r, path), path)
+}
+
+func (a *App) BuildAbsoluteURL(r *http.Request, path string) (string, bool) {
+	if r == nil {
+		return a.BuildStartupURL(path)
+	}
+	return validatedAbsoluteURL(a.publicURL(r, path))
+}
+
+func relativeURLWhenUnresolved(value, path string) string {
+	if value == "" {
+		return path
+	}
+	return value
+}
+
+func validatedAbsoluteURL(value string) (string, bool) {
+	parsed, err := url.Parse(value)
+	if err != nil || !parsed.IsAbs() || parsed.Hostname() == "" || parsed.User != nil || parsed.Scheme != "http" && parsed.Scheme != "https" {
+		return "", false
+	}
+	return value, true
+}
+
+func (a *App) warnMissingPublicOrigin(r *http.Request, purpose string) {
+	ctx := context.Background()
+	if r != nil {
+		ctx = r.Context()
+	}
+	a.reportMissingPublicOrigin(ctx, purpose)
+}
+
+func (a *App) reportMissingPublicOrigin(ctx context.Context, purpose string) {
+	if a == nil {
+		return
+	}
+	if a.Logger != nil {
+		a.Logger.Warn("absolute URL unavailable because no public origin resolved", "purpose", purpose)
+	}
+	if a.Store == nil {
+		return
+	}
+	admins, err := a.Store.AdminNotificationRecipients(ctx)
+	if err != nil {
+		if a.Logger != nil {
+			a.Logger.Error("list administrator recipients for public origin notice", "error", err)
+		}
+		return
+	}
+	link := "/server/" + a.configSnapshot().Server.AdminPath + "/url"
+	for _, admin := range admins {
+		if _, err := a.Store.CreateAdminNotification(ctx, admin.ID, store.NotificationInput{Type: "warning", Title: "Public server address required", Message: "Configure a validated public origin before using " + purpose + ".", Link: link}); err != nil {
+			if a.Logger != nil {
+				a.Logger.Error("create administrator public origin notice", "admin_id", admin.ID, "error", err)
+			}
+		}
+	}
 }
 
 // BuildStartupURL resolves a configured URL without trusting request-only data.
 func (a *App) BuildStartupURL(path string) (string, bool) {
-	value := a.publicURL(nil, path)
-	parsed, err := url.Parse(value)
-	if err != nil || parsed.Hostname() == "" {
-		return "", false
+	if origin := strings.TrimRight(strings.TrimSpace(a.configSnapshot().Server.PublicOrigin), "/"); origin != "" {
+		resolved, ok := validatedAbsoluteURL(origin + resolvedURLPath(a.requestBaseURLPrefix(nil), path))
+		if ok {
+			return resolved, true
+		}
 	}
-	return value, true
+	return validatedAbsoluteURL(a.publicURL(nil, path))
+}
+
+func resolvedURLPath(base, path string) string {
+	if path == "" {
+		return base
+	}
+	return base + "/" + strings.TrimLeft(path, "/")
 }
 
 // OutboundArchiveOrigin uses the configured origin or a validated startup URL.
@@ -58,6 +133,124 @@ func (a *App) OutboundArchiveOrigin() string {
 	return strings.TrimRight(root, "/")
 }
 
+func (a *App) isOwnOrigin(r *http.Request, origin string) bool {
+	parsedOrigin, err := url.Parse(origin)
+	if err != nil || parsedOrigin.Scheme == "" || parsedOrigin.Host == "" || parsedOrigin.User != nil || parsedOrigin.Path != "" || parsedOrigin.RawQuery != "" || parsedOrigin.Fragment != "" {
+		return false
+	}
+	requested := normalizeOrigin(parsedOrigin)
+	if configured := strings.TrimSpace(a.configSnapshot().Server.PublicOrigin); configured != "" {
+		if parsed, parseErr := url.Parse(configured); parseErr == nil && requested == normalizeOrigin(parsed) {
+			return true
+		}
+	}
+	if (strings.EqualFold(parsedOrigin.Hostname(), a.torOnionAddress()) || strings.EqualFold(parsedOrigin.Hostname(), a.i2pAddress())) && parsedOrigin.Scheme == "http" && parsedOrigin.Port() == "" {
+		return true
+	}
+	if !a.isListeningOrigin(parsedOrigin) {
+		return false
+	}
+	if a.isOwnOriginHost(r, parsedOrigin.Hostname()) {
+		return true
+	}
+	resolved, err := url.Parse(a.BuildURL(r, "/"))
+	if err != nil || resolved.Host == "" || requested != normalizeOrigin(resolved) {
+		return false
+	}
+	return a.isOwnOriginHost(r, resolved.Hostname())
+}
+
+func (a *App) isOwnOriginHost(r *http.Request, host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" {
+		return false
+	}
+	if host == strings.TrimSuffix(strings.ToLower(a.torOnionAddress()), ".") || host == strings.TrimSuffix(strings.ToLower(a.i2pAddress()), ".") {
+		return host != ""
+	}
+	configuredOrigin := strings.TrimSpace(a.configSnapshot().Server.PublicOrigin)
+	if parsed, err := url.Parse(configuredOrigin); err == nil && parsed.Hostname() != "" && strings.EqualFold(parsed.Hostname(), host) {
+		return true
+	}
+	domains := domainListForMode(os.Getenv("DOMAIN"), a.configSnapshot().Server.Mode)
+	for _, learned := range a.learnedOriginHosts(requestContext(r)) {
+		name, _ := requestHostValue(learned)
+		if name != "" {
+			domains = append(domains, name)
+		}
+	}
+	if len(domains) > 0 && domainAllowed(host, domains) {
+		return true
+	}
+	if len(domainListForMode(os.Getenv("DOMAIN"), a.configSnapshot().Server.Mode)) > 0 || configuredOrigin != "" {
+		return false
+	}
+	if ip := net.ParseIP(strings.Trim(host, "[]")); (ip != nil && ip.IsLoopback()) || host == "localhost" {
+		return true
+	}
+	if machine, err := os.Hostname(); err == nil && strings.EqualFold(strings.TrimSuffix(machine, "."), host) {
+		return true
+	}
+	return a.localInterfaceHasIP(host)
+}
+
+func (a *App) isListeningOrigin(origin *url.URL) bool {
+	settings := a.configSnapshot().Server
+	scheme := strings.ToLower(origin.Scheme)
+	port := origin.Port()
+	if scheme == "http" {
+		if settings.SSL.Enabled && settings.HTTPSPort == 0 && settings.Port == 443 {
+			return false
+		}
+		return port == "" && settings.Port == 80 || port == strconv.Itoa(settings.Port)
+	}
+	if scheme != "https" || !settings.SSL.Enabled && settings.HTTPSPort == 0 {
+		return false
+	}
+	listeningPort := settings.HTTPSPort
+	if listeningPort == 0 {
+		listeningPort = settings.Port
+	}
+	return port == "" || port == strconv.Itoa(listeningPort) || listeningPort == 443 && port == "443"
+}
+
+func requestContext(r *http.Request) context.Context {
+	if r == nil {
+		return context.Background()
+	}
+	return r.Context()
+}
+
+func (a *App) localInterfaceHasIP(host string) bool {
+	ip := net.ParseIP(host)
+	if ip == nil {
+		return false
+	}
+	interfaces, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, networkInterface := range interfaces {
+		addresses, err := networkInterface.Addrs()
+		if err != nil {
+			continue
+		}
+		for _, address := range addresses {
+			var local net.IP
+			switch value := address.(type) {
+			case *net.IPNet:
+				local = value.IP
+			case *net.IPAddr:
+				local = value.IP
+			}
+			if local != nil && local.Equal(ip) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (a *App) publicURL(r *http.Request, path string) string {
 	if a.isTorRequest(r) {
 		base := a.requestBaseURLPrefix(r)
@@ -69,13 +262,21 @@ func (a *App) publicURL(r *http.Request, path string) string {
 	}
 	mode := a.configSnapshot().Server.Mode
 	domains := domainListForMode(os.Getenv("DOMAIN"), mode)
+	if r != nil {
+		for _, learned := range a.learnedOriginHosts(r.Context()) {
+			hostname, _ := requestHostValue(learned)
+			if hostname != "" {
+				domains = append(domains, hostname)
+			}
+		}
+	}
 	trustedProxy := r != nil && a.isTrustedPeer(r)
 	host, port := "", ""
 	if trustedProxy {
 		for _, header := range []string{"X-Forwarded-Host", "X-Real-Host", "X-Original-Host"} {
 			candidate := firstHeaderValue(r.Header.Values(header))
 			candidateHost, candidatePort := requestHostValue(candidate)
-			if validEnvironmentHostname(candidateHost, mode) && (domainAllowed(candidateHost, domains) || a.configSnapshot().Server.URLDetection.Learning && trustedProxyCanLearnDomain(candidateHost, domains)) {
+			if validPublicFQDNHostname(candidateHost, mode) && (a.isOwnOriginHost(r, candidateHost) || a.configSnapshot().Server.URLDetection.Learning && trustedProxyCanLearnDomain(candidateHost, domains)) {
 				host, port = candidateHost, candidatePort
 				break
 			}
@@ -83,19 +284,25 @@ func (a *App) publicURL(r *http.Request, path string) string {
 	}
 	if host == "" {
 		candidateHost, candidatePort := requestHost(r)
-		if validEnvironmentHostname(candidateHost, mode) && domainAllowed(candidateHost, domains) {
+		if validPublicFQDNHostname(candidateHost, mode) && a.isOwnOriginHost(r, candidateHost) {
 			host, port = candidateHost, candidatePort
 		}
 	}
 	if host == "" {
-		if len(domains) > 0 {
-			host = domains[0]
-		} else if machine, err := os.Hostname(); err == nil && validEnvironmentHostname(machine, mode) {
-			host = machine
-		} else if machine := strings.TrimSpace(os.Getenv("HOSTNAME")); validEnvironmentHostname(machine, mode) {
-			host = machine
-		} else {
-			host = firstGlobalAddress()
+		for _, domain := range domains {
+			if validPublicFQDNHostname(domain, mode) {
+				host = domain
+				break
+			}
+		}
+		if host == "" {
+			if machine, err := os.Hostname(); err == nil && validPublicFQDNHostname(machine, mode) {
+				host = machine
+			} else if machine := strings.TrimSpace(os.Getenv("HOSTNAME")); validPublicFQDNHostname(machine, mode) {
+				host = machine
+			} else {
+				host = a.publicIPFallback()
+			}
 		}
 		port = ""
 	}
@@ -118,7 +325,7 @@ func (a *App) publicURL(r *http.Request, path string) string {
 				break
 			}
 		}
-		if forwardedPort := firstHeaderValue(r.Header.Values("X-Forwarded-Port")); validPort(forwardedPort) {
+		if forwardedPort := trustedForwardedPort(r.Header); forwardedPort != "" {
 			port = forwardedPort
 		}
 	}
@@ -137,12 +344,12 @@ func (a *App) publicURL(r *http.Request, path string) string {
 	} else if hostIP := net.ParseIP(host); hostIP != nil && hostIP.To4() == nil {
 		host = "[" + host + "]"
 	}
-	return scheme + "://" + host + base + "/" + strings.TrimLeft(path, "/")
+	return scheme + "://" + host + resolvedURLPath(base, path)
 }
 
 func (a *App) requestFQDN(r *http.Request) string {
-	value := a.publicURL(r, "/")
-	if value == "" {
+	value, ok := a.BuildAbsoluteURL(r, "/")
+	if !ok {
 		return ""
 	}
 	parsed, err := url.Parse(value)
@@ -182,6 +389,15 @@ func validPort(value string) bool {
 	return err == nil && port > 0 && port <= 65535
 }
 
+func trustedForwardedPort(headers http.Header) string {
+	for _, name := range []string{"X-Forwarded-Port", "X-Real-Port"} {
+		if value := firstHeaderValue(headers.Values(name)); validPort(value) {
+			return value
+		}
+	}
+	return ""
+}
+
 func forwardedScheme(request *http.Request) string {
 	value := strings.ToLower(firstHeaderValue(request.Header.Values("X-Forwarded-Proto")))
 	if value == "http" || value == "https" {
@@ -192,6 +408,9 @@ func forwardedScheme(request *http.Request) string {
 	}
 	if value := strings.ToLower(firstHeaderValue(request.Header.Values("X-Url-Scheme"))); value == "http" || value == "https" {
 		return value
+	}
+	if strings.EqualFold(strings.TrimSpace(request.Header.Get("Front-End-Https")), "on") {
+		return "https"
 	}
 	if request.TLS != nil {
 		return "https"
@@ -287,14 +506,18 @@ func NormalizeDomainEntry(value, mode string) (string, bool, error) {
 
 func validEnvironmentHostname(value, mode string) bool {
 	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
-	if host == "" || net.ParseIP(host) != nil || strings.HasSuffix(host, ".onion") || strings.HasSuffix(host, ".i2p") || strings.HasSuffix(host, ".exit") || !validPublicHost(host) {
+	if host == "" || net.ParseIP(host) != nil || strings.HasSuffix(host, ".onion") || strings.HasSuffix(host, ".i2p") || strings.HasSuffix(host, ".exit") || !config.IsValidHost(host, mode, "usenexus") {
 		return false
 	}
-	if !strings.Contains(host, ".") {
-		return host == "usenexus" && (mode == "development" || mode == "debug")
+	return true
+}
+
+func validPublicFQDNHostname(value, mode string) bool {
+	host := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(value)), ".")
+	if host == "localhost" || strings.HasSuffix(host, ".localhost") {
+		return false
 	}
-	_, err := publicsuffix.EffectiveTLDPlusOne(host)
-	return err == nil
+	return validEnvironmentHostname(host, mode)
 }
 
 func domainAllowed(host string, domains []string) bool {
@@ -330,6 +553,11 @@ func trustedProxyCanLearnDomain(host string, domains []string) bool {
 func domainWildcardBase(domains []string) string {
 	baseCounts := make(map[string]map[string]struct{})
 	for _, domain := range domains {
+		domain, _ = requestHostValue(domain)
+		domain = strings.ToLower(domain)
+		if domain == "" {
+			continue
+		}
 		if net.ParseIP(domain) != nil {
 			continue
 		}
@@ -375,30 +603,4 @@ func validPublicHost(host string) bool {
 		}
 	}
 	return true
-}
-
-func firstGlobalAddress() string {
-	interfaces, err := net.Interfaces()
-	if err != nil {
-		return ""
-	}
-	for _, networkInterface := range interfaces {
-		addresses, err := networkInterface.Addrs()
-		if err != nil {
-			continue
-		}
-		for _, address := range addresses {
-			var host string
-			switch value := address.(type) {
-			case *net.IPNet:
-				host = value.IP.String()
-			case *net.IPAddr:
-				host = value.IP.String()
-			}
-			if validPublicHost(host) {
-				return host
-			}
-		}
-	}
-	return ""
 }

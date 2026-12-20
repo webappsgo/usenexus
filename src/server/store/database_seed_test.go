@@ -96,6 +96,10 @@ func newRemoteRestoreTestStore(t *testing.T, ctx context.Context) (*Store, *sql.
 			definition = `id TEXT, name TEXT`
 		case "app_secrets":
 			definition = `name TEXT, value TEXT, version INTEGER, updated_at TEXT`
+		case "secrets":
+			definition = `key TEXT, value_enc TEXT, version INTEGER, updated_at TEXT, updated_by TEXT`
+		case "secrets_meta":
+			definition = `id INTEGER, version INTEGER, updated_at TEXT`
 		}
 		if _, err := database.ExecContext(ctx, `CREATE TABLE "srv_`+table+`" (`+definition+`)`); err != nil {
 			t.Fatalf("create remote test table %s: %v", table, err)

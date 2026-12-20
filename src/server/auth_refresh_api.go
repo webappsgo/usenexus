@@ -47,16 +47,12 @@ func (a *App) refreshAdminSession(w http.ResponseWriter, r *http.Request, raw st
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A valid web session is required.")
 		return
 	}
-	if !a.validSessionCSRF(r, session) {
-		writeAPIError(w, http.StatusForbidden, "CSRF_FAILED", "The CSRF token is invalid.")
-		return
-	}
 	token, err := service.NewSecret(32)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
 	}
-	csrf, err := service.NewSecret(32)
+	csrf, err := a.newCSRFToken(r.Context())
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -88,18 +84,12 @@ func (a *App) refreshUserSession(w http.ResponseWriter, r *http.Request, raw str
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A valid web session is required.")
 		return
 	}
-	csrfCookie, err := r.Cookie(userCSRFCookie)
-	csrfHeader := r.Header.Get("X-CSRF-Token")
-	if err != nil || !service.CSRFMatches(csrfCookie.Value, session.CSRFHash) || subtleCompare(csrfCookie.Value, csrfHeader) != 1 {
-		writeAPIError(w, http.StatusForbidden, "CSRF_FAILED", "The CSRF token is invalid.")
-		return
-	}
 	token, err := service.NewSecret(32)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
 	}
-	csrf, err := service.NewSecret(32)
+	csrf, err := a.newCSRFToken(r.Context())
 	if err != nil {
 		a.internalError(w, r, err)
 		return

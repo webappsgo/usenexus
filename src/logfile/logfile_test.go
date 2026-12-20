@@ -45,6 +45,28 @@ func TestFileHandlerRoutesRecordsSanitizesASCIIAndProtectsPermissions(t *testing
 	}
 }
 
+func TestFileHandlerUsesConfiguredAccessAndErrorFilenames(t *testing.T) {
+	directory := t.TempDir()
+	settings := config.Default().Server.Logs
+	settings.Access.Filename = "http-access.log"
+	settings.Error.Filename = "http-error.log"
+	files, err := New(directory, settings)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Handler(slog.NewTextHandler(io.Discard, nil)).Handle(context.Background(), slog.NewRecord(time.Now(), slog.LevelInfo, "request", 0)); err != nil {
+		t.Fatal(err)
+	}
+	if err := files.Close(); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"http-access.log", "http-error.log"} {
+		if _, err := os.Stat(filepath.Join(directory, name)); err != nil {
+			t.Errorf("configured log %s was not created: %v", name, err)
+		}
+	}
+}
+
 func TestFileHandlerHonorsJSONFormat(t *testing.T) {
 	directory := t.TempDir()
 	settings := config.Default().Server.Logs
@@ -106,7 +128,7 @@ func TestFileHandlerRotatesCompressesAndRetainsArchives(t *testing.T) {
 	settings := config.Default().Server.Logs
 	settings.Server.Rotate = "1MB"
 	settings.Server.Keep = "1"
-	settings.Server.Compress = true
+	settings.Defaults.Compress = true
 	files, err := New(directory, settings)
 	if err != nil {
 		t.Fatal(err)

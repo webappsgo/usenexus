@@ -91,12 +91,14 @@ func (a *App) adminSecurityPGPPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	data := securityPGPAdminPageData{Base: base, Status: r.URL.Query().Get("status"), CSRF: csrf, Admin: admin.Username, Metadata: metadata, Available: available}
 	var body strings.Builder
 	if err := securityPGPAdminTemplate.Execute(&body, data); err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	if err := installationSecretRotationForm.Execute(&body, data); err != nil {
 		a.internalError(w, r, err)
 		return
 	}
@@ -122,7 +124,11 @@ func (a *App) adminSecurityPGPAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "invalid form", http.StatusBadRequest)
 		return
 	}
-	if cookie, err := r.Cookie("usenexus_csrf"); err != nil || !service.CSRFMatches(r.FormValue("csrf_token"), session.CSRFHash) || !service.CSRFMatches(cookie.Value, session.CSRFHash) {
+	if err := normalizeParsedForm(r, "password"); err != nil {
+		http.Error(w, "Passwords must not begin or end with whitespace.", http.StatusUnprocessableEntity)
+		return
+	}
+	if !a.validSessionCSRF(r, session) {
 		a.securityPGPAudit(r, admin, "security.pgp_sensitive_action", r.FormValue("reason"), "failure")
 		http.Error(w, "CSRF validation failed", http.StatusForbidden)
 		return
@@ -296,7 +302,7 @@ func (a *App) importSecurityPGPPrivateKey(r *http.Request) (resultErr error) {
 	if entity.PrivateKey.Encrypted {
 		return errors.New("uploaded private key must be unlocked before import")
 	}
-	expectedEmail := strings.ReplaceAll(strings.TrimSpace(a.configSnapshot().Server.Contact.Security.Email), "{fqdn}", a.configSnapshot().Server.FQDN)
+	expectedEmail := strings.ReplaceAll(strings.TrimSpace(a.configSnapshot().Server.Contact.Security.Email), "{fqdn}", a.requestFQDN(r))
 	identityMatches := false
 	for _, identity := range entity.Identities {
 		if strings.EqualFold(strings.TrimSpace(identity.UserId.Email), expectedEmail) {

@@ -596,7 +596,7 @@ func clusterIdentifier(driver string) string {
 
 func decodeClusterJSON(w http.ResponseWriter, r *http.Request, target any, maxBytes int64) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err

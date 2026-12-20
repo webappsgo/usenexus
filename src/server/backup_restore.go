@@ -18,8 +18,8 @@ import (
 
 type adminRestoreInput struct {
 	BackupFile           string `json:"backup_file"`
-	Password             string `json:"password"`
-	NewScheduledPassword string `json:"scheduled_backup_password"`
+	Password             string `json:"password" secret:"true"`
+	NewScheduledPassword string `json:"scheduled_backup_password" secret:"true"`
 	Confirmation         string `json:"confirm"`
 }
 
@@ -206,7 +206,7 @@ func (a *App) adminBackupRestorePageAction(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if parseLimitedForm(w, r, 16384) != nil || !a.validSessionCSRF(r, session) {
+	if parseLimitedForm(w, r, 16384, "password", "scheduled_backup_password") != nil || !a.validSessionCSRF(r, session) {
 		http.Redirect(w, r, "/server/"+a.configSnapshot().Server.AdminPath+"/backup?error=The+form+expired+or+could+not+be+read", http.StatusSeeOther)
 		return
 	}

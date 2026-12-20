@@ -30,6 +30,7 @@ import (
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/config"
 	graphqlapi "github.com/webappsgo/usenexus/src/graphql"
+	"github.com/webappsgo/usenexus/src/logdelivery"
 	"github.com/webappsgo/usenexus/src/server/blocklist"
 	"github.com/webappsgo/usenexus/src/server/geoip"
 	"github.com/webappsgo/usenexus/src/server/overlay"
@@ -70,6 +71,7 @@ type App struct {
 	userActivitySchemaOnce     sync.Once
 	userActivitySchemaErr      error
 	Logger                     *slog.Logger
+	PanicStackLogger           func(string, string)
 	router                     chi.Router
 	started                    time.Time
 	startedElevated            bool
@@ -89,6 +91,9 @@ type App struct {
 	LogDir                     string
 	EmailVerificationRequested bool
 	installationKey            []byte
+	installationKeyState       atomic.Pointer[installationKeyMaterial]
+	pendingDatabaseMu          sync.RWMutex
+	pendingDatabase            *config.DatabaseConfig
 	EmailSender                interface {
 		Configured() bool
 		Test(context.Context) error
@@ -132,6 +137,8 @@ type App struct {
 	learnedOriginsMu      sync.RWMutex
 	learnedOrigins        []string
 	learnedOriginsAt      time.Time
+	originSamplesMu       sync.Mutex
+	originSamples         map[string]originSample
 	graphQLHandler        http.Handler
 	activeRequests        atomic.Int64
 	graphQLMu             sync.RWMutex
@@ -309,6 +316,7 @@ func New(cfg config.Config, data *store.Store, logger *slog.Logger, setupToken, 
 		logger.Warn("invalid DOMAIN or HOSTNAME entries ignored", "count", len(invalidDomains))
 	}
 	app := &App{Config: cfg, Store: data, rateLimiter: data, Logger: logger, started: time.Now(), version: "devel", commitID: "N/A", buildDate: "N/A", SetupToken: setupToken, SetupTokenPath: setupPath, operatorToken: cfg.Server.OperatorToken, installationKey: installationKey, loginAttempts: make(map[string]loginWindow), reportBuckets: make(map[string]reportTokenBucket), profileTokenFlashes: make(map[string]adminProfileTokenFlash), totpPending: make(map[string]pendingTOTP), pendingPasskeys: make(map[string]pendingPasskey), externalAuthPending: make(map[string]externalAuthPending), oidcAuthPending: make(map[string]oidcAuthTransaction), samlLogoutPending: make(map[string]samlLogoutTransaction), EmailVerificationRequested: cfg.Users.RequireEmailVerification, geoIPConfig: cloneGeoIPConfig(cfg.Server.GeoIP), healthRegistry: newHealthRegistry(), notificationSockets: newNotificationSocketRegistry(), overlayManager: overlay.New(logger, cfg.Server)}
+	app.installationKeyState.Store(&installationKeyMaterial{key: append([]byte(nil), installationKey...)})
 	app.metricsState = newMetricsState(app)
 	if instanceID, err := randomClusterID(); err != nil {
 		app.Logger.Error("generate process instance ID", "error", err)
@@ -316,7 +324,21 @@ func New(cfg config.Config, data *store.Store, logger *slog.Logger, setupToken, 
 		app.instanceID = instanceID
 	}
 	if data != nil {
-		data.SetDBMetricObserver(app.metricsState.observeDatabase)
+		data.SetDBMetricObserver(func(query string, duration time.Duration, err error, rowsAffected *int64) {
+			app.metricsState.observeDatabase(query, duration, err)
+			settings := app.configSnapshot()
+			if !settings.Server.DebugEnabled || !settings.Debug.LogQueries {
+				return
+			}
+			attributes := []any{"query", logdelivery.RedactText(query, logdelivery.SecretValues(settings)), "duration_ms", duration.Milliseconds()}
+			if rowsAffected != nil {
+				attributes = append(attributes, "rows_affected", *rowsAffected)
+			}
+			if err != nil {
+				attributes = append(attributes, "error", logdelivery.RedactText(err.Error(), logdelivery.SecretValues(settings)))
+			}
+			app.Logger.Debug("db query", attributes...)
+		})
 		roleDefinitions := make(map[string][]string, len(cfg.Users.Roles.Available))
 		for _, roleName := range cfg.Users.Roles.Available {
 			if permissions, ok := cfg.Users.Roles.Permissions[roleName]; ok {
@@ -455,7 +477,7 @@ func (a *App) Handler() http.Handler {
 			return i18n.Translate(requestLanguage(r), key)
 		})(protectedHandler)
 	}
-	handler = a.apiTextFallbackMiddleware(a.securityHeaders(a.requestIDMiddleware(protectedHandler)))
+	handler = a.apiTextFallbackMiddleware(a.securityHeaders(a.requestIDMiddleware(PathSecurityMiddleware(protectedHandler))))
 	if a.domainHTTPHandler != nil {
 		handler = a.domainHTTPHandler(handler)
 	}
@@ -463,7 +485,7 @@ func (a *App) Handler() http.Handler {
 	handler = a.languagePreferenceMiddleware(handler)
 	handler = a.corsMiddleware(handler)
 	handler = a.redactSecurityStatusTokenMiddleware(handler)
-	handler = RecoverMiddleware(a.pageChromeMiddleware(a.accessLogMiddleware(a.configGenerationHandler(handler))))
+	handler = a.recoverMiddleware(a.pageChromeMiddleware(a.accessLogMiddleware(a.configGenerationHandler(handler))))
 	handler = a.httpRuntimeLimitsMiddleware(handler)
 	handler = a.responseCompressionMiddleware(handler)
 	buildHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -688,12 +710,8 @@ func (a *App) customDomainMiddleware(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
-		mainHost := strings.ToLower(strings.TrimSuffix(a.configSnapshot().Server.FQDN, "."))
-		host := strings.ToLower(r.Host)
-		if parsed, _, err := net.SplitHostPort(host); err == nil {
-			host = parsed
-		}
-		if mainHost == "" || host == mainHost || host == "localhost" || net.ParseIP(host) != nil {
+		host := customDomainHost(r.Host)
+		if host == "" || a.isOwnOriginHost(r, host) || host == "localhost" || net.ParseIP(host) != nil {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -785,6 +803,21 @@ func (a *App) routes() chi.Router {
 		r.Use(a.metricsState.instrument)
 	}
 	r.Use(redirectAPITrailingSlash)
+	debugEndpoint := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !a.configSnapshot().Server.DebugEnabled {
+			http.NotFound(w, r)
+			return
+		}
+		a.debugHandler(w, r)
+	})
+	for _, endpoint := range []string{
+		"/debug/pprof", "/debug/pprof/allocs", "/debug/pprof/block", "/debug/pprof/cmdline",
+		"/debug/pprof/goroutine", "/debug/pprof/heap", "/debug/pprof/mutex", "/debug/pprof/profile",
+		"/debug/pprof/symbol", "/debug/pprof/threadcreate", "/debug/pprof/trace",
+	} {
+		r.Method(http.MethodGet, endpoint, debugEndpoint)
+	}
+	r.Method(http.MethodPost, "/debug/pprof/symbol", debugEndpoint)
 	r.Get("/locales/{lang}.json", i18n.LocaleHandler)
 	r.Get("/", a.home)
 	r.Get("/manifest.json", a.manifestHandler)
@@ -852,7 +885,7 @@ func (a *App) routes() chi.Router {
 	r.Get(orgInviteURL, a.organizationCreationInvitePage)
 	r.Post(orgInviteURL, a.organizationCreationInvitePage)
 	r.Get("/server/healthz", a.health)
-	if a.configSnapshot().Server.Healthz.Root.Enabled {
+	if a.configSnapshot().Healthz.Root.Enabled {
 		r.Get("/healthz", a.health)
 	}
 	r.Get("/server/metrics/prometheus", a.metrics)
@@ -971,6 +1004,7 @@ func (a *App) routes() chi.Router {
 	r.Post(adminBase+"/restart", a.adminServerRestartPage)
 	r.Get(adminBase+"/setup", a.setupPage)
 	r.Post(adminBase+"/setup", a.setupPage)
+	r.Post(adminBase+"/setup/recovery", a.setupPage)
 	for _, step := range []string{"account", "config", "security", "services", "complete"} {
 		r.Post(adminBase+"/setup/"+step, a.setupPage)
 	}
@@ -1018,6 +1052,7 @@ func (a *App) routes() chi.Router {
 	setupAPIBase := adminAPIBase + "/setup"
 	r.Get(setupAPIBase, a.setupAPI)
 	r.Post(setupAPIBase+"/verify", a.setupAPI)
+	r.Post(setupAPIBase+"/recovery", a.setupAPI)
 	r.Post(setupAPIBase+"/account", a.setupAPI)
 	r.Post(setupAPIBase+"/token", a.setupAPI)
 	r.Post(setupAPIBase+"/config", a.setupAPI)
@@ -1056,6 +1091,10 @@ func (a *App) routes() chi.Router {
 	r.Get(adminBase+"/security/reports", a.adminSecurityReportsPage)
 	r.Get(adminBase+"/security/reports/{tracking_id}", a.adminSecurityReportsPage)
 	r.Post(adminBase+"/security/reports/{tracking_id}", a.adminSecurityReportsPage)
+	r.Get(adminBase+"/security", a.adminSecurityOverviewPage)
+	r.Post(adminBase+"/security/token/regenerate", a.adminOperatorTokenRegeneratePage)
+	r.Get(adminBase+"/security/encryption", a.adminEncryptionPage)
+	r.Post(adminBase+"/security/secrets/{name}/rotate", a.adminSecretRotationAction)
 	r.Get(adminBase+"/reports", a.adminReportsPage)
 	r.Get(adminBase+"/reports/{type}", a.adminReportsPage)
 	r.Get(adminBase+"/security/keypair", a.adminSecurityPGPPage)
@@ -1117,6 +1156,14 @@ func (a *App) routes() chi.Router {
 	r.Post(adminSSLPath, a.adminSSLPage)
 	r.Post(adminSSLPath+"/dns-credentials", a.adminSSLDNSCredentialsPage)
 	adminLogsPath := adminBase + "/logs"
+	r.Get(adminBase+"/database", a.adminDatabaseSettingsPage)
+	r.Post(adminBase+"/database", a.adminDatabaseSettingsPage)
+	r.Post(adminBase+"/database/test", a.adminDatabaseConnectionTestPage)
+	r.Get(adminLogsPath+"/settings", a.adminLogSettingsPage)
+	r.Post(adminLogsPath+"/settings", a.adminLogSettingsPage)
+	r.Get(adminLogsPath+"/security/fail2ban", a.adminLogFail2banPage)
+	r.Get(adminLogsPath+"/security/fail2ban/download", a.adminLogFail2banDownload)
+	r.Get(adminLogsPath+"/{type}/export", a.adminLogExportPage)
 	r.Get(adminLogsPath, func(w http.ResponseWriter, r *http.Request) { a.adminLogsPage(w, r, a.LogDir) })
 	r.Post(adminLogsPath, func(w http.ResponseWriter, r *http.Request) { a.adminLogsPage(w, r, a.LogDir) })
 	r.Get(adminLogsPath+"/{type}", func(w http.ResponseWriter, r *http.Request) { a.adminLogsPage(w, r, a.LogDir) })
@@ -1138,6 +1185,7 @@ func (a *App) routes() chi.Router {
 	adminSecurityAllowlistPath := adminBase + "/security/allowlist"
 	r.Get(adminSecurityAllowlistPath, a.adminAllowlistPage)
 	r.Post(adminSecurityAllowlistPath, a.adminAllowlistPage)
+	r.Post(adminSecurityAllowlistPath+"/check", a.adminAllowlistPage)
 	r.Post(adminSecurityAllowlistPath+"/{id}/delete", a.adminAllowlistRemovePage)
 	adminTokensPath := adminBase + "/security/tokens"
 	r.Get(adminTokensPath, a.adminTokensPage)
@@ -1325,6 +1373,8 @@ func (a *App) routes() chi.Router {
 	r.Post("/users/settings", a.userAccountSettingsPage)
 	r.Get("/users/subscriptions", a.userSubscriptionsPage)
 	r.Post("/users/subscriptions", a.userSubscriptionsPage)
+	r.Get("/users/unsubscribe/{token}", a.oneClickUnsubscribe)
+	r.Post("/users/unsubscribe/{token}", a.oneClickUnsubscribe)
 	r.Get("/users/settings/privacy", a.userPrivacySettingsPage)
 	r.Post("/users/settings/privacy", a.userPrivacySettingsPage)
 	r.Get("/users/consents", a.userConsentPage)
@@ -1368,6 +1418,7 @@ func (a *App) routes() chi.Router {
 	r.Get("/users/tokens", a.userTokens)
 	r.Post("/users/tokens", a.userTokens)
 	r.Post("/users/tokens/{id}/rotate", a.rotateUserTokenPage)
+	r.Post("/users/tokens/{id}/delete", a.deleteUserTokenPage)
 	r.Get("/server/"+a.configSnapshot().Server.AdminPath, a.adminOrUser)
 	r.Get("/server/"+a.configSnapshot().Server.AdminPath+"/", a.adminOrUser)
 	r.Get("/api/"+a.configSnapshot().Server.APIVersion, a.apiRoot)
@@ -1401,6 +1452,8 @@ func (a *App) routes() chi.Router {
 	r.Get("/api/"+a.configSnapshot().Server.APIVersion+"/server/healthz", a.healthJSON)
 	r.Get(adminAPIBase+"/settings", a.adminServerSettingsAPI)
 	r.Patch(adminAPIBase+"/settings", a.adminServerSettingsAPI)
+	r.Put(adminAPIBase+"/settings/database", a.adminDatabaseSettingsAPI)
+	r.Post(adminAPIBase+"/settings/database/test", a.adminDatabaseSettingsAPI)
 	r.Get(adminAPIBase+"/settings/cache", a.adminCacheSettingsAPI)
 	r.Patch(adminAPIBase+"/settings/cache", a.adminCacheSettingsAPI)
 	r.Get(adminAPIBase+"/network", a.adminNetworkAPI)
@@ -1465,6 +1518,11 @@ func (a *App) routes() chi.Router {
 	r.Patch(adminAPIBase+"/ssl/dns-credentials", a.adminSSLDNSCredentialsAPI)
 	r.Post(adminAPIBase+"/ssl/renew", a.adminSSLAPIRenew)
 	r.Get(adminAPIBase+"/logs", func(w http.ResponseWriter, r *http.Request) { a.adminLogsAPI(w, r, a.LogDir) })
+	r.Get(adminAPIBase+"/logs/settings", a.adminLogToolsAPI)
+	r.Patch(adminAPIBase+"/logs/settings", a.adminLogToolsAPI)
+	r.Get(adminAPIBase+"/logs/security/fail2ban", a.adminLogToolsAPI)
+	r.Post(adminAPIBase+"/logs/test-format", a.adminLogToolsAPI)
+	r.Get(adminAPIBase+"/logs/{type}/export", a.adminLogToolsAPI)
 	r.Get(adminAPIBase+"/logs/{type}", func(w http.ResponseWriter, r *http.Request) { a.adminLogsAPI(w, r, a.LogDir) })
 	r.Delete(adminAPIBase+"/logs/{type}", func(w http.ResponseWriter, r *http.Request) { a.adminLogsAPI(w, r, a.LogDir) })
 	r.Get(adminAPIBase+"/logs/{type}/download", func(w http.ResponseWriter, r *http.Request) { a.adminLogsAPI(w, r, a.LogDir) })
@@ -1776,7 +1834,6 @@ func (a *App) routes() chi.Router {
 	r.Get(adminWebAPI+"/robots/preview", a.adminWebPreviewAPI)
 	r.Get(adminWebAPI+"/security/preview", a.adminWebPreviewAPI)
 	r.Get(adminWebAPI+"/well-known/preview/{name}", a.adminWellKnownPreviewAPI)
-	r.Patch(adminWebAPI+"/well-known", a.adminWebResourceAPI)
 	domainAdminAPI := "/api/" + a.configSnapshot().Server.APIVersion + "/server/" + a.configSnapshot().Server.AdminPath + "/domains"
 	r.Get(domainAdminAPI, a.adminDomainsAPI)
 	r.Get(domainAdminAPI+"/{domain}", a.adminDomainsAPI)
@@ -1994,7 +2051,7 @@ func (a *App) groupPage(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	session, user, hasUser := a.currentUser(r)
+	_, user, hasUser := a.currentUser(r)
 	_, _, isAdmin := a.currentAdmin(r)
 	var body strings.Builder
 	if group.Description != "" {
@@ -2033,10 +2090,12 @@ func (a *App) groupPage(w http.ResponseWriter, r *http.Request) {
 				if subErr == nil {
 					fmt.Fprintf(&body, `<p>%s</p>`, template.HTMLEscapeString(translateServerPageText(requestLanguage(r), "Your membership request was not approved. You can submit a new request on the group page.")))
 				}
-				csrf := ""
-				if cookie, cookieErr := r.Cookie(userCSRFCookie); cookieErr == nil && session.CSRFHash != "" && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-					csrf = template.HTMLEscapeString(cookie.Value)
+				csrf, csrfErr := a.userFormCSRFToken(w, r)
+				if csrfErr != nil {
+					a.internalError(w, r, csrfErr)
+					return
 				}
+				csrf = template.HTMLEscapeString(csrf)
 				if csrf != "" {
 					fmt.Fprintf(&body, `<form method="post" action="/groups/%s/subscribe"><input type="hidden" name="csrf_token" value="%s"><label for="delivery_mode">%s</label><select id="delivery_mode" name="delivery_mode">`, url.PathEscape(group.Name), csrf, template.HTMLEscapeString(translateServerPageText(requestLanguage(r), "Email delivery")))
 					modeLabels := []struct{ value, label string }{{"realtime", "Every article"}, {"digest", "Digest"}, {"nomail", "No email"}, {"announcement", "Announcements only"}}
@@ -2190,6 +2249,18 @@ type dashboardScheduledTask struct {
 }
 
 func (a *App) admin(w http.ResponseWriter, r *http.Request) {
+	if a.currentSetupTokenScope() != "" {
+		cookie, cookieErr := r.Cookie(a.adminSessionCookieName())
+		if cookieErr != nil {
+			a.setupPage(w, r)
+			return
+		}
+		session, sessionErr := a.Store.SessionByToken(r.Context(), service.HashToken(cookie.Value))
+		if sessionErr != nil || a.adminRecoveryPending(r.Context(), session.AdminID) {
+			a.setupPage(w, r)
+			return
+		}
+	}
 	hasAdmin, err := a.Store.HasAdmin(r.Context())
 	if err != nil {
 		a.internalError(w, r, err)
@@ -2231,11 +2302,7 @@ func (a *App) admin(w http.ResponseWriter, r *http.Request) {
 	if len(upcomingTasks) > 5 {
 		upcomingTasks = upcomingTasks[:5]
 	}
-	csrfCookie, _ := r.Cookie("usenexus_csrf")
-	csrf := ""
-	if csrfCookie != nil && service.CSRFMatches(csrfCookie.Value, session.CSRFHash) {
-		csrf = csrfCookie.Value
-	}
+	csrf := a.adminCSRFCookie(w, r, session)
 	language := requestLanguage(r)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
@@ -2261,7 +2328,7 @@ func (a *App) admin(w http.ResponseWriter, r *http.Request) {
 		AdminPath    string
 		EmailEnabled bool
 		Groups       []store.Group
-	}{Username: admin.Username, PageLang: language, PageDir: i18n.Direction(language), HealthStatus: a.buildHealthResponse().Status, Uptime: formatHealthUptime(time.Since(a.started)), Requests24h: func() int64 { _, count, _ := a.metricsState.requestStats(time.Now()); return count }(), Errors24h: a.metricsState.requestErrorStats(time.Now()), Scheduled: upcomingTasks, CSRF: csrf, Theme: preferenceTheme(r), NextTheme: nextPreferenceTheme(preferenceTheme(r)), ThemeIcon: themeIcon(preferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r), APIVersion: a.configSnapshot().Server.APIVersion,
+	}{Username: admin.Username, PageLang: language, PageDir: i18n.Direction(language), HealthStatus: a.buildHealthResponse().Status, Uptime: formatHealthUptime(time.Since(a.started)), Requests24h: func() int64 { _, count, _ := a.metricsState.requestStats(time.Now()); return count }(), Errors24h: a.metricsState.requestErrorStats(time.Now()), Scheduled: upcomingTasks, CSRF: csrf, Theme: preferenceTheme(r), NextTheme: nextPreferenceTheme(preferenceTheme(r)), ThemeIcon: themeIcon(preferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r, a), APIVersion: a.configSnapshot().Server.APIVersion,
 		HTTPAddress: fmt.Sprintf("%s:%d", strings.Trim(a.configSnapshot().Server.Address, "[]"), a.configSnapshot().Server.Port),
 		NNTPAddress: fmt.Sprintf("%s:%d", strings.Trim(a.configSnapshot().NNTP.Address, "[]"), a.configSnapshot().NNTP.Port),
 		NNTPSAddress: func() string {
@@ -2270,13 +2337,8 @@ func (a *App) admin(w http.ResponseWriter, r *http.Request) {
 			}
 			return fmt.Sprintf("%s:%d", strings.Trim(a.configSnapshot().NNTP.Address, "[]"), a.configSnapshot().NNTP.TLSPort)
 		}(),
-		SMTPAddress: func() string {
-			if a.configSnapshot().SMTPIn.Port == 0 {
-				return "disabled"
-			}
-			return fmt.Sprintf("%s:%d", strings.Trim(a.configSnapshot().SMTPIn.Address, "[]"), a.configSnapshot().SMTPIn.Port)
-		}(),
-		AdminPath: a.configSnapshot().Server.AdminPath, EmailEnabled: a.emailConfigured(),
+		SMTPAddress: smtpListenerSummary(a.configSnapshot()),
+		AdminPath:   a.configSnapshot().Server.AdminPath, EmailEnabled: a.emailConfigured(),
 		Groups: groups})
 }
 
@@ -2576,6 +2638,11 @@ func (a *App) sitemap(w http.ResponseWriter, r *http.Request) {
 		page = parsed
 	}
 	body, err := a.renderSitemap(r, page)
+	if errors.Is(err, errPublicOriginUnavailable) {
+		a.warnMissingPublicOrigin(r, "sitemap")
+		http.Error(w, "sitemap URL is unavailable", http.StatusServiceUnavailable)
+		return
+	}
 	if errors.Is(err, errSitemapPageNotFound) {
 		http.NotFound(w, r)
 		return
@@ -2675,7 +2742,7 @@ func (a *App) updateGroupJSON(w http.ResponseWriter, r *http.Request) {
 		FooterText           *string   `json:"footer_text"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 65536)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid group update request.")
@@ -2884,7 +2951,7 @@ func (a *App) createGroupJSON(w http.ResponseWriter, r *http.Request) {
 		FooterText           string   `json:"footer_text"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 65536)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid group request.")
@@ -2927,6 +2994,11 @@ func (a *App) openAPI(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
+	if serverURL, ok := a.BuildAbsoluteURL(r, ""); ok {
+		document["servers"] = []map[string]string{{"url": serverURL}}
+	} else {
+		delete(document, "servers")
+	}
 	writeJSON(w, http.StatusOK, document)
 }
 
@@ -2962,7 +3034,7 @@ func (a *App) openAPIDocument() (map[string]any, error) {
 	conditions := map[string]bool{
 		"server.orgs.enabled":              cfg.Server.Orgs.Enabled,
 		"server.metrics.enabled":           cfg.Server.Metrics.Enabled,
-		"server.healthz.root.enabled":      cfg.Server.Healthz.Root.Enabled,
+		"healthz.root.enabled":             cfg.Healthz.Root.Enabled,
 		"server.debug.enabled":             cfg.Server.DebugEnabled,
 		"users.enabled":                    cfg.Users.Enabled,
 		"LDAP provider list enabled":       hasEnabledLDAPProvider(cfg.Server.Auth.LDAP),
@@ -2986,10 +3058,10 @@ func (a *App) graphQL(w http.ResponseWriter, r *http.Request) {
 func (a *App) graphQLUI(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	endpoint := "/api/" + a.configSnapshot().Server.APIVersion + "/server/graphql"
+	endpoint := a.BuildURL(r, "/api/"+a.configSnapshot().Server.APIVersion+"/server/graphql")
 	theme := preferenceTheme(r)
 	language := requestLanguage(r)
-	csrf := ensurePreferenceCSRF(w, r)
+	csrf := ensurePreferenceCSRF(w, r, a)
 	data := struct {
 		Endpoint, Theme, NextTheme, ThemeIcon, CSRFToken string
 		PageLang, PageDir, ThemeClass                    string
@@ -3026,10 +3098,10 @@ var graphQLPageTemplate = template.Must(template.New("graphql-explorer").Funcs(s
 <body>
   
   <a class="skip-link" href="#main-content">{{t .PageLang "Skip to main content"}}</a>
-  <a class="skip-link" href="#main-navigation">{{t .PageLang "Skip to navigation"}}</a>
+  <a class="skip-link" href="#navigation">{{t .PageLang "Skip to navigation"}}</a>
   {{.ConsentBanner}}{{.AnnouncementBanners}}
   <input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .PageLang "Toggle navigation"}}">
-  <header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="main-navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}"><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .PageLang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link" aria-label="{{t .PageLang "common.preferences"}}">{{t .PageLang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header>
+  <header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="navigation" class="nav-links" aria-label="{{t .PageLang "Main navigation"}}"><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .PageLang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link" aria-label="{{t .PageLang "common.preferences"}}">{{t .PageLang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header>
   <div class="nav-panel" id="nav-panel"><label for="nav-toggle" class="nav-close" aria-label="{{t .PageLang "Close menu"}}">{{t .PageLang "Close menu"}}</label><a class="nav-link" href="/">{{t .PageLang "Home"}}</a><a class="nav-link" href="/groups">{{t .PageLang "Groups"}}</a></div><label for="nav-toggle" class="nav-overlay"></label>
   <main id="main-content" class="site-main"><div class="container container-lg">
     <header class="page-header"><h1 class="page-title">{{t .PageLang "GraphQL explorer"}}</h1><p class="page-lead">{{t .PageLang "Run read-only queries against public groups and articles."}}</p></header>

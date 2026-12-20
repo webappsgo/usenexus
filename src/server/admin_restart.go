@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/url"
 	"strings"
@@ -18,7 +17,7 @@ func (a *App) adminServerRestartAPI(w http.ResponseWriter, r *http.Request) {
 	var request struct {
 		Confirm string `json:"confirm"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&request); err != nil || request.Confirm != "RESTART" {
+	if err := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 4<<10)).Decode(&request); err != nil || request.Confirm != "RESTART" {
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Type RESTART to confirm the server restart.")
 		return
 	}

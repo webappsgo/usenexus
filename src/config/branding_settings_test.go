@@ -68,17 +68,15 @@ func TestSiteVerificationValidationAndPersistence(t *testing.T) {
 		t.Fatal(err)
 	}
 	var saved struct {
-		Server struct {
-			SEO SEOConfig `yaml:"seo"`
-		} `yaml:"server"`
+		SEO SEOConfig `yaml:"seo"`
 	}
 	if err := yaml.Unmarshal(data, &saved); err != nil {
 		t.Fatalf("decode saved branding settings: %v", err)
 	}
-	if got := saved.Server.SEO.Verification; len(got.Custom) != 2 || got.Google != verification.Google || got.Custom[1].Property != "fb:app_id" {
+	if got := saved.SEO.Verification; len(got.Custom) != 2 || got.Google != verification.Google || got.Custom[1].Property != "fb:app_id" {
 		t.Fatalf("verification settings did not round-trip: %+v", got)
 	}
-	if got := saved.Server.SEO.Sitemap; got.MaxURLs != 23 || !got.IncludeImages {
+	if got := saved.SEO.Sitemap; got.MaxURLs != 23 || !got.IncludeImages {
 		t.Fatalf("sitemap settings did not round-trip: %+v", got)
 	}
 }

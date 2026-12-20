@@ -1,20 +1,57 @@
 package cache
 
 import (
+	"bytes"
 	"context"
 	"crypto/ed25519"
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/pem"
+	"log/slog"
 	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/webappsgo/usenexus/src/config"
 )
+
+func TestDebugCacheLogsHashKeysAndOperations(t *testing.T) {
+	var output bytes.Buffer
+	backend, err := New(context.Background(), config.Default().Server.Cache, t.TempDir(), slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	backend.SetDebugLogging(true)
+	if err := backend.Set(context.Background(), "private-cache-key", []byte("value"), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := backend.Get(context.Background(), "private-cache-key"); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Delete(context.Background(), "private-cache-key"); err != nil {
+		t.Fatal(err)
+	}
+	if err := backend.Set(context.Background(), "expires-soon", []byte("value"), time.Millisecond); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(5 * time.Millisecond)
+	if err := backend.Set(context.Background(), "trigger-eviction", []byte("value"), time.Minute); err != nil {
+		t.Fatal(err)
+	}
+	logOutput := output.String()
+	for _, operation := range []string{"set", "get", "delete", "evict"} {
+		if !strings.Contains(logOutput, `"operation":"`+operation+`"`) {
+			t.Errorf("debug cache log omitted %s: %s", operation, logOutput)
+		}
+	}
+	if !strings.Contains(logOutput, `"key_hash"`) || strings.Contains(logOutput, "private-cache-key") {
+		t.Fatalf("debug cache log exposed a raw key or omitted its hash: %s", logOutput)
+	}
+}
 
 func TestParseCacheURLSchemes(t *testing.T) {
 	tests := []struct {
@@ -95,6 +132,10 @@ func TestCacheMemoryPrefixCopyAndExpiry(t *testing.T) {
 	time.Sleep(30 * time.Millisecond)
 	if _, err := cache.Get(context.Background(), "key"); err != ErrMiss {
 		t.Fatalf("expired Get() error = %v, want ErrMiss", err)
+	}
+	stats := cache.Stats()
+	if stats["entries"] != 0 || stats["hits"] != int64(2) || stats["misses"] != int64(1) || stats["sets"] != int64(1) || stats["evictions"] != int64(1) {
+		t.Fatalf("unexpected memory cache stats: %#v", stats)
 	}
 	if cache.IsExternal() {
 		t.Fatal("memory backend reported external")

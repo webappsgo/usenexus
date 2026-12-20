@@ -35,6 +35,34 @@ func TestSaveExternalAuthSettingsEncryptsProviderSecrets(t *testing.T) {
 	}
 }
 
+func TestSaveExternalAuthSettingsUsesCurrentEncryptionKey(t *testing.T) {
+	directory := t.TempDir()
+	configPath := filepath.Join(directory, "server.yml")
+	if err := os.WriteFile(configPath, []byte("server: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	currentKey := make([]byte, 32)
+	currentKey[0] = 1
+	staleKey := make([]byte, 32)
+	staleKey[0] = 2
+	secrets := "security:\n  encryption_key: " + base64.StdEncoding.EncodeToString(currentKey) + "\n"
+	if err := os.WriteFile(filepath.Join(directory, "secrets.yml"), []byte(secrets), 0600); err != nil {
+		t.Fatal(err)
+	}
+	settings := ExternalAuthConfig{OIDC: OIDCConfig{Enabled: true, Providers: []OIDCProvider{{Name: "corp", Enabled: true, Issuer: "https://id.example.test", ClientID: "client", ClientSecret: "provider-secret", PKCE: true, UseState: true, UseNonce: true}}}}
+	security := SecurityConfig{EncryptionKey: base64.StdEncoding.EncodeToString(staleKey), Password: PasswordPolicyConfig{MinLength: 8}}
+	if err := SaveExternalAuthSettings(configPath, settings, security); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := loaded.Server.Auth.OIDC.Providers[0].ClientSecret; got != "provider-secret" {
+		t.Fatalf("loaded provider secret = %q, want original secret", got)
+	}
+}
+
 func TestValidateExternalAuthRejectsInsecureRemoteLDAP(t *testing.T) {
 	security := SecurityConfig{Password: PasswordPolicyConfig{MinLength: 8}}
 	settings := ExternalAuthConfig{LDAP: LDAPConfig{Providers: []LDAPProvider{{Name: "directory", Server: "ldap://ldap.example.test:389", BindDN: "cn=svc,dc=example,dc=test", BaseDN: "dc=example,dc=test", UserFilter: "(uid={username})", TLSMode: "none", TLSVerify: true}}}}
@@ -77,7 +105,7 @@ func TestLoadDefaultsExternalProviderEnabledOnlyWhenUnset(t *testing.T) {
 				t.Fatal(err)
 			}
 			if test.family == "oidc" {
-				secrets := "server:\n  auth:\n    oidc:\n      providers:\n        - name: example\n          client_secret: test-secret\n"
+				secrets := "auth:\n  oidc:\n    providers:\n      - name: example\n        client_secret: test-secret\n"
 				if err := os.WriteFile(filepath.Join(filepath.Dir(configPath), "secrets.yml"), []byte(secrets), 0600); err != nil {
 					t.Fatal(err)
 				}

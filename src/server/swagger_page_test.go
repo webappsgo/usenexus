@@ -1,11 +1,49 @@
 package server
 
 import (
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 )
+
+func TestOpenAPIUsesResolvedServerOrOmitsIt(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
+	app := newPreferenceTestApp(t)
+	request := negotiatedTestRequest(http.MethodGet, "/api/v1/server/swagger", nil)
+	request.Host = "unconfigured.invalid"
+	response := httptest.NewRecorder()
+	app.openAPI(response, request)
+	var document map[string]any
+	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
+		t.Fatal(err)
+	}
+	if response.Code != http.StatusOK {
+		t.Fatalf("OpenAPI response = %d: %s", response.Code, response.Body.String())
+	}
+	if _, ok := document["servers"]; ok {
+		t.Fatal("OpenAPI document included a server URL when no public origin resolved")
+	}
+
+	t.Setenv("DOMAIN", "news.example.com")
+	request = httptest.NewRequest(http.MethodGet, "https://news.example.com/api/v1/server/swagger", nil)
+	response = httptest.NewRecorder()
+	app.openAPI(response, request)
+	document = nil
+	if err := json.Unmarshal(response.Body.Bytes(), &document); err != nil {
+		t.Fatal(err)
+	}
+	servers, ok := document["servers"].([]any)
+	if !ok || len(servers) != 1 {
+		t.Fatalf("OpenAPI server list = %#v", document["servers"])
+	}
+	server, ok := servers[0].(map[string]any)
+	if !ok || server["url"] != "https://news.example.com" {
+		t.Fatalf("OpenAPI server list = %#v", document["servers"])
+	}
+}
 
 func TestSwaggerPageUsesLocalToolAssetsAndTextFallback(t *testing.T) {
 	app := newPreferenceTestApp(t)

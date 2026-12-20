@@ -20,6 +20,7 @@ import (
 
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/config"
+	appmode "github.com/webappsgo/usenexus/src/mode"
 	"github.com/webappsgo/usenexus/src/server"
 	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
@@ -241,7 +242,7 @@ func databaseStartupMaintenanceHandler(cfg config.Config, version string, starte
 		"/api/" + apiVersion + "/server/healthz":     true,
 		"/api/" + apiVersion + "/server/healthz.txt": true,
 	}
-	if cfg.Server.Healthz.Root.Enabled {
+	if cfg.Healthz.Root.Enabled {
 		healthPaths["/healthz"] = true
 	}
 	dashboardPath := "/server/" + adminPath + "/maintenance"
@@ -326,7 +327,7 @@ func buildStartupMaintenanceHealth(cfg config.Config, version string, started ti
 			Description: "A self-hosted news server that bridges Usenet and mailing-list workflows.",
 		},
 		Status: "maintenance", Version: version, GoVersion: goruntime.Version(),
-		Build: map[string]string{"commit": "N/A", "date": "N/A"}, Mode: cfg.Server.Mode,
+		Build: map[string]string{"commit": "N/A", "date": "N/A"}, Mode: appmode.FormatAppModeLabel(cfg.Server.Mode, cfg.Server.DebugEnabled),
 		Uptime: formatMaintenanceUptime(time.Since(started)), Timestamp: time.Now().UTC(),
 		Cluster:  map[string]any{"enabled": false},
 		Features: map[string]any{"tor": map[string]any{"enabled": false, "running": false, "status": "disabled", "hostname": ""}, "i2p": map[string]any{"enabled": false, "running": false, "status": "disabled", "hostname": ""}, "geoip": cfg.Server.GeoIP.Enabled, "multi_user": cfg.Users.Enabled, "organizations": cfg.Server.Orgs.Enabled, "custom_domains": cfg.Server.Features.CustomDomains.MaxDomainsPerUser > 0 || cfg.Server.Features.CustomDomains.MaxDomainsPerOrg > 0},
@@ -555,9 +556,9 @@ func notifyMaintenanceRecovered(ctx context.Context, cfg config.Config, configDi
 		duration = 0
 	}
 	appName, appURL, fqdn := startupMaintenanceEmailIdentity(cfg)
-	if fqdn == "" {
+	if fqdn == "" || appURL == "" {
 		if logger != nil {
-			logger.Warn("maintenance recovery email skipped because the server FQDN is unavailable")
+			logger.Warn("maintenance recovery email skipped because no public origin resolved")
 		}
 		return nil
 	}
@@ -591,7 +592,13 @@ func startupMaintenanceEmailIdentity(cfg config.Config) (appName, appURL, fqdn s
 		fqdn = parsed.Hostname()
 	}
 	if fqdn == "" {
-		fqdn = strings.TrimSuffix(strings.TrimSpace(cfg.Server.FQDN), ".")
+		for _, candidate := range strings.Split(os.Getenv("DOMAIN"), ",") {
+			host, _, err := server.NormalizeDomainEntry(candidate, cfg.Server.Mode)
+			if err == nil {
+				fqdn = host
+				break
+			}
+		}
 	}
 	if appURL != "" || fqdn == "" {
 		return appName, appURL, fqdn

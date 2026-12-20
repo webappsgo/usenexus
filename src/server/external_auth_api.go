@@ -38,7 +38,7 @@ func (a *App) externalLDAPAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		Username string `json:"username"`
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 	}
 	if decodeJSONBody(w, r, &input) != nil || strings.TrimSpace(input.Username) == "" || input.Password == "" {
 		a.invalidLDAPAPICredentials(w, r)

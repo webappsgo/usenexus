@@ -62,11 +62,11 @@ func (a *App) adminEmailTemplatePage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	templates := emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}
-	data := emailAdminPageData{Username: admin.Username, Email: admin.Email, AdminPath: a.configSnapshot().Server.AdminPath, SMTPConfigured: a.emailConfigured(), Theme: a.adminPreferenceTheme(r), Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)), ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r), Status: r.URL.Query().Get("status")}
+	data := emailAdminPageData{Username: admin.Username, Email: admin.Email, AdminPath: a.configSnapshot().Server.AdminPath, SMTPConfigured: a.emailConfigured(), Theme: a.adminPreferenceTheme(r), Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)), ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r, a), Status: r.URL.Query().Get("status")}
 	if flash, ok := a.consumeAdminEmailTestFlash(session.TokenHash); ok {
 		data.TestSent, data.TestRecipient, data.TestTemplate, data.TestSubject = true, flash.recipient, flash.template, flash.subject
 	}
-	if csrf, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(csrf.Value, session.CSRFHash) {
+	if csrf, err := r.Cookie(csrfCookieName); err == nil && service.CSRFMatches(csrf.Value, session.CSRFHash) {
 		data.CSRF = csrf.Value
 	}
 	if data.SMTPConfigured {
@@ -135,20 +135,22 @@ func (a *App) adminEmailTemplatePage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) renderAdminEmailTemplatePreview(r *http.Request, data *emailAdminPageData, content []byte) {
-	link := a.publicURL(r, "/server/auth/verify/sample-token")
+	link, absolute := a.BuildAbsoluteURL(r, "/server/auth/verify/sample-token")
 	if data.Selected == "password_reset" {
-		link = a.publicURL(r, "/server/auth/password/reset/sample-token")
+		link, absolute = a.BuildAbsoluteURL(r, "/server/auth/password/reset/sample-token")
 	}
 	fqdn := a.requestFQDN(r)
-	if link == "" || fqdn == "" {
+	if !absolute || fqdn == "" {
+		a.warnMissingPublicOrigin(r, "email template preview")
 		data.Error = "A valid public server address is required to render email links."
 		return
 	}
-	expiry := "48 hours"
+	expiry := emailExpiryLabel(a.configSnapshot().Users.Registration.EmailVerifyTTL)
 	if data.Selected == "password_reset" {
-		expiry = emailExpiryLabel(a.configSnapshot().Auth.PasswordResetTTL)
+		expiry = emailExpiryLabel(a.configSnapshot().Users.PasswordResetTTL)
 	}
-	message, err := renderEmailTemplate(data.Selected, content, link, "preview@example.test", "sampleuser", a.configSnapshot().Server.Branding.Title, a.publicURL(r, "/"), fqdn, expiry, "192.0.2.1")
+	appURL, _ := a.BuildAbsoluteURL(r, "/")
+	message, err := renderEmailTemplate(data.Selected, content, link, "preview@example.test", "sampleuser", a.configSnapshot().Server.Branding.Title, appURL, fqdn, expiry, "192.0.2.1")
 	if err != nil {
 		data.Error = err.Error()
 		return

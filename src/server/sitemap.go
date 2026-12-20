@@ -47,6 +47,9 @@ type sitemapIndexItem struct {
 }
 
 func (a *App) renderSitemap(r *http.Request, page int) ([]byte, error) {
+	if _, ok := a.BuildAbsoluteURL(r, "/sitemap.xml"); !ok {
+		return nil, errPublicOriginUnavailable
+	}
 	if a.Store == nil {
 		return nil, errors.New("sitemap database is unavailable")
 	}
@@ -148,9 +151,9 @@ func (a *App) renderSitemap(r *http.Request, page int) ([]byte, error) {
 	sort.Strings(ordered)
 	document := sitemapDocument{XMLNS: sitemapNamespace, URLs: make([]sitemapItem, 0, len(ordered))}
 	for _, path := range ordered {
-		location := a.BuildURL(r, path)
-		if location == "" {
-			continue
+		location, absolute := a.BuildAbsoluteURL(r, path)
+		if !absolute {
+			return nil, errPublicOriginUnavailable
 		}
 		metadata := paths[path]
 		document.URLs = append(document.URLs, sitemapItem{
@@ -222,7 +225,11 @@ func (a *App) renderSitemapIndex(r *http.Request, itemCount, maxURLs int) ([]byt
 	pageCount := sitemapPageCount(itemCount, maxURLs)
 	index := sitemapIndexDocument{XMLNS: sitemapNamespace, Sitemaps: make([]sitemapIndexItem, 0, pageCount)}
 	for page := 1; page <= pageCount; page++ {
-		index.Sitemaps = append(index.Sitemaps, sitemapIndexItem{Location: a.BuildURL(r, "/sitemap-"+strconv.Itoa(page)+".xml")})
+		location, ok := a.BuildAbsoluteURL(r, "/sitemap-"+strconv.Itoa(page)+".xml")
+		if !ok {
+			return nil, errPublicOriginUnavailable
+		}
+		index.Sitemaps = append(index.Sitemaps, sitemapIndexItem{Location: location})
 	}
 	body, err := xml.Marshal(index)
 	if err != nil {

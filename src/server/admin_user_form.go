@@ -1,9 +1,14 @@
 package server
 
 import (
+	"bytes"
 	"html/template"
 	"net/http"
+	"strconv"
 	"strings"
+
+	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/server/service"
@@ -136,7 +141,7 @@ func (a *App) writeAdminUserForm(w http.ResponseWriter, r *http.Request, page us
 		return
 	}
 	logoutCSRF := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil {
 		if service.CSRFMatches(cookie.Value, session.CSRFHash) {
 			logoutCSRF = cookie.Value
 		}
@@ -159,6 +164,12 @@ func (a *App) writeAdminUserForm(w http.ResponseWriter, r *http.Request, page us
 		page.Links[index].Label = translateServerPageText(language, page.Links[index].Label)
 	}
 	page.Body = translateServerPageHTML(language, string(page.Body))
+	labeledBody, err := labelAdminSectionCards(string(page.Body))
+	if err != nil {
+		a.internalError(w, r, err)
+		return
+	}
+	page.Body = template.HTML(labeledBody)
 	page.BodyHasCard = strings.Contains(string(page.Body), `class="section-card`)
 	page.BodyHasHeading = strings.Contains(string(page.Body), "<h2")
 	page.WideContent = strings.Contains(string(page.Body), "<table") || strings.Contains(string(page.Body), `class="table-wrapper`)
@@ -184,4 +195,114 @@ func (a *App) writeAdminUserForm(w http.ResponseWriter, r *http.Request, page us
 	if err := adminUserFormTemplate.Execute(w, data); err != nil {
 		a.Logger.Error("render admin page", "error", err)
 	}
+}
+
+func labelAdminSectionCards(markup string) (string, error) {
+	context := &html.Node{Type: html.ElementNode, DataAtom: atom.Div, Data: "div"}
+	nodes, err := html.ParseFragment(strings.NewReader(markup), context)
+	if err != nil {
+		return "", err
+	}
+	ids := make(map[string]bool)
+	var collectIDs func(*html.Node)
+	collectIDs = func(node *html.Node) {
+		if node.Type == html.ElementNode {
+			if id := htmlAttributeValue(node, "id"); id != "" {
+				ids[id] = true
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			collectIDs(child)
+		}
+	}
+	for _, node := range nodes {
+		collectIDs(node)
+	}
+	nextID := 1
+	var labelCards func(*html.Node)
+	labelCards = func(node *html.Node) {
+		if node.Type == html.ElementNode && node.Data == "section" && adminHasClass(adminHTMLAttributes(node)["class"], "section-card") {
+			var heading *html.Node
+			var findHeading func(*html.Node)
+			findHeading = func(child *html.Node) {
+				if heading != nil {
+					return
+				}
+				if child.Type == html.ElementNode && child.Data == "h2" {
+					heading = child
+					return
+				}
+				for nested := child.FirstChild; nested != nil; nested = nested.NextSibling {
+					findHeading(nested)
+				}
+			}
+			for child := node.FirstChild; child != nil; child = child.NextSibling {
+				findHeading(child)
+			}
+			if heading != nil {
+				id := htmlAttributeValue(heading, "id")
+				if id == "" {
+					for {
+						id = "admin-section-card-heading-" + strconv.Itoa(nextID)
+						nextID++
+						if !ids[id] {
+							break
+						}
+					}
+					setHTMLAttribute(heading, "id", id)
+					ids[id] = true
+				}
+				setHTMLAttribute(node, "aria-labelledby", id)
+			}
+		}
+		for child := node.FirstChild; child != nil; child = child.NextSibling {
+			labelCards(child)
+		}
+	}
+	for _, node := range nodes {
+		labelCards(node)
+	}
+	var output bytes.Buffer
+	for _, node := range nodes {
+		if err := html.Render(&output, node); err != nil {
+			return "", err
+		}
+	}
+	return output.String(), nil
+}
+
+func setHTMLAttribute(node *html.Node, name, value string) {
+	for index := range node.Attr {
+		if node.Attr[index].Key == name {
+			node.Attr[index].Val = value
+			return
+		}
+	}
+	node.Attr = append(node.Attr, html.Attribute{Key: name, Val: value})
+}
+
+func htmlAttributeValue(node *html.Node, name string) string {
+	for _, attribute := range node.Attr {
+		if attribute.Key == name {
+			return attribute.Val
+		}
+	}
+	return ""
+}
+
+func adminHTMLAttributes(node *html.Node) map[string]string {
+	attributes := make(map[string]string, len(node.Attr))
+	for _, attribute := range node.Attr {
+		attributes[attribute.Key] = attribute.Val
+	}
+	return attributes
+}
+
+func adminHasClass(classes, expected string) bool {
+	for _, className := range strings.Fields(classes) {
+		if className == expected {
+			return true
+		}
+	}
+	return false
 }

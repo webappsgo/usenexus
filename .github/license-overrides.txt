@@ -1,0 +1,1 @@
+modernc.org/mathutil BSD-3-Clause webappsgo reviewed module LICENSE (Copyright 2014 The mathutil Authors) on 2026-12-15

@@ -104,6 +104,7 @@ type ServerNetworkSettings struct {
 	Address        string   `json:"address"`
 	Port           int      `json:"port"`
 	TrustedProxies []string `json:"trusted_proxies"`
+	ClientIPHeader string   `json:"client_ip_header"`
 }
 
 func ValidateServerNetworkSettings(settings ServerNetworkSettings) error {
@@ -114,14 +115,30 @@ func ValidateServerNetworkSettings(settings ServerNetworkSettings) error {
 		return errors.New("server.port must be between 1 and 65535")
 	}
 	if len(settings.TrustedProxies) > 256 {
-		return errors.New("server.trusted_proxies may contain at most 256 entries")
+		return errors.New("proxy.trusted may contain at most 256 entries")
 	}
 	for _, proxy := range settings.TrustedProxies {
 		if !validTrustedProxy(proxy) {
-			return fmt.Errorf("server.trusted_proxies contains an invalid IP, CIDR, or hostname: %q", proxy)
+			return fmt.Errorf("proxy.trusted contains an invalid IP or CIDR: %q", proxy)
 		}
 	}
+	if settings.ClientIPHeader != "" && settings.ClientIPHeader != "auto" && !validHTTPHeaderName(settings.ClientIPHeader) {
+		return errors.New("proxy.ip_header must be auto or a valid HTTP header name")
+	}
 	return nil
+}
+
+func validHTTPHeaderName(value string) bool {
+	if len(value) < 1 || len(value) > 64 {
+		return false
+	}
+	for _, char := range value {
+		if char >= 'a' && char <= 'z' || char >= 'A' && char <= 'Z' || char >= '0' && char <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", char) {
+			continue
+		}
+		return false
+	}
+	return true
 }
 
 func SaveServerNetworkSettings(configPath string, settings ServerNetworkSettings) error {
@@ -142,14 +159,20 @@ func SaveServerNetworkSettings(configPath string, settings ServerNetworkSettings
 	if err := rejectDuplicateYAMLKeys(&document); err != nil {
 		return fmt.Errorf("parse server configuration: %w", err)
 	}
-	server := ensureYAMLMapValue(document.Content[0], "server")
+	root := document.Content[0]
+	server := ensureYAMLMapValue(root, "server")
 	setYAMLScalar(server, "address", strings.TrimSpace(settings.Address), "!!str")
 	setYAMLScalar(server, "port", fmt.Sprint(settings.Port), "!!int")
-	proxies := ensureYAMLMapValue(server, "trusted_proxies")
+	proxies := ensureYAMLMapValue(root, "proxy")
 	additional := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
 	for _, proxy := range settings.TrustedProxies {
 		additional.Content = append(additional.Content, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: strings.TrimSpace(proxy)})
 	}
-	setYAMLNode(proxies, "additional", additional)
+	setYAMLNode(proxies, "trusted", additional)
+	header := settings.ClientIPHeader
+	if header == "" {
+		header = "auto"
+	}
+	setYAMLScalar(proxies, "ip_header", header, "!!str")
 	return saveYAMLConfig(configPath, &document)
 }

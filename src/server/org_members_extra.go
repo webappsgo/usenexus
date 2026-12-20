@@ -54,10 +54,6 @@ func (a *App) leaveOrganizationAPI(w http.ResponseWriter, r *http.Request) {
 		writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Organization was not found.")
 		return
 	}
-	if !a.userBearerRequest(r) && !a.userPostCSRF(r) {
-		writeAPIError(w, http.StatusForbidden, "CSRF_INVALID", "A valid user CSRF token is required.")
-		return
-	}
 	if err := a.Store.LeaveOrganization(r.Context(), org.ID, user.ID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
 			writeAPIError(w, http.StatusNotFound, "NOT_FOUND", "Organization membership was not found.")

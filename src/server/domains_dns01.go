@@ -116,7 +116,7 @@ func (a *App) issueCustomDomainDNSCertificate(ctx context.Context, domain store.
 	if err != nil {
 		return errors.New("SSL_CREDENTIALS_INVALID")
 	}
-	credentials, err := service.DecryptSecret(a.installationKey, credentialsCipher)
+	credentials, _, err := a.decryptInstallationSecret(ctx, credentialsCipher)
 	if err != nil {
 		return errors.New("SSL_CREDENTIALS_INVALID")
 	}
@@ -206,11 +206,11 @@ func (a *App) issueCustomDomainDNSCertificate(ctx context.Context, domain store.
 	if err != nil {
 		return fmt.Errorf("parse issued certificate: %w", err)
 	}
-	encryptedCert, err := service.EncryptSecret(a.installationKey, certificatePEM)
+	encryptedCert, err := service.EncryptSecret(a.installationSecret(), certificatePEM)
 	if err != nil {
 		return fmt.Errorf("encrypt issued certificate: %w", err)
 	}
-	encryptedKey, err := service.EncryptSecret(a.installationKey, privateKeyPEM)
+	encryptedKey, err := service.EncryptSecret(a.installationSecret(), privateKeyPEM)
 	if err != nil {
 		return fmt.Errorf("encrypt issued private key: %w", err)
 	}

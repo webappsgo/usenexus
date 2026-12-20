@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -19,7 +18,6 @@ import (
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -57,16 +55,14 @@ func (a *App) adminGroupsPage(w http.ResponseWriter, r *http.Request) {
 		Dir:       i18n.Direction(requestLanguage(r)),
 		NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)),
 		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)),
-		GuestCSRF: ensurePreferenceCSRF(w, r),
+		GuestCSRF: ensurePreferenceCSRF(w, r, a),
 		Error:     r.URL.Query().Get("error"),
 		Status:    r.URL.Query().Get("status"),
 		Health:    a.buildHealthResponse().Status,
 		Version:   nonempty(a.version, "devel"),
 	}
 	data.HealthCSS = map[string]string{"healthy": "ok", "degraded": "warning", "unhealthy": "error"}[data.Health]
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		data.CSRF = cookie.Value
-	}
+	data.CSRF = a.adminCSRFCookie(w, r, session)
 	if r.Method == http.MethodPost {
 		if parseLimitedForm(w, r, 65536) != nil || !a.validSessionCSRF(r, session) {
 			http.Error(w, "The form expired or could not be read.", http.StatusForbidden)
@@ -266,7 +262,7 @@ func (a *App) adminGroupModeratorsAPI(w http.ResponseWriter, r *http.Request) {
 		Action   string `json:"action"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&request); err != nil || strings.TrimSpace(request.Username) == "" || (request.Action != "grant" && request.Action != "revoke") {
 		writeAPIError(w, http.StatusBadRequest, "VALIDATION_FAILED", "A user name and grant or revoke action are required.")

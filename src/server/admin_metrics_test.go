@@ -9,22 +9,28 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/webappsgo/usenexus/src/config"
+	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 func TestAdminMetricsPageSavesSettingsAndKeepsTokensWriteOnly(t *testing.T) {
 	app := newPrivacyTestApp(t)
+	csrf := signedTestCSRF(t, app.Store)
+	if err := app.Store.UpdateSessionCSRF(t.Context(), service.HashToken("privacy-session"), service.HashToken(csrf), time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	get := httptest.NewRequest(http.MethodGet, "/server/administration/metrics", nil)
 	get.AddCookie(&http.Cookie{Name: "admin_session", Value: "privacy-session"})
-	get.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: "privacy-csrf"})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.adminMetricsPage(response, get)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `name="prometheus_token"`) || !strings.Contains(response.Body.String(), "currently xxxxx") {
 		t.Fatalf("metrics page did not render masked credential controls: %d %s", response.Code, response.Body.String())
 	}
 	form := url.Values{
-		"csrf_token":            {"privacy-csrf"},
+		"csrf_token":            {csrf},
 		"enabled":               {"1"},
 		"root_enabled":          {"0"},
 		"include_system":        {"1"},
@@ -37,7 +43,7 @@ func TestAdminMetricsPageSavesSettingsAndKeepsTokensWriteOnly(t *testing.T) {
 	post := httptest.NewRequest(http.MethodPost, "/server/administration/metrics", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "admin_session", Value: "privacy-session"})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: "privacy-csrf"})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response = httptest.NewRecorder()
 	app.adminMetricsPage(response, post)
 	if response.Code != http.StatusSeeOther || !app.configSnapshot().Server.Metrics.Enabled || app.configSnapshot().Server.Metrics.Root.Enabled {

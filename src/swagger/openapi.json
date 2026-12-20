@@ -1697,7 +1697,7 @@
         },
         "responses": {
           "200": {
-            "description": "Import counts and errors, including peers"
+            "description": "Import counts, errors, and source-setting warnings, including peers"
           },
           "422": {
             "description": "Invalid format or source options"
@@ -4442,7 +4442,10 @@
                           "type": "string"
                         },
                         "privacy_url": {
-                          "type": "string"
+                          "type": [
+                            "string",
+                            "null"
+                          ]
                         }
                       },
                       "type": "object"
@@ -7924,6 +7927,143 @@
         "x-graphql-exclude": "Authenticated"
       }
     },
+    "/server/{admin_path}/logs/security/fail2ban": {
+      "get": {
+        "operationId": "get_server__by_admin_path_logs_security_fail2ban",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Filter and jail text for operator installation"
+          },
+          "401": {
+            "description": "Administrator authentication required"
+          },
+          "409": {
+            "description": "Fail2ban format is not selected"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Generate Fail2ban rules",
+        "x-graphql-exclude": "Authenticated"
+      }
+    },
+    "/server/{admin_path}/logs/settings": {
+      "get": {
+        "operationId": "get_server__by_admin_path_logs_settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Validated log settings and allowed formats"
+          },
+          "401": {
+            "description": "Administrator authentication required"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Read log format and syslog settings",
+        "x-graphql-exclude": "Authenticated"
+      },
+      "patch": {
+        "operationId": "patch_server__by_admin_path_logs_settings",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings applied by hot reload and audited"
+          },
+          "401": {
+            "description": "Administrator authentication required"
+          },
+          "422": {
+            "description": "Invalid log settings"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Update log format and syslog settings"
+      }
+    },
+    "/server/{admin_path}/logs/test-format": {
+      "post": {
+        "operationId": "post_server__by_admin_path_logs_test_format",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Deterministic sample without writing or contacting a sink"
+          },
+          "401": {
+            "description": "Administrator authentication required"
+          },
+          "422": {
+            "description": "Invalid kind, format or custom template"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Render a sample log entry"
+      }
+    },
     "/server/{admin_path}/logs/{type}": {
       "delete": {
         "operationId": "delete_server__by_admin_path_logs__by_type",
@@ -8053,6 +8193,56 @@
           }
         ],
         "summary": "Download a server log",
+        "x-graphql-exclude": "Authenticated"
+      }
+    },
+    "/server/{admin_path}/logs/{type}/export": {
+      "get": {
+        "operationId": "get_server__by_admin_path_logs__by_type_export",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "type",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Bounded text, CEF or NDJSON attachment"
+          },
+          "401": {
+            "description": "Administrator authentication required"
+          },
+          "404": {
+            "description": "Log type not found"
+          },
+          "413": {
+            "description": "Export exceeds 100 MiB"
+          },
+          "422": {
+            "description": "Invalid filters or format"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Export a filtered server log",
         "x-graphql-exclude": "Authenticated"
       }
     },
@@ -13513,6 +13703,79 @@
         "summary": "Update cache settings"
       }
     },
+    "/server/{admin_path}/settings/database": {
+      "put": {
+        "operationId": "put_server__by_admin_path_settings_database",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Settings take effect after restart; credentials are write-only"
+          },
+          "401": {
+            "description": "Administrator authentication required"
+          },
+          "422": {
+            "description": "Invalid database settings"
+          },
+          "503": {
+            "description": "Settings could not be saved"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Save database connection settings"
+      }
+    },
+    "/server/{admin_path}/settings/database/test": {
+      "post": {
+        "operationId": "post_server__by_admin_path_settings_database_test",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Tests a submitted connection without saving it"
+          },
+          "401": {
+            "description": "Administrator authentication required"
+          },
+          "422": {
+            "description": "Connection test failed"
+          }
+        },
+        "security": [
+          {
+            "adminSession": []
+          },
+          {
+            "adminBearer": []
+          }
+        ],
+        "summary": "Test database connection settings"
+      }
+    },
     "/server/{admin_path}/setup": {
       "get": {
         "operationId": "get_server__by_admin_path_setup",
@@ -13634,6 +13897,41 @@
           }
         ],
         "summary": "Save initial server configuration"
+      }
+    },
+    "/server/{admin_path}/setup/recovery": {
+      "post": {
+        "operationId": "post_server__by_admin_path_setup_recovery",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "admin_path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "New profile token returned once"
+          },
+          "401": {
+            "description": "Invalid setup credential"
+          },
+          "409": {
+            "description": "Credential recovery is not pending"
+          },
+          "422": {
+            "description": "Password does not meet policy"
+          }
+        },
+        "security": [
+          {
+            "setupBearer": []
+          }
+        ],
+        "summary": "Recover primary administrator credentials"
       }
     },
     "/server/{admin_path}/setup/security": {
@@ -14876,39 +15174,6 @@
         ],
         "summary": "Read well-known resource settings",
         "x-graphql-exclude": "Authenticated"
-      },
-      "patch": {
-        "operationId": "patch_server__by_admin_path_web_well_known",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "admin_path",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Well-known resource settings saved"
-          },
-          "401": {
-            "description": "Administrator authentication required"
-          },
-          "422": {
-            "description": "Invalid well-known settings"
-          }
-        },
-        "security": [
-          {
-            "adminSession": []
-          },
-          {
-            "adminBearer": []
-          }
-        ],
-        "summary": "Update well-known resource settings"
       }
     },
     "/server/{admin_path}/web/well-known/preview/{name}": {

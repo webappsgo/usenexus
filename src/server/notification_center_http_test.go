@@ -49,7 +49,7 @@ func TestAdminNotificationCenterAndCSRFProtectedActions(t *testing.T) {
 		switch cookie.Name {
 		case app.adminSessionCookieName():
 			sessionCookie = cookie
-		case "usenexus_csrf":
+		case csrfCookieName:
 			csrfCookie = cookie
 		}
 	}

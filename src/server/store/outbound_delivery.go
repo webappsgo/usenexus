@@ -67,6 +67,8 @@ func (s *Store) rehomeOutboundDeliveries(ctx context.Context, tx WriteTx, groupI
 
 type OutboundDelivery struct {
 	ID           string
+	UserID       string
+	GroupID      string
 	MessageID    string
 	GroupName    string
 	To           string
@@ -80,14 +82,14 @@ type OutboundDelivery struct {
 
 func (s *Store) NextOutboundDelivery(ctx context.Context) (OutboundDelivery, error) {
 	var delivery OutboundDelivery
-	query := `SELECT d.id, d.message_id, g.name, u.email, a.subject, a.headers, g.reply_to, g.header_prefix, g.footer_text, d.attempts FROM outbound_deliveries d JOIN groups g ON g.id = d.group_id JOIN users u ON u.id = d.user_id JOIN articles a ON a.message_id = d.message_id WHERE d.next_attempt_at <= CURRENT_TIMESTAMP AND u.verified = 1 AND u.suspended = 0 ORDER BY d.next_attempt_at, d.created_at LIMIT 1`
+	query := `SELECT d.id, d.user_id, d.group_id, d.message_id, g.name, u.email, a.subject, a.headers, g.reply_to, g.header_prefix, g.footer_text, d.attempts FROM outbound_deliveries d JOIN groups g ON g.id = d.group_id JOIN users u ON u.id = d.user_id JOIN articles a ON a.message_id = d.message_id WHERE d.next_attempt_at <= CURRENT_TIMESTAMP AND u.verified = 1 AND u.suspended = 0 ORDER BY d.next_attempt_at, d.created_at LIMIT 1`
 	var err error
 	if s.combinedRead != nil {
 		s.combinedMu.Lock()
 		defer s.combinedMu.Unlock()
-		err = s.combinedRead.QueryRowContext(ctx, s.BindCombined(query)).Scan(&delivery.ID, &delivery.MessageID, &delivery.GroupName, &delivery.To, &delivery.Subject, &delivery.Article, &delivery.ReplyTo, &delivery.HeaderPrefix, &delivery.FooterText, &delivery.Attempts)
+		err = s.combinedRead.QueryRowContext(ctx, s.BindCombined(query)).Scan(&delivery.ID, &delivery.UserID, &delivery.GroupID, &delivery.MessageID, &delivery.GroupName, &delivery.To, &delivery.Subject, &delivery.Article, &delivery.ReplyTo, &delivery.HeaderPrefix, &delivery.FooterText, &delivery.Attempts)
 	} else {
-		err = s.serverRead().QueryRowContext(ctx, s.Bind(query)).Scan(&delivery.ID, &delivery.MessageID, &delivery.GroupName, &delivery.To, &delivery.Subject, &delivery.Article, &delivery.ReplyTo, &delivery.HeaderPrefix, &delivery.FooterText, &delivery.Attempts)
+		err = s.serverRead().QueryRowContext(ctx, s.Bind(query)).Scan(&delivery.ID, &delivery.UserID, &delivery.GroupID, &delivery.MessageID, &delivery.GroupName, &delivery.To, &delivery.Subject, &delivery.Article, &delivery.ReplyTo, &delivery.HeaderPrefix, &delivery.FooterText, &delivery.Attempts)
 	}
 	if err != nil {
 		return OutboundDelivery{}, err

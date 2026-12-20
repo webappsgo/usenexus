@@ -518,11 +518,23 @@ func TestInstallRejectsSymlinkExecutableBeforeNetworkAccess(t *testing.T) {
 		{Name: assetName, BrowserDownloadURL: "https://github.com/webappsgo/usenexus/releases/download/v1.2.0/" + assetName},
 		{Name: "sha256.txt", BrowserDownloadURL: "https://github.com/webappsgo/usenexus/releases/download/v1.2.0/sha256.txt"},
 	}}
-	if err := client.Install(context.Background(), release, link); err == nil {
+	if err := client.Install(context.Background(), release, link, "v1.1.0"); err == nil {
 		t.Fatal("Install accepted a symlink executable")
 	}
 	if content, err := os.ReadFile(target); err != nil || string(content) != "existing" {
 		t.Fatalf("symlink target changed: %q, %v", content, err)
+	}
+}
+
+func TestInstallRejectsInvalidAttemptVersionBeforeNetworkAccess(t *testing.T) {
+	client := NewClient()
+	client.HTTPClient = &http.Client{Transport: updaterRoundTripper(func(*http.Request) (*http.Response, error) {
+		t.Fatal("network request made for an invalid update version")
+		return nil, errors.New("unexpected request")
+	})}
+	release := &Release{TagName: "v1.2.0\r\nX-Evil: yes"}
+	if err := client.Install(context.Background(), release, filepath.Join(t.TempDir(), "usenexus"), "v1.1.0"); err == nil {
+		t.Fatal("Install accepted an invalid attempted version")
 	}
 }
 
@@ -549,7 +561,7 @@ func TestInstallReplacesOwnedExecutableWithVerifiedRelease(t *testing.T) {
 	if err := os.WriteFile(executable, []byte("old binary"), 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := client.Install(context.Background(), release, executable); err != nil {
+	if err := client.Install(context.Background(), release, executable, "v1.1.0"); err != nil {
 		t.Fatal(err)
 	}
 	installed, err := os.ReadFile(executable)
@@ -559,6 +571,70 @@ func TestInstallReplacesOwnedExecutableWithVerifiedRelease(t *testing.T) {
 	info, err := os.Stat(executable)
 	if err != nil || info.Mode().Perm() != 0750 {
 		t.Fatalf("installed permissions = %v, %v", info, err)
+	}
+	previous, err := os.ReadFile(executable + ".previous")
+	if err != nil || string(previous) != "old binary" {
+		t.Fatalf("previous executable = %q, %v; want old binary", previous, err)
+	}
+	var pending pendingUpdateRecord
+	encodedPending, err := os.ReadFile(executable + ".update-pending.json")
+	if err == nil {
+		err = json.Unmarshal(encodedPending, &pending)
+	}
+	if err != nil || pending.PreviousVersion != "v1.1.0" || pending.AttemptedVersion != "v1.2.0" {
+		t.Fatalf("pending update = %+v, %v; want previous v1.1.0 and attempted v1.2.0", pending, err)
+	}
+}
+
+func TestUnixUserAttemptMarkerGuardsAndFinalizesPendingUpdate(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Unix attempt markers are platform-specific")
+	}
+	root := t.TempDir()
+	dataDir := filepath.Join(root, "data")
+	updateDir := filepath.Join(dataDir, "update")
+	if err := os.MkdirAll(updateDir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	executable := filepath.Join(root, "usenexus")
+	if err := os.WriteFile(executable, []byte("candidate"), 0750); err != nil {
+		t.Fatal(err)
+	}
+	absoluteExecutable, err := filepath.Abs(executable)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writePendingUpdateRecord(executable+".update-pending.json", pendingUpdateRecord{
+		PreviousVersion: "v1.0.0", AttemptedVersion: "v1.1.0", InstallPath: absoluteExecutable,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	client := NewClient()
+	if err := client.WriteUnixUserAttempt(dataDir, "v1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	consumed, err := client.ConsumeUnixUserAttempt(dataDir, executable, "v1.1.0")
+	if err != nil || !consumed {
+		t.Fatalf("consume attempt marker = %t, %v; want true", consumed, err)
+	}
+	markerName := UpdateAttemptEnvironmentName(client.ProjectName)
+	t.Setenv(markerName, "v1.1.0")
+	recovery, err := client.RecoverPending(dataDir, executable, "v1.1.0")
+	if err != nil || recovery.Action != "" {
+		t.Fatalf("candidate startup recovery = %+v, %v; want pending candidate retained", recovery, err)
+	}
+	if err := client.WriteReadyMarker(dataDir, "v1.1.0"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Unsetenv(markerName); err != nil {
+		t.Fatal(err)
+	}
+	recovery, err = client.RecoverPending(dataDir, executable, "v1.1.0")
+	if err != nil || recovery.Action != "finalized" {
+		t.Fatalf("ready candidate recovery = %+v, %v; want finalized", recovery, err)
+	}
+	if _, err := os.Lstat(executable + ".update-pending.json"); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("pending record after finalization = %v; want not-exist", err)
 	}
 }
 

@@ -110,7 +110,7 @@ func TestAccountLockoutAdminPageRendersWithoutJavaScript(t *testing.T) {
 	pagePath := "/server/administration/security/locked-accounts"
 	get := negotiatedTestRequest(http.MethodGet, pagePath, nil)
 	get.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	get.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, get)
 	if response.Code != http.StatusOK || strings.Contains(response.Body.String(), "<script") || !strings.Contains(response.Body.String(), "Review account lockout settings") {

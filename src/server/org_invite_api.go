@@ -47,17 +47,13 @@ func (a *App) organizationInvitesAPI(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": invites})
 	case http.MethodPost:
-		if !a.userBearerRequest(r) && !a.userPostCSRF(r) {
-			writeAPIError(w, http.StatusForbidden, "CSRF_INVALID", "A valid user CSRF token is required.")
-			return
-		}
 		var input struct {
 			Email     string  `json:"email"`
 			Role      string  `json:"role"`
 			ExpiresAt *string `json:"expires_at"`
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
-		decoder := json.NewDecoder(r.Body)
+		decoder := newRequestJSONDecoder(r.Body)
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&input); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid organization invite request.")
@@ -150,10 +146,6 @@ func (a *App) organizationInviteAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method != http.MethodDelete {
 		writeAPIError(w, http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "Method not allowed.")
-		return
-	}
-	if !a.userBearerRequest(r) && !a.userPostCSRF(r) {
-		writeAPIError(w, http.StatusForbidden, "CSRF_INVALID", "A valid user CSRF token is required.")
 		return
 	}
 	if err := a.Store.RevokeOrganizationInvite(r.Context(), org.ID, chi.URLParam(r, "inviteID")); err != nil {
@@ -284,17 +276,10 @@ func (a *App) organizationInviteAcceptPage(w http.ResponseWriter, r *http.Reques
 			http.Redirect(w, r, "/server/auth/login?return="+url.QueryEscape(r.URL.RequestURI()), http.StatusSeeOther)
 			return
 		}
-		csrf := ""
-		if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
-		if csrf == "" {
-			csrf, err = service.NewSecret(32)
-			if err != nil {
-				a.internalError(w, r, err)
-				return
-			}
-			a.setUserCSRFCookie(w, r, csrf, time.Now().Add(30*time.Minute))
+		csrf, err := a.userFormCSRFToken(w, r)
+		if err != nil {
+			a.internalError(w, r, err)
+			return
 		}
 		body := `<p>Accept the invitation to join ` + template.HTMLEscapeString(orgName) + ` as ` + template.HTMLEscapeString(invite.Role) + `?</p><form method="post"><input type="hidden" name="csrf_token" value="` + template.HTMLEscapeString(csrf) + `"><button type="submit">Accept invitation</button></form>`
 		a.userForm(w, r, userPageData{Title: "Organization invitation", Body: template.HTML(body)}, http.StatusOK)
@@ -358,8 +343,4 @@ func (a *App) recordOrganizationInviteEvent(r *http.Request, orgID, actorID, eve
 	if err := a.Store.AppendOrganizationAudit(r.Context(), orgID, store.OrganizationAuditEvent{ID: id, Event: event, Category: "members", Severity: "info", ActorType: "user", Actor: actorID, Details: encoded, Result: "success", CreatedAt: time.Now().UTC()}); err != nil && a.Logger != nil {
 		a.Logger.Error("append organization invite audit event", "error", err)
 	}
-}
-
-func (a *App) userBearerRequest(r *http.Request) bool {
-	return strings.HasPrefix(strings.TrimSpace(r.Header.Get("Authorization")), "Bearer usr_")
 }

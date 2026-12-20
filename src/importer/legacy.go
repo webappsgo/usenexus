@@ -350,6 +350,9 @@ func parseMailman2(ctx context.Context, options Options) (Plan, error) {
 					if errors.Is(err, os.ErrNotExist) {
 						continue
 					}
+					if info, statErr := os.Lstat(filepath.Join(options.SourceRoot, filepath.FromSlash(candidate))); statErr == nil && info.IsDir() {
+						continue
+					}
 					return Plan{}, fmt.Errorf("open Mailman 2 archive for %q: %w", entry.Name(), err)
 				}
 				articles, skipped, problems, parseErr := ParseMbox(ctx, file, name, options.SkipErrors)
@@ -447,7 +450,7 @@ func parseMailman3(ctx context.Context, options Options) (plan Plan, resultErr e
 		return Plan{}, fmt.Errorf("inspect Mailman 3 mailing list schema: %w", err)
 	}
 	selectColumns := []string{"list_id", "mail_host", "list_name", "display_name", "description"}
-	for _, optional := range []string{"id", "allow_list_posts", "newsgroup_moderation", "reply_goes_to_list", "reply_to_address", "max_message_size", "send_welcome_message", "send_goodbye_message", "autorespond_postings", "autoresponse_postings_text", "welcome_message_uri", "goodbye_message_uri"} {
+	for _, optional := range []string{"id", "allow_list_posts", "archive_policy", "archive_retention", "retention", "retention_days", "newsgroup_moderation", "reply_goes_to_list", "reply_to_address", "max_message_size", "send_welcome_message", "send_goodbye_message", "autorespond_postings", "autoresponse_postings_text", "welcome_message_uri", "goodbye_message_uri"} {
 		if columns[optional] {
 			selectColumns = append(selectColumns, optional)
 		}
@@ -492,6 +495,29 @@ func parseMailman3(ctx context.Context, options Options) (plan Plan, resultErr e
 		if display != "" {
 			description = display
 		}
+		announcementOnly := false
+		if value, exists := row["allow_list_posts"]; exists && value != nil {
+			var valid bool
+			announcementOnly, valid = parseMailmanAllowListPosts(value)
+			if !valid {
+				message := fmt.Sprintf("Mailman 3 list %q has invalid allow_list_posts value %q", local, sourceValueText(value))
+				if !options.SkipErrors {
+					_ = rows.Close()
+					return Plan{}, errors.New(message)
+				}
+				plan.Skipped++
+				appendPlanError(&plan, message)
+				continue
+			}
+			announcementOnly = !announcementOnly
+		} else {
+			appendPlanWarning(&plan, fmt.Sprintf("Mailman 3 list %q has no non-null allow_list_posts value; announcement-only behavior was not inferred", local))
+		}
+		for _, key := range []string{"archive_policy", "archive_retention", "retention", "retention_days"} {
+			if value, exists := row[key]; exists && value != nil && sourceValueText(value) != "" {
+				appendPlanWarning(&plan, fmt.Sprintf("Mailman 3 list %q source %s=%q was preserved in this warning but has no target mapping", local, key, sourceValueText(value)))
+			}
+		}
 		group := Group{
 			Name:                 name,
 			Description:          description,
@@ -500,7 +526,7 @@ func parseMailman3(ctx context.Context, options Options) (plan Plan, resultErr e
 			Moderated:            sqlText(row["newsgroup_moderation"]) != "" && !strings.EqualFold(sqlText(row["newsgroup_moderation"]), "none"),
 			ReplyTo:              mailman3ReplyTo(row),
 			MaxMessageBytes:      mailman3MessageLimit(row["max_message_size"]),
-			AnnouncementOnly:     row["allow_list_posts"] != nil && !sqlBool(row["allow_list_posts"]),
+			AnnouncementOnly:     announcementOnly,
 			AutoresponseTemplate: optionalSQLText(row["autoresponse_postings_text"], sqlText(row["autorespond_postings"]) != "" && !strings.EqualFold(sqlText(row["autorespond_postings"]), "none")),
 		}
 		if group.Moderated {
@@ -544,6 +570,10 @@ func parseMailman3(ctx context.Context, options Options) (plan Plan, resultErr e
 		}
 	}
 	if len(plan.Groups) == 0 {
+		if plan.Skipped > 0 && options.SkipErrors {
+			sortPlan(&plan)
+			return plan, nil
+		}
 		return Plan{}, errors.New("mailman 3 database has no matching mailing lists")
 	}
 	memberRows, err := db.QueryContext(ctx, `SELECT m.mailinglist_id, a.email, m.delivery_mode FROM member m JOIN address a ON a.address_id = m.address_id ORDER BY m.mailinglist_id, a.email`)
@@ -1077,21 +1107,42 @@ func sqlText(value any) string {
 	}
 }
 
-func sqlBool(value any) bool {
+func parseMailmanAllowListPosts(value any) (bool, bool) {
 	switch typed := value.(type) {
 	case bool:
-		return typed
+		return typed, true
 	case int64:
-		return typed != 0
+		return typed == 1, typed == 0 || typed == 1
 	case int:
-		return typed != 0
+		return typed == 1, typed == 0 || typed == 1
 	case []byte:
-		return asBool(string(typed))
+		return parseMailmanAllowListPosts(string(typed))
 	case string:
-		return asBool(typed)
+		switch strings.ToLower(strings.TrimSpace(typed)) {
+		case "1", "true", "yes", "on":
+			return true, true
+		case "0", "false", "no", "off":
+			return false, true
+		default:
+			return false, false
+		}
 	default:
-		return false
+		return false, false
 	}
+}
+
+func sourceValueText(value any) string {
+	text := strings.ToValidUTF8(strings.TrimSpace(fmt.Sprint(value)), "�")
+	text = strings.Map(func(char rune) rune {
+		if char < 0x20 || char == 0x7f {
+			return ' '
+		}
+		return char
+	}, text)
+	if runes := []rune(text); len(runes) > 256 {
+		text = string(runes[:256])
+	}
+	return text
 }
 
 func optionalSQLText(value any, enabled bool) *string {

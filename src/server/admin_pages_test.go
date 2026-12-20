@@ -38,7 +38,7 @@ func TestAdminHelpPagesFormAndBearerAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrf := "pages-session", "pages-csrf"
+	sessionToken, csrf := "pages-session", signedTestCSRF(t, database)
 	if err := database.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -53,6 +53,7 @@ func TestAdminHelpPagesFormAndBearerAPI(t *testing.T) {
 
 	page := negotiatedTestRequest(http.MethodGet, "/server/administration/pages/help", nil)
 	page.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
+	page.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	pageResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), `name="csrf_token"`) || !strings.Contains(pageResponse.Body.String(), `name="mcp"`) || strings.Contains(pageResponse.Body.String(), "<script") {
@@ -62,7 +63,7 @@ func TestAdminHelpPagesFormAndBearerAPI(t *testing.T) {
 	save := negotiatedTestRequest(http.MethodPost, "/server/administration/pages/help", strings.NewReader(form.Encode()))
 	save.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	save.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	save.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	save.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	saved := httptest.NewRecorder()
 	app.Handler().ServeHTTP(saved, save)
 	if saved.Code != http.StatusSeeOther || app.Config.Server.Pages.Help.Content["en"] != "usenexus help" {

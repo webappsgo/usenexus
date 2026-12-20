@@ -25,26 +25,43 @@ func TestGeneralContactFormsRejectFieldsFromOtherTypes(t *testing.T) {
 }
 
 func TestGeneralContactValidationRejectsExternalLinksAndMarkup(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
 	app := &App{Config: config.Default()}
-	request := httptest.NewRequest("POST", "https://example.test/server/contact", nil)
+	request := httptest.NewRequest("POST", "https://example.com/server/contact", nil)
 	value := generalContactRequest{Type: "abuse", Name: "Reporter", Email: "reporter@example.test", ReportedURL: "https://example.test/article", Reason: "terms_violation", Subject: "Please review", Message: "See https://outside.example/page"}
 	if err := app.validateGeneralContact(value, request); err == nil {
 		t.Fatal("external link was accepted")
 	}
-	value.Message = "<a href=\"https://example.test\">report</a>"
+	value.Message = "<a href=\"https://example.com\">report</a>"
 	if err := app.validateGeneralContact(value, request); err == nil {
 		t.Fatal("HTML markup was accepted")
 	}
-	value.Message = "[url=https://example.test]report[/url]"
+	value.Message = "[url=https://example.com]report[/url]"
 	if err := app.validateGeneralContact(value, request); err == nil {
 		t.Fatal("BBCode markup was accepted")
 	}
 }
 
-func TestGeneralContactValidatorRequiresDMCAStatements(t *testing.T) {
+func TestGeneralContactValidationDoesNotTrustForgedHostHeader(t *testing.T) {
+	t.Setenv("DOMAIN", "public.example.com")
 	app := &App{Config: config.Default()}
-	request := httptest.NewRequest("POST", "https://example.test/server/contact", nil)
-	value := generalContactRequest{Type: "dmca", Name: "Reporter", Email: "reporter@example.test", ReportedURL: "https://example.test/article", CopyrightedWork: "My work", Subject: "Notice", Message: "Details", Signature: "Reporter"}
+	request := httptest.NewRequest(http.MethodPost, "http://attacker.example.com/server/contact", nil)
+	request.Host = "attacker.example.com"
+	value := generalContactRequest{
+		Type: "abuse", Name: "Reporter", Email: "reporter@example.test",
+		ReportedURL: "https://attacker.example.com/article", Reason: "terms_violation",
+		Subject: "Please review", Message: "This page contains abusive content.",
+	}
+	if err := app.validateGeneralContact(value, request); err == nil {
+		t.Fatal("URL on an untrusted Host was accepted as a URL on this site")
+	}
+}
+
+func TestGeneralContactValidatorRequiresDMCAStatements(t *testing.T) {
+	t.Setenv("DOMAIN", "example.com")
+	app := &App{Config: config.Default()}
+	request := httptest.NewRequest("POST", "https://example.com/server/contact", nil)
+	value := generalContactRequest{Type: "dmca", Name: "Reporter", Email: "reporter@example.test", ReportedURL: "https://example.com/article", CopyrightedWork: "My work", Subject: "Notice", Message: "Details", Signature: "Reporter"}
 	if err := app.validateGeneralContact(value, request); err == nil || !strings.Contains(err.Error(), "DMCA") {
 		t.Fatal("DMCA form without required statements was accepted")
 	}
@@ -111,11 +128,14 @@ func TestGeneralContactFormsRenderOnlyTypeSpecificFields(t *testing.T) {
 	for kind, expected := range fields {
 		t.Run(kind, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			data := generalContactPageData{Type: kind, FormToken: "token", CaptchaID: "captcha", CaptchaQuestion: "2 + 2?", FQDN: "example.test"}
+			data := generalContactPageData{Type: kind, FormToken: "token", CaptchaID: "captcha", CaptchaQuestion: "2 + 2?", ExampleURL: "https://example.test"}
 			if err := generalContactTemplate.Execute(response, data); err != nil {
 				t.Fatal(err)
 			}
 			body := response.Body.String()
+			if (kind == "abuse" || kind == "dmca") && !strings.Contains(body, "https://example.test/...") {
+				t.Error("reported URL example omitted the resolved public origin")
+			}
 			main := body[strings.Index(body, `<main id="main-content" class="site-main">`):strings.Index(body, `</main>`)]
 			for _, field := range []string{"type", "name", "email", "reported_url", "reason", "copyrighted_work", "good_faith", "accuracy", "signature", "request_kind", "subject", "message", "captcha_answer"} {
 				want := containsString(expected, field)
@@ -202,15 +222,15 @@ func contactHiddenKeys(fields []contactHidden) []string {
 }
 
 func TestGeneralContactRecipientUsesPrivacyAndAbuseRoleFallbacks(t *testing.T) {
+	t.Setenv("DOMAIN", "nexus.example.com")
 	app := &App{Config: config.Default()}
-	app.Config.Server.FQDN = "nexus.example"
 	app.Config.Server.Contact.DPO.Email = "privacy@{fqdn}"
 	app.Config.Server.Contact.Abuse.Email = "abuse@{fqdn}"
 	app.Config.Server.Contact.General.Email = "general@example.test"
-	if got := app.generalContactRecipient("privacy"); got != "privacy@nexus.example" {
+	if got := app.generalContactRecipient("privacy"); got != "privacy@nexus.example.com" {
 		t.Fatalf("privacy recipient = %q", got)
 	}
-	if got := app.generalContactRecipient("abuse"); got != "abuse@nexus.example" {
+	if got := app.generalContactRecipient("abuse"); got != "abuse@nexus.example.com" {
 		t.Fatalf("abuse recipient = %q", got)
 	}
 	app.Config.Server.Contact.Abuse.Email = "invalid recipient"
@@ -382,7 +402,7 @@ func TestSecurityContactUsesSharedPublicShell(t *testing.T) {
 	for _, required := range []string{
 		`<html lang="en" dir="ltr" class="theme-dark">`,
 		`href="#main-content"`,
-		`href="#main-navigation"`,
+		`href="#navigation"`,
 		`class="site-header"`,
 		`class="site-footer"`,
 		`class="page-lead"`,

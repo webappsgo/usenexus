@@ -148,7 +148,7 @@ func stampStaticReferences(body, stamp string) string {
 }
 
 func (a *App) ensurePageBanners(w http.ResponseWriter, r *http.Request, body string) string {
-	csrf := pageCSRFToken(w, r)
+	csrf := pageCSRFToken(a, w, r)
 	consent := string(consentBannerHTML([]*App{a}, r, csrf))
 	announcements := string(announcementBannersHTML([]*App{a}, r, csrf))
 	if consent != "" {
@@ -195,8 +195,8 @@ func (a *App) ensurePageBanners(w http.ResponseWriter, r *http.Request, body str
 	return body[:insertionPoint] + banners.String() + body[insertionPoint:]
 }
 
-func pageCSRFToken(w http.ResponseWriter, r *http.Request) string {
-	return ensurePreferenceCSRF(w, r)
+func pageCSRFToken(a *App, w http.ResponseWriter, r *http.Request) string {
+	return ensurePreferenceCSRF(w, r, a)
 }
 
 func addServerFlashMessage(body string, r *http.Request) string {

@@ -45,12 +45,12 @@ func (a *App) queueContactRoleWebhooks(ctx context.Context, role, event, subject
 			"role": role, "event": event, "subject": subject, "body": payloadBody,
 			"severity": severity, "timestamp": time.Now().UTC().Truncate(time.Second).Format(time.RFC3339),
 			"project_name": "usenexus", "project_version": a.version,
-			"app_url": "https://" + a.configSnapshot().Server.FQDN,
+			"app_url": a.BuildURL(nil, "/"),
 		}
 		if trackingID != "" {
 			payload["tracking_id"] = trackingID
 		}
-		ciphertext, err := service.EncryptSecret(a.installationKey, []byte(transport.secret))
+		ciphertext, err := service.EncryptSecret(a.installationSecret(), []byte(transport.secret))
 		if err != nil {
 			return fmt.Errorf("encrypt contact webhook signing key: %w", err)
 		}

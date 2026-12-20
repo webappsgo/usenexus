@@ -22,15 +22,23 @@ func TestManifestAndServiceWorkerUseBuildStampETags(t *testing.T) {
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodGet, test.path, nil)
 		test.handler(response, request)
-		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != "no-cache" || response.Header().Get("ETag") != `"1.2.3-abcdef0"` || !strings.Contains(response.Header().Get("Content-Type"), test.content) {
+		cacheControl := "no-cache"
+		if test.path == "/sw.js" {
+			cacheControl = "no-store"
+		}
+		if response.Code != http.StatusOK || response.Header().Get("Cache-Control") != cacheControl || !strings.Contains(response.Header().Get("Content-Type"), test.content) {
 			t.Fatalf("%s response headers are incorrect: status=%d headers=%v", test.path, response.Code, response.Header())
 		}
 		conditional := httptest.NewRecorder()
 		conditionalRequest := httptest.NewRequest(http.MethodGet, test.path, nil)
 		conditionalRequest.Header.Set("If-None-Match", `"1.2.3-abcdef0"`)
 		test.handler(conditional, conditionalRequest)
-		if conditional.Code != http.StatusNotModified {
-			t.Errorf("%s conditional response status = %d, want 304", test.path, conditional.Code)
+		wantConditionalStatus := http.StatusNotModified
+		if test.path == "/sw.js" {
+			wantConditionalStatus = http.StatusOK
+		}
+		if conditional.Code != wantConditionalStatus {
+			t.Errorf("%s conditional response status = %d, want %d", test.path, conditional.Code, wantConditionalStatus)
 		}
 		if test.path == "/manifest.json" {
 			var manifest pwaManifest

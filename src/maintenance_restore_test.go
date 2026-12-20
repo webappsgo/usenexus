@@ -59,12 +59,17 @@ func TestMaintenanceRestoreAppliesVerifiedFullBackupAfterTypedConfirmation(t *te
 	}
 	for filename, expected := range map[string]string{
 		filepath.Join(resolved.Config, "server.yml"):                  "server:\n  mode: production\n",
-		filepath.Join(resolved.Config, "server.d", "maintenance.yml"): "server:\n  backup:\n    retention:\n      max_backups: 3\n",
+		filepath.Join(resolved.Config, "server.d", "maintenance.yml"): "backup:\n  retention:\n    max_backups: 3\n",
 	} {
 		contents, err := os.ReadFile(filename)
 		if err != nil || string(contents) != expected {
 			t.Errorf("restored %s = %q, %v", filename, contents, err)
 		}
+	}
+	legacyConfig := []byte("server:\n  backup:\n    retention:\n      max_backups: 3\n")
+	backup, err := os.ReadFile(filepath.Join(resolved.Config, "server.d", "maintenance.yml.bak"))
+	if err != nil || !bytes.Equal(backup, legacyConfig) {
+		t.Errorf("restored legacy configuration backup differs from archive: %v", err)
 	}
 	restoredDatabase, err := store.Open(context.Background(), "sqlite", "", resolved.DB)
 	if err != nil {

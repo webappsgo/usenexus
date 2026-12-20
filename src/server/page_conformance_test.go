@@ -17,6 +17,7 @@ func checkPublicPageConformance(t *testing.T, router chi.Router, pagePath, body 
 		t.Fatalf("parse rendered page: %v", err)
 	}
 	var mains, headings, publicHeaders, publicFooters int
+	var publicNavigations, navigationSkipLinks int
 	var toastContainers, runtimeStylesheets int
 	var labelsByID = make(map[string]bool)
 	var controlsInsideLabels = make(map[*html.Node]bool)
@@ -74,6 +75,9 @@ func checkPublicPageConformance(t *testing.T, router chi.Router, pagePath, body 
 					cards = append(cards, node)
 				}
 			case "nav":
+				if attrs["id"] == "navigation" {
+					publicNavigations++
+				}
 				if hasClass(attrs["class"], "breadcrumb") {
 					breadcrumbs = append(breadcrumbs, node)
 				}
@@ -87,6 +91,9 @@ func checkPublicPageConformance(t *testing.T, router chi.Router, pagePath, body 
 				styles = append(styles, node)
 			case "a":
 				links = append(links, node)
+				if attrs["href"] == "#navigation" {
+					navigationSkipLinks++
+				}
 			case "div":
 				if attrs["id"] == "toast-container" {
 					toastContainers++
@@ -123,6 +130,9 @@ func checkPublicPageConformance(t *testing.T, router chi.Router, pagePath, body 
 	if runtimeStylesheets != 1 {
 		t.Errorf("rendered page has %d runtime stylesheets, want one", runtimeStylesheets)
 	}
+	if publicNavigations != 1 || navigationSkipLinks != 1 {
+		t.Errorf("public page has %d #navigation landmarks and %d skip links to it, want one each", publicNavigations, navigationSkipLinks)
+	}
 	if publicHeaders != 1 || header == nil {
 		t.Errorf("rendered page has %d public headers, want one", publicHeaders)
 	} else {
@@ -148,7 +158,7 @@ func checkPublicPageConformance(t *testing.T, router chi.Router, pagePath, body 
 	}
 	if bodyNode != nil {
 		focusable := firstFocusableElements(bodyNode, 2)
-		if len(focusable) != 2 || !hasClass(htmlAttributes(focusable[0])["class"], "skip-link") || htmlAttributes(focusable[0])["href"] != "#main-content" || !hasClass(htmlAttributes(focusable[1])["class"], "skip-link") || htmlAttributes(focusable[1])["href"] != "#main-navigation" {
+		if len(focusable) != 2 || !hasClass(htmlAttributes(focusable[0])["class"], "skip-link") || htmlAttributes(focusable[0])["href"] != "#main-content" || !hasClass(htmlAttributes(focusable[1])["class"], "skip-link") || htmlAttributes(focusable[1])["href"] != "#navigation" {
 			t.Error("skip links are not the first focusable elements in the required order")
 		}
 		bodyChildren := elementChildren(bodyNode)
@@ -265,7 +275,7 @@ func checkPublicPageConformance(t *testing.T, router chi.Router, pagePath, body 
 	}
 }
 
-func checkAdminPageConformance(t *testing.T, body string) {
+func checkAdminPageConformance(t *testing.T, pagePath, body string) {
 	t.Helper()
 	document, err := html.Parse(strings.NewReader(body))
 	if err != nil {
@@ -277,6 +287,7 @@ func checkAdminPageConformance(t *testing.T, body string) {
 	var headings int
 	var styles []*html.Node
 	var scripts []*html.Node
+	var cards []*html.Node
 	var focusRoot *html.Node
 	var walk func(*html.Node)
 	walk = func(node *html.Node) {
@@ -313,6 +324,10 @@ func checkAdminPageConformance(t *testing.T, body string) {
 				if !hasClass(attrs["class"], "page-title") {
 					t.Error("admin page h1 does not use page-title")
 				}
+			case "section":
+				if hasClass(attrs["class"], "section-card") {
+					cards = append(cards, node)
+				}
 			case "style":
 				styles = append(styles, node)
 			case "script":
@@ -348,6 +363,17 @@ func checkAdminPageConformance(t *testing.T, body string) {
 	}
 	if headings != 1 {
 		t.Errorf("admin page has %d h1 headings, want one", headings)
+	}
+	for _, card := range cards {
+		attrs := htmlAttributes(card)
+		labelID := attrs["aria-labelledby"]
+		if labelID == "" || !hasHeadingID(card, labelID) {
+			content := strings.TrimSpace(textContent(card))
+			if len(content) > 120 {
+				content = content[:120]
+			}
+			t.Errorf("admin page %s section-card %q has no matching h2 heading; content begins %q", pagePath, attrs["id"], content)
+		}
 	}
 	if toastContainers != 1 {
 		t.Errorf("admin page has %d toast containers, want one", toastContainers)

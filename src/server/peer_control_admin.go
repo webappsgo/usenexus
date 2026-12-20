@@ -12,7 +12,6 @@ import (
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/server/peering"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -53,12 +52,10 @@ func (a *App) adminPeerControlsPage(w http.ResponseWriter, r *http.Request) {
 		AdminPath: a.configSnapshot().Server.AdminPath, Username: admin.Username,
 		Theme: a.adminPreferenceTheme(r), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)),
 		Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)),
-		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r),
+		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r, a),
 		Error: r.URL.Query().Get("error"), Status: r.URL.Query().Get("status"),
 	}
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		data.CSRF = cookie.Value
-	}
+	data.CSRF = a.adminCSRFCookie(w, r, session)
 	var err error
 	data.Controls, err = a.Store.ListPeerControlMessages(r.Context(), "pending")
 	if err != nil {

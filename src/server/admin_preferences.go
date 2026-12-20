@@ -2,7 +2,6 @@ package server
 
 import (
 	"bytes"
-	"encoding/json"
 	"html/template"
 	"io"
 	"net/http"
@@ -10,7 +9,6 @@ import (
 	"strings"
 
 	"github.com/go-chi/chi/v5"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -147,9 +145,7 @@ func (a *App) adminPreferencesFormPage(w http.ResponseWriter, r *http.Request, n
 func (a *App) renderAdminPreferencesForm(w http.ResponseWriter, r *http.Request, admin store.Admin, preferences store.AdminPreferences, notificationsPage bool, message string, status int) {
 	csrf := ""
 	if session, current, ok := a.currentAdmin(r); ok && current.ID == admin.ID {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var body bytes.Buffer
 	title := "Appearance settings"
@@ -201,7 +197,7 @@ func (a *App) adminPreferencesAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		var update adminPreferencesPatch
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16384))
+		decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 16384))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&update); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid preferences object is required.")

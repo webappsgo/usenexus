@@ -50,14 +50,12 @@ func TestSaveSSLSettingsPersistsNormalizedDomains(t *testing.T) {
 		t.Fatal(err)
 	}
 	var document struct {
-		Server struct {
-			SSL SSLConfig `yaml:"ssl"`
-		} `yaml:"server"`
+		SSL SSLConfig `yaml:"ssl"`
 	}
 	if err := yaml.Unmarshal(contents, &document); err != nil {
 		t.Fatal(err)
 	}
-	got := document.Server.SSL.LetsEncrypt.Domains
+	got := document.SSL.LetsEncrypt.Domains
 	if len(got) != 2 || got[0] != "example.test" || got[1] != "www.example.test" {
 		t.Fatalf("saved certificate domains = %#v", got)
 	}

@@ -39,6 +39,10 @@ func TestUserReauthenticateIssuesSessionBoundSingleUseProof(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	const apiToken = "usr_reauth-user-token"
+	if err := database.CreateUserAPIToken(ctx, store.UserAPIToken{UserID: user.ID, Name: "test", TokenHash: service.HashToken(apiToken), TokenPrefix: apiToken[:12], Scope: "global"}); err != nil {
+		t.Fatal(err)
+	}
 	const sessionToken = "reauth-session-token"
 	const csrfToken = "reauth-session-csrf"
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
@@ -49,6 +53,7 @@ func TestUserReauthenticateIssuesSessionBoundSingleUseProof(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, "/api/v1/users/reauthenticate", strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-CSRF-Token", csrfToken)
+		request.Header.Set("Authorization", "Bearer "+apiToken)
 		request.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: sessionToken})
 		return request
 	}
@@ -78,7 +83,19 @@ func TestUserReauthenticateIssuesSessionBoundSingleUseProof(t *testing.T) {
 		t.Fatalf("reauth response = %s, error = %v", response.Body.String(), err)
 	}
 	fingerprint := app.userDataSessionFingerprint(valid, user.ID)
-	consumed, err := database.ConsumeUserReauthProof(ctx, user.ID, fingerprint, time.Now())
+	const secondAPIToken = "usr_reauth-second-token"
+	if err := database.CreateUserAPIToken(ctx, store.UserAPIToken{UserID: user.ID, Name: "second", TokenHash: service.HashToken(secondAPIToken), TokenPrefix: secondAPIToken[:12], Scope: "global"}); err != nil {
+		t.Fatal(err)
+	}
+	otherCredentialRequest := httptest.NewRequest(http.MethodPost, "/api/v1/users/reauthenticate", nil)
+	otherCredentialRequest.Header.Set("Authorization", "Bearer "+secondAPIToken)
+	otherCredentialRequest.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: sessionToken})
+	otherFingerprint := app.userDataSessionFingerprint(otherCredentialRequest, user.ID)
+	consumed, err := database.ConsumeUserReauthProof(ctx, user.ID, otherFingerprint, time.Now())
+	if err != nil || consumed {
+		t.Fatalf("proof transferred to a different bearer token: consumed=%t err=%v", consumed, err)
+	}
+	consumed, err = database.ConsumeUserReauthProof(ctx, user.ID, fingerprint, time.Now())
 	if err != nil || !consumed {
 		t.Fatalf("session proof consumed = %t, error = %v", consumed, err)
 	}
@@ -87,6 +104,7 @@ func TestUserReauthenticateIssuesSessionBoundSingleUseProof(t *testing.T) {
 		t.Fatalf("replayed session proof consumed = %t, error = %v", consumed, err)
 	}
 	challenge := httptest.NewRequest(http.MethodPost, "/api/v1/users/reauthenticate/passkey/challenge", nil)
+	challenge.Header.Set("Authorization", "Bearer "+apiToken)
 	challenge.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: sessionToken})
 	challenge.Header.Set("X-CSRF-Token", csrfToken)
 	challengeResponse := httptest.NewRecorder()

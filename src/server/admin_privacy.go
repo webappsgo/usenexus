@@ -13,7 +13,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"gopkg.in/yaml.v3"
 )
 
@@ -84,9 +83,7 @@ func (a *App) adminPrivacyPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderAdminPrivacy(w http.ResponseWriter, r *http.Request, settings config.PrivacyConfig, message string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	sharingValues := settings.Data.Sharing
 	if sharingValues == nil {
@@ -121,7 +118,7 @@ func parseAdminPrivacyForm(r *http.Request, current config.PrivacyConfig) (confi
 		if len(value) == 0 {
 			return update, errors.New(name + " is required")
 		}
-		parsed, err := strconvParseBool(value[len(value)-1])
+		parsed, err := config.ParseBool(value[len(value)-1], false)
 		if err != nil {
 			return update, errors.New(name + " must be true or false")
 		}
@@ -160,16 +157,6 @@ func decodeFormJSON(value string, target any) error {
 	}
 	return errors.New("extra JSON content")
 }
-func strconvParseBool(value string) (bool, error) {
-	if value == "true" || value == "1" || value == "on" {
-		return true, nil
-	}
-	if value == "false" || value == "0" || value == "" {
-		return false, nil
-	}
-	return false, errors.New("invalid boolean")
-}
-
 func (a *App) adminPrivacyAPI(w http.ResponseWriter, r *http.Request) {
 	admin, token, ok := a.adminAPIIdentity(r)
 	if !ok {

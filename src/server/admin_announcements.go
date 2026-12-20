@@ -9,7 +9,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -208,9 +207,7 @@ func announcementFormTime(value string) (string, error) {
 
 func (a *App) renderAdminAnnouncements(w http.ResponseWriter, r *http.Request, session store.Session, settings config.WebAnnouncementsConfig, problem, notice string, status int) {
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	data := adminAnnouncementsPageData{AdminPath: a.configSnapshot().Server.AdminPath, CSRF: csrf, Enabled: settings.Enabled, Notice: notice, Problem: problem}
 	for _, message := range settings.Messages {
 		data.Messages = append(data.Messages, adminAnnouncementMessage{ID: message.ID, Type: message.Type, Title: message.Title, Message: message.Message, Start: message.Start, End: message.End, Dismissible: message.Dismissible})

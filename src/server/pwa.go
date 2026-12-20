@@ -106,7 +106,16 @@ func (a *App) serviceWorkerHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	script := strings.NewReplacer("__BUILD_STAMP__", a.assetStamp()).Replace(string(data))
-	writePWAResource(w, r, "application/javascript; charset=utf-8", a.assetStamp(), []byte(script))
+	worker := []byte(script)
+	w.Header().Set("Content-Type", "application/javascript; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Length", fmt.Sprint(len(worker)))
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if r.Method == http.MethodHead {
+		w.WriteHeader(http.StatusOK)
+		return
+	}
+	_, _ = w.Write(worker)
 }
 
 func writePWAResource(w http.ResponseWriter, r *http.Request, contentType, stamp string, data []byte) {

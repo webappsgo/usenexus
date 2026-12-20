@@ -235,3 +235,103 @@ func (s *Store) CountClusterNodes(ctx context.Context) (int, error) {
 	}
 	return count, nil
 }
+
+// HasDegradedClusterNode reports whether any registered node currently reports degraded health.
+func (s *Store) HasDegradedClusterNode(ctx context.Context) (bool, error) {
+	var count int
+	now := time.Now().UTC()
+	if err := s.serverRead().QueryRowContext(ctx, s.Bind(`SELECT COUNT(*) FROM cluster_nodes WHERE status = ? OR (status <> ? AND last_heartbeat < ? AND last_heartbeat >= ?)`), "degraded", "offline", now.Add(-90*time.Second), now.Add(-5*time.Minute)).Scan(&count); err != nil {
+		return false, fmt.Errorf("check degraded cluster nodes: %w", err)
+	}
+	return count > 0, nil
+}
+
+// RefreshClusterNodeHeartbeat records the node's current liveness and encryption-key version.
+func (s *Store) RefreshClusterNodeHeartbeat(ctx context.Context, node ClusterNode, now time.Time) error {
+	if node.ID == "" || node.Hostname == "" || node.EncryptionKeyVersion < 1 {
+		return errors.New("cluster heartbeat identity and encryption-key version are required")
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	now = now.UTC()
+	if node.DisplayName == "" {
+		node.DisplayName = node.Hostname
+	}
+	if node.Status == "" {
+		node.Status = "healthy"
+	}
+	if node.Status != "healthy" && node.Status != "degraded" && node.Status != "offline" {
+		return errors.New("cluster heartbeat status is invalid")
+	}
+	if len(node.SystemInfo) == 0 {
+		node.SystemInfo = json.RawMessage(`{}`)
+	}
+	if !json.Valid(node.SystemInfo) {
+		return errors.New("cluster heartbeat system information is invalid JSON")
+	}
+	if node.JoinedAt.IsZero() {
+		node.JoinedAt = now
+	}
+	query := `INSERT INTO cluster_nodes (id, display_name, hostname, ip_address, public_url, version, commit_hash, status, last_heartbeat, joined_at, system_info, server_security_encryption_key_version) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET display_name=excluded.display_name, hostname=excluded.hostname, ip_address=excluded.ip_address, public_url=excluded.public_url, version=excluded.version, commit_hash=excluded.commit_hash, status=excluded.status, last_heartbeat=excluded.last_heartbeat, system_info=excluded.system_info, server_security_encryption_key_version=excluded.server_security_encryption_key_version`
+	return s.Write(ctx, ServerOwner, func(ctx context.Context, tx WriteTx) error {
+		_, err := tx.ExecContext(ctx, s.Bind(query), node.ID, node.DisplayName, node.Hostname, node.IPAddress, node.PublicURL, node.Version, node.CommitHash, node.Status, now, node.JoinedAt, string(node.SystemInfo), node.EncryptionKeyVersion)
+		return err
+	})
+}
+
+// RetireClusterEncryptionKeyHandoff removes the handoff after all live members report its key version.
+func (s *Store) RetireClusterEncryptionKeyHandoff(ctx context.Context, now time.Time) (bool, error) {
+	if !s.ConfigSyncEnabled() {
+		return false, nil
+	}
+	if now.IsZero() {
+		now = time.Now().UTC()
+	}
+	var retired bool
+	err := s.Write(ctx, ServerOwner, func(ctx context.Context, tx WriteTx) error {
+		var version int64
+		if err := tx.QueryRowContext(ctx, s.Bind(fmt.Sprintf(`SELECT version FROM secrets WHERE %s = ?`, configKeyIdentifier(s.driver))), "server.security.encryption_key_rotation").Scan(&version); err != nil {
+			if errors.Is(err, sql.ErrNoRows) {
+				return nil
+			}
+			return fmt.Errorf("read cluster encryption key handoff version: %w", err)
+		}
+		rows, err := tx.QueryContext(ctx, s.Bind(`SELECT status, last_heartbeat, server_security_encryption_key_version FROM cluster_nodes`))
+		if err != nil {
+			return fmt.Errorf("read cluster heartbeat versions: %w", err)
+		}
+		for rows.Next() {
+			var status string
+			var heartbeat time.Time
+			var nodeVersion int64
+			if err := rows.Scan(&status, &heartbeat, &nodeVersion); err != nil {
+				_ = rows.Close()
+				return err
+			}
+			if status != "offline" && now.Sub(heartbeat) <= 5*time.Minute && nodeVersion < version {
+				_ = rows.Close()
+				return nil
+			}
+		}
+		if err := rows.Err(); err != nil {
+			_ = rows.Close()
+			return err
+		}
+		if err := rows.Close(); err != nil {
+			return err
+		}
+		result, err := tx.ExecContext(ctx, s.Bind(fmt.Sprintf(`DELETE FROM secrets WHERE %s = ? AND version = ?`, configKeyIdentifier(s.driver))), "server.security.encryption_key_rotation", version)
+		if err != nil {
+			return fmt.Errorf("retire acknowledged cluster encryption key handoff: %w", err)
+		}
+		if affected, _ := result.RowsAffected(); affected > 0 {
+			if _, err := tx.ExecContext(ctx, s.Bind(`UPDATE secrets_meta SET version = version + 1, updated_at = CURRENT_TIMESTAMP WHERE id = 1`)); err != nil {
+				return fmt.Errorf("advance shared secret version after handoff retirement: %w", err)
+			}
+			retired = true
+		}
+		return nil
+	})
+	return retired, err
+}

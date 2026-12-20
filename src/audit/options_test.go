@@ -7,8 +7,10 @@ import (
 	"errors"
 	"io"
 	"os"
+	"os/user"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +90,43 @@ func TestAuditPermissionsUsePrivateFallbackWithoutConfiguredSystemGroup(t *testi
 				t.Fatalf("audit file mode = %v, %v; want %o", fileInfo, err, test.file)
 			}
 		})
+	}
+}
+
+func TestAuditPermissionsUseConfiguredExistingSystemGroup(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows audit ACL behavior is unspecified")
+	}
+	current, err := user.Current()
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := user.LookupGroupId(current.Gid)
+	if err != nil {
+		t.Skipf("look up current primary group: %v", err)
+	}
+	directoryMode, fileMode, groupID := auditPermissions(t.TempDir(), true, group.Name)
+	if directoryMode.Perm() != 0750 || directoryMode&os.ModeSetgid == 0 || fileMode.Perm() != 0640 || groupID < 0 {
+		t.Fatalf("configured group permission selection = directory %v, file %v, group %d", directoryMode, fileMode, groupID)
+	}
+	directory := filepath.Join(t.TempDir(), "logs")
+	options := DefaultOptions()
+	options.SystemMode = true
+	options.Group = group.Name
+	writer, err := OpenWithOptions(directory, options, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := writer.Close(); err != nil {
+		t.Fatal(err)
+	}
+	directoryInfo, err := os.Stat(directory)
+	if err != nil || directoryInfo.Mode().Perm() != 0750 {
+		t.Fatalf("group audit directory mode = %v (%#o, perms %#o), %v", directoryInfo, directoryInfo.Mode(), directoryInfo.Mode().Perm(), err)
+	}
+	fileInfo, err := os.Stat(filepath.Join(directory, options.Filename))
+	if err != nil || fileInfo.Mode().Perm() != 0640 {
+		t.Fatalf("group audit file mode = %v, %v", fileInfo, err)
 	}
 }
 

@@ -78,7 +78,7 @@ func TestAdminCacheSettingsPageRequiresSessionCSRFAndPersists(t *testing.T) {
 	app.ConfigPath = configPath
 	get := httptest.NewRequest("GET", "/server/administration/settings/cache", nil)
 	get.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	get.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	getResponse := httptest.NewRecorder()
 	app.adminCacheSettingsPage(getResponse, get)
 	if getResponse.Code != http.StatusOK || !strings.Contains(getResponse.Body.String(), "Cache backend") || !strings.Contains(getResponse.Body.String(), `action="/server/administration/settings/cache"`) {
@@ -98,7 +98,7 @@ func TestAdminCacheSettingsPageRequiresSessionCSRFAndPersists(t *testing.T) {
 	post := httptest.NewRequest("POST", "/server/administration/settings/cache", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	postResponse := httptest.NewRecorder()
 	app.adminCacheSettingsPage(postResponse, post)
 	if postResponse.Code != http.StatusSeeOther {

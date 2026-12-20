@@ -15,9 +15,11 @@ func TestDefaultLogFilePolicies(t *testing.T) {
 func TestValidateLogFilesRejectsUnknownFormatAndInvalidPolicies(t *testing.T) {
 	base := Default().Server.Logs
 	tests := map[string]func(*ServerLogsConfig){
-		"unknown access format": func(settings *ServerLogsConfig) { settings.Access.Format = "combined" },
-		"bad rotation":          func(settings *ServerLogsConfig) { settings.Error.Rotate = "monthly,forever" },
-		"bad retention":         func(settings *ServerLogsConfig) { settings.Security.Keep = "-1" },
+		"unknown access format":   func(settings *ServerLogsConfig) { settings.Access.Format = "combined" },
+		"bad rotation":            func(settings *ServerLogsConfig) { settings.Error.Rotate = "monthly,forever" },
+		"bad retention":           func(settings *ServerLogsConfig) { settings.Security.Keep = "-1" },
+		"unsafe access filename":  func(settings *ServerLogsConfig) { settings.Access.Filename = "../outside.log" },
+		"duplicate log filenames": func(settings *ServerLogsConfig) { settings.Error.Filename = "access.log" },
 		"empty inherited custom": func(settings *ServerLogsConfig) {
 			settings.Access.Format = "custom"
 			settings.Defaults.Custom = ""

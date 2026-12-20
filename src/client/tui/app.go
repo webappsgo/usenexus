@@ -17,8 +17,6 @@ import (
 	"charm.land/bubbles/v2/viewport"
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
-	clientbanner "github.com/webappsgo/usenexus/src/client/banner"
-	commonbanner "github.com/webappsgo/usenexus/src/common/banner"
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	commonoutput "github.com/webappsgo/usenexus/src/common/output"
 	"github.com/webappsgo/usenexus/src/common/terminal"
@@ -36,7 +34,6 @@ type Options struct {
 	Lang            string
 	BinaryName      string
 	Version         string
-	OutputEmoji     *bool
 	ColorOverride   *bool
 	ConfiguredColor *bool
 	Server          string
@@ -64,7 +61,6 @@ type dashboardModel struct {
 	lang            string
 	binaryName      string
 	version         string
-	outputEmoji     *bool
 	colorOverride   *bool
 	configuredColor *bool
 	server          string
@@ -162,6 +158,12 @@ func newDashboardModel(server, token, apiVersion string, timeout time.Duration, 
 }
 
 func newDashboardModelWithOptions(options Options) dashboardModel {
+	if strings.TrimSpace(options.BinaryName) == "" {
+		options.BinaryName = "usenexus-cli"
+	}
+	if strings.TrimSpace(options.Version) == "" {
+		options.Version = "devel"
+	}
 	search := textinput.New()
 	search.Prompt = "/ "
 	search.Placeholder = i18n.Translate(options.Lang, "client.tui.filter_menu")
@@ -175,7 +177,7 @@ func newDashboardModelWithOptions(options Options) dashboardModel {
 	viewportModel := viewport.New(viewport.WithWidth(terminal.GetTerminalSize().Cols), viewport.WithHeight(terminal.GetTerminalSize().Rows-5))
 	model := dashboardModel{
 		lang:       i18n.NormalizeLanguage(options.Lang),
-		binaryName: options.BinaryName, version: options.Version, outputEmoji: options.OutputEmoji,
+		binaryName: options.BinaryName, version: options.Version,
 		colorOverride: options.ColorOverride, configuredColor: options.ConfiguredColor,
 		server: strings.TrimRight(options.Server, "/"), token: options.Token, apiVersion: strings.Trim(options.APIVersion, "/"), timeout: options.Timeout,
 		theme: selectTheme(options.Theme), search: search, viewport: viewportModel,
@@ -439,8 +441,12 @@ func (m dashboardModel) View() tea.View {
 	if serverURL == "" {
 		serverURL = "(not configured)"
 	}
-	header := commonbanner.Render(clientbanner.Build(m.binaryName, m.version, serverURL, "", m.outputEmoji, m.colorOverride, m.configuredColor))
-	builder.WriteString(header)
+	header := strings.TrimSpace(m.binaryName) + " · " + strings.TrimSpace(m.version) + " · " + serverURL
+	titleStyle := styles.Title
+	if !term.IsTerminal(int(os.Stdout.Fd())) {
+		titleStyle = lipgloss.NewStyle()
+	}
+	builder.WriteString(titleStyle.Render(header))
 	builder.WriteByte('\n')
 	if m.sessionRevoked {
 		messageKey := "session_invalid"
@@ -1243,7 +1249,10 @@ func (m dashboardModel) applyPeerOptions(values map[string]any, options []string
 			if err != nil {
 				return fmt.Errorf("%s", m.tr("peer_password_file_invalid"))
 			}
-			password := strings.TrimSpace(string(data))
+			password := string(data)
+			if strings.TrimSpace(password) != password {
+				return fmt.Errorf("%s", m.tr("peer_password_file_whitespace"))
+			}
 			if password == "" {
 				return fmt.Errorf("%s", m.tr("peer_password_file_empty"))
 			}

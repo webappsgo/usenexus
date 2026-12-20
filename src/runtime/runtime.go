@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -26,9 +27,12 @@ import (
 	commonbanner "github.com/webappsgo/usenexus/src/common/banner"
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	commonoutput "github.com/webappsgo/usenexus/src/common/output"
+	commonterminal "github.com/webappsgo/usenexus/src/common/terminal"
 	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/logdelivery"
 	"github.com/webappsgo/usenexus/src/logfile"
+	"github.com/webappsgo/usenexus/src/mailauth"
+	appmode "github.com/webappsgo/usenexus/src/mode"
 	"github.com/webappsgo/usenexus/src/server"
 	serverbanner "github.com/webappsgo/usenexus/src/server/banner"
 	"github.com/webappsgo/usenexus/src/server/nntp"
@@ -41,33 +45,41 @@ import (
 
 // Options contains the filesystem locations and injectable listeners needed to run the server.
 type Options struct {
-	ConfigDir             string
-	DataDir               string
-	DatabasePath          string
-	SpoolDir              string
-	CacheDir              string
-	LogDir                string
-	BackupDir             string
-	Version               string
-	CommitID              string
-	BuildDate             string
-	BuildEpoch            string
-	Logger                *slog.Logger
-	HTTPListener          net.Listener
-	HTTPSListener         net.Listener
-	NNTPListener          net.Listener
-	NNTPSListener         net.Listener
-	SMTPListener          net.Listener
-	ManagePrivileges      bool
-	StartedElevated       bool
-	SystemMode            bool
-	Supervised            bool
-	SetupTokenOutput      io.Writer
-	SetupTokenOutputIsTTY bool
-	ColorOverride         *bool
-	RestartSelf           func() error
-	OpenStore             func(context.Context, string, string, string) (*store.Store, error)
-	UpdateRecovery        *updater.RecoveryResult
+	ConfigDir              string
+	DataDir                string
+	DatabasePath           string
+	SpoolDir               string
+	CacheDir               string
+	LogDir                 string
+	BackupDir              string
+	Version                string
+	CommitID               string
+	BuildDate              string
+	BuildEpoch             string
+	Logger                 *slog.Logger
+	HTTPListener           net.Listener
+	HTTPSListener          net.Listener
+	NNTPListener           net.Listener
+	NNTPSListener          net.Listener
+	SMTPListener           net.Listener
+	SMTPSubmissionListener net.Listener
+	SMTPSListener          net.Listener
+	ManagePrivileges       bool
+	StartedElevated        bool
+	SystemMode             bool
+	Supervised             bool
+	SetupTokenOutput       io.Writer
+	SetupTokenOutputIsTTY  bool
+	ColorOverride          *bool
+	RestartSelf            func() error
+	OpenStore              func(context.Context, string, string, string) (*store.Store, error)
+	UpdateRecovery         *updater.RecoveryResult
+}
+
+type smtpProfile struct {
+	name     string
+	listener net.Listener
+	server   *smtp.Server
 }
 
 func IsElevated() bool {
@@ -76,6 +88,17 @@ func IsElevated() bool {
 
 // Run initializes the application and serves HTTP and NNTP until ctx is canceled or a listener fails.
 func Run(ctx context.Context, cfg config.Config, options Options) (resultErr error) {
+	if cfg.Server.DebugEnabled {
+		goruntime.SetBlockProfileRate(cfg.Debug.BlockProfileRate)
+		goruntime.SetMutexProfileFraction(cfg.Debug.MutexProfileFraction)
+	} else {
+		goruntime.SetBlockProfileRate(0)
+		goruntime.SetMutexProfileFraction(0)
+	}
+	defer func() {
+		goruntime.SetBlockProfileRate(0)
+		goruntime.SetMutexProfileFraction(0)
+	}()
 	updateAttemptName := updater.UpdateAttemptEnvironmentName(updater.NewClient().ProjectName)
 	updateAttempt := os.Getenv(updateAttemptName)
 	updateAttemptActive := updateAttempt != "" && updateAttempt == options.Version
@@ -184,6 +207,10 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 		},
 	})
 	defer stopSignals()
+	terminalSize := commonterminal.StartResizeWatcher(ctx)
+	if cfg.Server.DebugEnabled {
+		logger.Debug("terminal size detected", "columns", terminalSize.Cols, "rows", terminalSize.Rows)
+	}
 	remoteLogs, err := logdelivery.NewWithSecrets(ctx, cfg.Server.Logs.Remote, options.ConfigDir, logger, logdelivery.SecretValues(cfg))
 	if err != nil {
 		return fmt.Errorf("configure remote log delivery: %w", err)
@@ -191,7 +218,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	defer remoteLogs.Close()
 	logger = slog.New(logdelivery.NewHandler(logger.Handler(), remoteLogs, logdelivery.SecretValues(cfg), cfg.Server.DebugEnabled))
 	auditConfig := cfg.Server.Logs.Audit
-	auditOptions := audit.Options{Filename: auditConfig.Filename, Secrets: logdelivery.SecretValues(cfg), Group: auditConfig.Group, SystemMode: options.SystemMode, Rotate: auditConfig.Rotate, Keep: auditConfig.Keep, Compress: auditConfig.Compress, Enabled: auditConfig.Enabled, MaskUsernames: auditConfig.MaskUsernames, IncludeUserAgent: auditConfig.IncludeUserAgent, Events: map[string]bool{
+	auditOptions := audit.Options{Filename: auditConfig.Filename, Secrets: logdelivery.SecretValues(cfg), Group: auditConfig.Group, SystemMode: options.SystemMode, Rotate: auditConfig.Rotate, Keep: auditConfig.Keep, Compress: config.EffectiveAuditLogCompression(cfg.Server.Logs.Defaults.Compress, auditConfig.Compress), Enabled: auditConfig.Enabled, MaskUsernames: auditConfig.MaskUsernames, IncludeUserAgent: auditConfig.IncludeUserAgent, Events: map[string]bool{
 		"authentication": auditConfig.Events.Authentication, "configuration": auditConfig.Events.Configuration, "security": auditConfig.Events.Security, "tokens": auditConfig.Events.Tokens, "users": auditConfig.Events.Users, "backup": auditConfig.Events.Backup, "server": auditConfig.Events.Server, "cluster": auditConfig.Events.Cluster, "token_usage": auditConfig.Events.TokenUsage,
 	}}
 	auditLog, err := audit.OpenWithOptions(options.LogDir, auditOptions, runtimeAuditMirror(localLogs, remoteLogs, &databaseState, &cfg, logger), func(issue audit.IntegrityIssue) {
@@ -294,11 +321,16 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	}()
 	configPath := filepath.Join(options.ConfigDir, "server.yml")
 	var configSyncSnapshot store.ConfigSnapshot
+	var secretsSyncSnapshot store.SharedSecretSnapshot
+	configSyncSnapshotReady := true
 	databaseInitializer := func(initializeCtx context.Context, candidate *store.Store) error {
 		if _, err := config.MigrateLegacyAppSecrets(configPath, func(values map[string]string) error {
 			return candidate.ImportAppSecretsIfMissing(initializeCtx, values)
 		}); err != nil {
 			return fmt.Errorf("migrate legacy application secrets: %w", err)
+		}
+		if err := adoptLegacyInstallationSecret(initializeCtx, candidate, options.ConfigDir); err != nil {
+			return fmt.Errorf("migrate legacy installation secret: %w", err)
 		}
 		if err := candidate.EnsureGeneratedAppSecrets(initializeCtx); err != nil {
 			return fmt.Errorf("initialize application secrets: %w", err)
@@ -310,7 +342,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			return errors.New("server.cluster.id is required when configuration synchronization is enabled")
 		}
 		var initializeErr error
-		configSyncSnapshot, initializeErr = initializeConfigSync(initializeCtx, candidate, configPath, cfg.Server.Cluster.ID)
+		configSyncSnapshot, secretsSyncSnapshot, initializeErr = initializeConfigSync(initializeCtx, candidate, configPath, cfg.Server.Cluster.ID)
 		if initializeErr != nil {
 			return fmt.Errorf("initialize shared configuration: %w", initializeErr)
 		}
@@ -342,6 +374,19 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	if db == nil {
 		return nil
 	}
+	if db.IsDegraded() && db.ConfigSyncEnabled() {
+		configSyncSnapshot, err = db.LoadConfigSnapshot(ctx)
+		if err != nil {
+			logger.Warn("could not read shared configuration mirror; serving the last generated configuration read-only", "error", err)
+			configSyncSnapshotReady = false
+		} else {
+			secretsSyncSnapshot, err = db.LoadSharedSecretSnapshot(ctx)
+			if err != nil {
+				logger.Warn("could not read shared secrets mirror; serving local secrets read-only", "error", err)
+				configSyncSnapshotReady = false
+			}
+		}
+	}
 	recoverySnapshot := startupRecoverySnapshot(recoveryStatus)
 	maintenanceRecoveryCause, maintenanceRecoveryDuration := maintenanceRecoveryDetails(recoverySnapshot, priorMaintenanceSince, time.Now())
 	if maintenanceRecoveryCause != "" {
@@ -367,16 +412,32 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 		if err != nil {
 			return err
 		}
+	} else {
+		var scope string
+		setupToken, setupPath, scope, err = config.ReadSetupToken(options.ConfigDir)
+		if err != nil {
+			return err
+		}
+		if setupPath != "" && scope == "" {
+			if err := config.RemoveSetupToken(options.ConfigDir); err != nil {
+				return err
+			}
+			setupToken, setupPath = "", ""
+		}
 	}
-	installationKey, err := config.EnsureInstallationKey(options.ConfigDir)
+	installationKey, err := loadInstallationSecret(ctx, db, options.ConfigDir)
 	if err != nil {
 		return err
 	}
 	app := server.New(cfg, db, logger, setupToken, setupPath, installationKey)
+	app.PanicStackLogger = func(requestID, stack string) {
+		_ = localLogs.WriteEvent("error", "ERROR", "panic stack trace", time.Now().UTC(), map[string]any{"request_id": requestID, "stack": stack})
+	}
 	cacheBackend, cacheErr := cache.New(ctx, cfg.Server.Cache, options.ConfigDir, logger)
 	if cacheErr != nil {
 		return fmt.Errorf("configure cache: %w", cacheErr)
 	}
+	cacheBackend.SetDebugLogging(cfg.Server.DebugEnabled && cfg.Debug.LogCache)
 	app.SetCacheBackend(cacheBackend)
 	defer func() {
 		if closeErr := app.CloseCache(); closeErr != nil {
@@ -385,6 +446,52 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	}()
 	app.SetActiveConnectionCount(connectionListener.Active)
 	if db.ConfigSyncEnabled() {
+		unregisterSecrets := config.RegisterSharedSecretWriter(configPath, func(_ string, _, current []byte) error {
+			if db.IsDegraded() {
+				return errors.New("shared secrets cannot be changed while the remote database is degraded")
+			}
+			writeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			plain, err := config.SharedSecretValuesFromData(current)
+			if err != nil {
+				return err
+			}
+			baseline, err := db.LoadSharedSecretSnapshot(writeCtx)
+			if err != nil {
+				return err
+			}
+			baselinePlain, err := config.DecryptSharedSecretValuesLocked(configPath, sharedSecretSnapshotValues(baseline))
+			if err != nil {
+				return err
+			}
+			updates := make(map[string]string)
+			deletes := make([]string, 0)
+			for key, value := range plain {
+				if baselinePlain[key] != value {
+					updates[key] = value
+				}
+			}
+			for key := range baselinePlain {
+				if _, exists := plain[key]; !exists {
+					deletes = append(deletes, key)
+				}
+			}
+			encrypted, err := config.EncryptSharedSecretValuesLocked(configPath, updates)
+			if err != nil {
+				return err
+			}
+			if err := db.WriteSharedSecretChanges(writeCtx, baseline, encrypted, deletes, cfg.Server.Cluster.ID); err != nil {
+				return err
+			}
+			for key := range encrypted {
+				writeSharedSecretAudit(writeCtx, auditLog.Append, cfg.Server.Cluster.ID, key, logger)
+			}
+			for _, key := range deletes {
+				writeSharedSecretAudit(writeCtx, auditLog.Append, cfg.Server.Cluster.ID, key, logger)
+			}
+			return nil
+		})
+		defer unregisterSecrets()
 		unregister := config.RegisterSharedAreaWriter(configPath, func(_ string, filename string, previous, current []byte) error {
 			oldValues := map[string]string{}
 			var parseErr error
@@ -403,8 +510,12 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			return db.WriteConfigArea(writeCtx, oldValues, newValues, "admin")
 		})
 		defer unregister()
-		startConfigSync(ctx, db, configPath, cfg.Server.Cluster.ID, configSyncSnapshot, logger)
+		if configSyncSnapshotReady {
+			startConfigSync(ctx, db, configPath, cfg.Server.Cluster.ID, configSyncSnapshot, logger)
+			startSharedSecretSync(ctx, db, configPath, cfg.Server.Cluster.ID, secretsSyncSnapshot, logger, auditLog.Append)
+		}
 	}
+	startClusterHeartbeat(ctx, db, configPath, cfg.Server.Cluster.ID, cfg.Server.Cluster.DisplayName, cfg.Server.Cluster.PublicURL, options.Version, options.CommitID, logger)
 	app.SetStartedElevated(options.StartedElevated)
 	app.SetAuditLogger(auditLog)
 	app.SetLokiStatusProvider(func() map[string]any {
@@ -416,6 +527,17 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	})
 	app.SetRemoteLogDroppedProvider(remoteLogs.DroppedEvents)
 	app.SetBuildMetadata(options.Version, options.CommitID, options.BuildDate)
+	app.SetEmailTemplateDir(options.ConfigDir)
+	app.SetSMTPConfigPath(filepath.Join(options.ConfigDir, "server.yml"))
+	app.SetBackupOptions(filepath.Join(options.ConfigDir, "server.yml"), options.BackupDir, options.DataDir)
+	app.SetArticleSpoolDir(options.SpoolDir)
+	app.SetLogDir(options.LogDir)
+	if err := app.RecoverInstallationSecretRotation(ctx, auditLog.Append); err != nil {
+		return fmt.Errorf("recover installation secret rotation: %w", err)
+	}
+	if err := app.RecoverEncryptionKeyRotation(ctx, auditLog.Append); err != nil {
+		return fmt.Errorf("recover encryption key rotation: %w", err)
+	}
 	defer func() {
 		if err := app.CloseGeoIP(); err != nil {
 			logger.Warn("close GeoIP databases", "error", err)
@@ -432,11 +554,6 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			logger.Warn("close overlays", "error", err)
 		}
 	}()
-	app.SetEmailTemplateDir(options.ConfigDir)
-	app.SetSMTPConfigPath(filepath.Join(options.ConfigDir, "server.yml"))
-	app.SetBackupOptions(filepath.Join(options.ConfigDir, "server.yml"), options.BackupDir, options.DataDir)
-	app.SetArticleSpoolDir(options.SpoolDir)
-	app.SetLogDir(options.LogDir)
 	if err := app.ConfigureBlocklists(options.DataDir); err != nil {
 		logger.Warn("blocklist service is unavailable; requests will fail open", "error", err)
 	}
@@ -462,9 +579,13 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			fromEmail = "no-reply@" + fqdn
 		}
 		sender := service.EmailSender{Config: service.SMTPConfig{Host: smtpOutConfig.Host, Port: smtpOutConfig.Port, Username: smtpOutConfig.Username, Password: smtpOutConfig.Password, TLS: smtpOutConfig.TLS, FromName: cfg.Server.Notifications.Email.From.Name, FromEmail: fromEmail, FQDN: fqdn}}
-		if err := sender.Test(ctx); err != nil {
+		keys, keyErr := app.LoadActiveDKIMSigningKeys(ctx)
+		if keyErr != nil {
+			logger.Error("load DKIM signing keys; outbound email disabled", "error", keyErr)
+		} else if err := sender.Test(ctx); err != nil {
 			logger.Warn("outbound SMTP unavailable; email features disabled", "host", smtpOutConfig.Host, "port", smtpOutConfig.Port, "error", err)
 		} else {
+			sender.DKIMKeys = keys
 			app.EmailSender = sender
 		}
 	}
@@ -661,7 +782,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 		logger.Info("scheduled backup created and verified", "filename", result.Filename, "encrypted", result.Manifest.Encrypted)
 		return nil
 	}
-	articleService := &service.ArticleService{Store: db, SpoolDir: options.SpoolDir, MaxEmailBytes: int(cfg.SMTPIn.MaxMessageSize), ServerPath: cfg.Server.FQDN, ProjectVersion: options.Version, PeerMaxAge: peerMaxAge}
+	articleService := &service.ArticleService{Store: db, SpoolDir: options.SpoolDir, MaxEmailBytes: int(cfg.SMTPIn.MaxMessageSize), ServerPath: cfg.Server.FQDN, WebhookAppURL: app.BuildURL(nil, "/"), ProjectVersion: options.Version, PeerMaxAge: peerMaxAge}
 	articleService.OnModerationHeld = func(ctx context.Context, notice service.ModerationNotice) error {
 		if err := app.NotifyModerationHeld(ctx, notice); err != nil {
 			logger.Error("send moderation hold notifications", "message_id", notice.MessageID, "group", notice.GroupName, "error", err)
@@ -691,7 +812,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	deliveryWorkerDone := make(chan struct{})
 	go func() {
 		defer close(deliveryWorkerDone)
-		(&service.OutboundDeliveryWorker{Store: db, Sender: app.EmailSender, Logger: logger, FQDN: cfg.Server.FQDN, PublicOrigin: app.OutboundArchiveOrigin()}).Run(serverCtx)
+		(&service.OutboundDeliveryWorker{Store: db, Sender: app.EmailSender, Logger: logger, FQDN: cfg.Server.FQDN, PublicOrigin: app.OutboundArchiveOrigin(), OneClickUnsubscribeURL: app.OneClickUnsubscribeURL}).Run(serverCtx)
 	}()
 	defer func() {
 		cancelServer()
@@ -706,7 +827,16 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	var nntpListener net.Listener
 	var nntpErr chan error
 	var smtpListener net.Listener
+	var smtpSubmissionListener net.Listener
+	var smtpsListener net.Listener
 	var smtpErr chan error
+	closeSMTPListeners := func() {
+		for _, listener := range []net.Listener{smtpListener, smtpSubmissionListener, smtpsListener} {
+			if listener != nil {
+				_ = listener.Close()
+			}
+		}
+	}
 	{
 		protocolListeners := make([]net.Listener, 0, 2)
 		var protocolTLSConfig *tls.Config
@@ -782,66 +912,115 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			}
 		}
 	}
-	if cfg.NNTP.Mode != "feeder" && cfg.SMTPIn.Port > 0 {
-		smtpListener = options.SMTPListener
-		if smtpListener == nil {
-			ports := []int{cfg.SMTPIn.Port}
-			if _, locked := os.LookupEnv("SMTP_IN_PORT"); !locked {
-				ports = append(ports, 2525, 0)
-			}
-			for _, port := range ports {
-				address := net.JoinHostPort(strings.Trim(cfg.SMTPIn.Address, "[]"), fmt.Sprint(port))
-				listener, listenErr := net.Listen("tcp", address)
-				if listenErr == nil {
-					smtpListener = listener
-					cfg.SMTPIn.Port = listener.Addr().(*net.TCPAddr).Port
-					break
-				}
-				logger.Warn("SMTP inbound port unavailable", "address", address, "error", listenErr)
+	var smtpTLS *tls.Config
+	if cfg.Server.SSL.Enabled {
+		certPath, keyPath, certErr := nntp.ResolveCertificate(options.ConfigDir, cfg.Server.SSL.Cert, cfg.Server.SSL.Key, cfg.Server.FQDN)
+		if certErr == nil {
+			certErr = nntp.ValidateCertificate(certPath, keyPath, cfg.Server.FQDN)
+		}
+		if certErr != nil {
+			logger.Warn("SMTP TLS listeners unavailable", "error", certErr)
+		} else {
+			smtpTLS = nntp.NewTLSConfig(certPath, keyPath, cfg.Server.FQDN, cfg.Server.SSL.MinVersion)
+		}
+	}
+	newSMTPServer := func(requireSTARTTLS, requireAuth, enableAuth, mx bool) *smtp.Server {
+		protocol := &smtp.Server{
+			Articles: articleService, InboundAuth: &mailauth.Checker{DNS: net.DefaultResolver, Receiver: cfg.Server.FQDN}, FQDN: cfg.Server.FQDN, TLSConfig: smtpTLS,
+			HandleCommand: app.HandleSMTPEmailCommand,
+			OnArticle: func(ctx context.Context, sender, messageID string, groups []string) {
+				app.SendGroupAutoresponses(ctx, sender, messageID, groups)
+			},
+			RequireSTARTTLS: requireSTARTTLS, RequireAuth: requireAuth,
+			MaxMessageSize: cfg.SMTPIn.MaxMessageSize, MaxRecipients: cfg.SMTPIn.MaxRecipients,
+			MaxConnections: cfg.SMTPIn.MaxConnections,
+		}
+		if mx {
+			protocol.TrustedNetworks = cfg.SMTPIn.TrustedNetworks
+			protocol.TrustedOnly = cfg.SMTPIn.Mode == "trusted_upstream_only"
+		}
+		if enableAuth {
+			protocol.Authenticate = func(ctx context.Context, username, password string) bool {
+				user, lookupErr := db.UserByUsername(ctx, username)
+				return lookupErr == nil && !user.Suspended && user.Verified && service.VerifyPassword(user.PasswordHash, password)
 			}
 		}
-		if smtpListener != nil {
-			smtpListener = app.TrackListener(app.FilterGeoIPListener(smtpListener))
-			if tcpAddress, ok := smtpListener.Addr().(*net.TCPAddr); ok {
-				cfg.SMTPIn.Port = tcpAddress.Port
+		return protocol
+	}
+	smtpProfiles := make([]smtpProfile, 0, 3)
+	startSMTPListener := func(name, address string, port int, provided net.Listener, protocol *smtp.Server, implicitTLS bool) net.Listener {
+		if port <= 0 {
+			return nil
+		}
+		listener := provided
+		if listener == nil {
+			var listenErr error
+			listener, listenErr = listenSMTPListener(address, port)
+			if listenErr != nil {
+				logger.Warn(name+" port unavailable", "address", net.JoinHostPort(strings.Trim(address, "[]"), fmt.Sprint(port)), "error", listenErr)
+				return nil
 			}
-			app.UpdateConfig(func(current *config.Config) { current.SMTPIn.Port = cfg.SMTPIn.Port })
-			var smtpTLS *tls.Config
-			if cfg.Server.SSL.Enabled {
-				certPath, keyPath, certErr := nntp.ResolveCertificate(options.ConfigDir, cfg.Server.SSL.Cert, cfg.Server.SSL.Key, cfg.Server.FQDN)
-				if certErr == nil {
-					certErr = nntp.ValidateCertificate(certPath, keyPath, cfg.Server.FQDN)
-				}
-				if certErr != nil {
-					logger.Warn("SMTP STARTTLS disabled", "error", certErr)
-				} else {
-					smtpTLS = nntp.NewTLSConfig(certPath, keyPath, cfg.Server.FQDN, cfg.Server.SSL.MinVersion)
-				}
+		}
+		listener = app.FilterGeoIPListener(listener)
+		if implicitTLS {
+			listener = tls.NewListener(listener, smtpTLS)
+		}
+		listener = app.TrackListener(listener)
+		smtpProfiles = append(smtpProfiles, smtpProfile{name: name, listener: listener, server: protocol})
+		return listener
+	}
+	if cfg.SMTPIn.Enabled {
+		mxRequiresTLS := cfg.SMTPIn.RequireSTARTTLS || cfg.SMTPIn.RequireAuth
+		if smtpTLS == nil && mxRequiresTLS {
+			if options.SMTPListener != nil {
+				_ = options.SMTPListener.Close()
 			}
-			protocol := &smtp.Server{
-				Articles: articleService, FQDN: cfg.Server.FQDN, TLSConfig: smtpTLS,
-				HandleCommand: app.HandleSMTPEmailCommand,
-				OnArticle: func(ctx context.Context, sender, messageID string, groups []string) {
-					app.SendGroupAutoresponses(ctx, sender, messageID, groups)
-				},
-				RequireSTARTTLS: cfg.SMTPIn.RequireSTARTTLS, RequireAuth: cfg.SMTPIn.RequireAuth,
-				MaxMessageSize: cfg.SMTPIn.MaxMessageSize, MaxRecipients: cfg.SMTPIn.MaxRecipients,
-				MaxConnections: cfg.SMTPIn.MaxConnections,
-			}
-			if cfg.SMTPIn.AuthEnabled {
-				protocol.Authenticate = func(ctx context.Context, username, password string) bool {
-					user, lookupErr := db.UserByUsername(ctx, username)
-					return lookupErr == nil && !user.Suspended && user.Verified && service.VerifyPassword(user.PasswordHash, password)
-				}
-			}
-			smtpErr = make(chan error, 1)
-			go func() {
-				logger.Info("SMTP inbound listener starting", "address", smtpListener.Addr().String())
-				smtpErr <- protocol.Serve(serverCtx, smtpListener)
-			}()
-		} else {
-			logger.Error("SMTP inbound listener disabled after port fallback failed")
+			logger.Error("SMTP MX listener disabled because its TLS or authentication requirement cannot be met without a valid certificate")
 			app.UpdateConfig(func(current *config.Config) { current.SMTPIn.Port = 0 })
+		} else {
+			smtpListener = startSMTPListener("SMTP MX", cfg.SMTPIn.Address, cfg.SMTPIn.Port, options.SMTPListener, newSMTPServer(cfg.SMTPIn.RequireSTARTTLS, cfg.SMTPIn.RequireAuth, cfg.SMTPIn.AuthEnabled, true), false)
+		}
+		if smtpListener == nil && cfg.SMTPIn.Port > 0 && (smtpTLS != nil || !mxRequiresTLS) {
+			logger.Error("SMTP MX listener disabled because its configured port is unavailable")
+			app.UpdateConfig(func(current *config.Config) { current.SMTPIn.Port = 0 })
+		}
+	}
+	if cfg.SMTPSubmission.Enabled {
+		if smtpTLS == nil {
+			if options.SMTPSubmissionListener != nil {
+				_ = options.SMTPSubmissionListener.Close()
+			}
+			logger.Warn("SMTP submission listener disabled because a valid TLS certificate is unavailable")
+			app.UpdateConfig(func(current *config.Config) { current.SMTPSubmission.Enabled = false })
+		} else {
+			smtpSubmissionListener = startSMTPListener("SMTP submission", cfg.SMTPSubmission.Address, cfg.SMTPSubmission.Port, options.SMTPSubmissionListener, newSMTPServer(true, true, true, false), false)
+			if smtpSubmissionListener == nil {
+				app.UpdateConfig(func(current *config.Config) { current.SMTPSubmission.Enabled = false })
+			}
+		}
+	}
+	if cfg.SMTPS.Enabled {
+		if smtpTLS == nil {
+			if options.SMTPSListener != nil {
+				_ = options.SMTPSListener.Close()
+			}
+			logger.Warn("SMTPS listener disabled because a valid TLS certificate is unavailable")
+			app.UpdateConfig(func(current *config.Config) { current.SMTPS.Enabled = false })
+		} else {
+			smtpsListener = startSMTPListener("SMTPS", cfg.SMTPS.Address, cfg.SMTPS.Port, options.SMTPSListener, newSMTPServer(false, true, true, false), true)
+			if smtpsListener == nil {
+				app.UpdateConfig(func(current *config.Config) { current.SMTPS.Enabled = false })
+			}
+		}
+	}
+	if len(smtpProfiles) > 0 {
+		smtpErr = make(chan error, len(smtpProfiles))
+		for _, profile := range smtpProfiles {
+			profile := profile
+			go func() {
+				logger.Info(profile.name+" listener starting", "address", profile.listener.Addr().String())
+				smtpErr <- profile.server.Serve(serverCtx, profile.listener)
+			}()
 		}
 	}
 	if err := auditLog.Append(ctx, audit.Entry{Event: "server.started", Category: "server", Severity: "info", Actor: audit.Actor{Type: "system"}, Details: map[string]any{"version": options.Version, "mode": cfg.Server.Mode}, Result: "success"}); err != nil {
@@ -851,12 +1030,15 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 	runtimePhase.Store("running")
 	if options.UpdateRecovery != nil && options.UpdateRecovery.Action == "rolled_back" {
 		app.NotifyUpdateRolledBack(ctx, options.UpdateRecovery.PreviousVersion, options.UpdateRecovery.AttemptedVersion, options.UpdateRecovery.FailureStage, options.UpdateRecovery.Reason)
+		if err := (updater.Client{}).RemoveWindowsRollbackNotification(options.DataDir, options.UpdateRecovery.AttemptedVersion); err != nil {
+			logger.Error("remove Windows update rollback notification marker", "error", err)
+		}
 	}
 	startupOutput := options.SetupTokenOutput
 	if startupOutput == nil {
 		startupOutput = os.Stdout
 	}
-	startupBanner := serverbanner.Render(buildServerBanner(app, cfg, options, startedAt, httpListener, httpsListener, smtpListener, setupPath, cfg.Server.OperatorTokenGenerated))
+	startupBanner := serverbanner.Render(buildServerBanner(logger, app, cfg, options, startedAt, httpListener, httpsListener, nntpListener, smtpProfiles, setupPath, cfg.Server.OperatorTokenGenerated))
 	startupBanner.ConfiguredEmoji = cfg.Output.Emoji
 	startupBanner.ColorOverride = options.ColorOverride
 	startupBanner.ConfiguredColor = cfg.Output.Color
@@ -891,6 +1073,25 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 		updateWatchdog.Stop()
 		updateWatchdogMu.Unlock()
 		logger.Info("updated server passed its local readiness check", "version", updateAttempt)
+		if goruntime.GOOS != "windows" || !options.SystemMode {
+			markerName := updater.UpdateAttemptEnvironmentName(updater.NewClient().ProjectName)
+			if err := os.Unsetenv(markerName); err != nil {
+				return fmt.Errorf("clear completed update attempt marker: %w", err)
+			}
+			executable, err := os.Executable()
+			if err != nil {
+				return fmt.Errorf("resolve updated executable for finalization: %w", err)
+			}
+			recovery, err := (updater.NewClient()).RecoverPending(options.DataDir, executable, options.Version)
+			if err != nil {
+				return fmt.Errorf("finalize ready update: %w", err)
+			}
+			if recovery.Action == "finalized" {
+				if err := auditLog.Append(ctx, audit.Entry{Event: "update.installed", Category: "update", Severity: "info", Actor: audit.Actor{Type: "system"}, Details: map[string]any{"previous_version": recovery.PreviousVersion, "version": recovery.AttemptedVersion}, Result: "success"}); err != nil {
+					return fmt.Errorf("record installed update: %w", err)
+				}
+			}
+		}
 	}
 	if maintenanceRecoveryCause != "" {
 		if app.EmailSender != nil {
@@ -915,9 +1116,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			if nntpListener != nil {
 				_ = nntpListener.Close()
 			}
-			if smtpListener != nil {
-				_ = smtpListener.Close()
-			}
+			closeSMTPListeners()
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if err := httpManager.Shutdown(shutdownCtx); err != nil {
@@ -939,13 +1138,8 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 				}
 			}
 			if smtpErr != nil {
-				select {
-				case err := <-smtpErr:
-					if err != nil && !errors.Is(err, net.ErrClosed) {
-						return fmt.Errorf("graceful SMTP shutdown for staged update: %w", err)
-					}
-				case <-shutdownCtx.Done():
-					return fmt.Errorf("graceful SMTP shutdown for staged update: %w", shutdownCtx.Err())
+				if err := waitSMTPListeners(shutdownCtx, len(smtpProfiles), smtpErr); err != nil {
+					return fmt.Errorf("graceful SMTP shutdown for staged update: %w", err)
 				}
 			}
 			return &updater.ExitError{Code: 75, Err: errors.New("verified update staged; restart the service to apply it")}
@@ -955,9 +1149,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			if nntpListener != nil {
 				_ = nntpListener.Close()
 			}
-			if smtpListener != nil {
-				_ = smtpListener.Close()
-			}
+			closeSMTPListeners()
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if err := httpManager.Shutdown(shutdownCtx); err != nil {
@@ -979,13 +1171,8 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 				}
 			}
 			if smtpErr != nil {
-				select {
-				case err := <-smtpErr:
-					if err != nil && !errors.Is(err, net.ErrClosed) {
-						return &updater.ExitError{Code: 75, Err: fmt.Errorf("graceful SMTP shutdown before restore: %w", err)}
-					}
-				case <-shutdownCtx.Done():
-					return &updater.ExitError{Code: 75, Err: fmt.Errorf("graceful SMTP shutdown before restore: %w", shutdownCtx.Err())}
+				if err := waitSMTPListeners(shutdownCtx, len(smtpProfiles), smtpErr); err != nil {
+					return &updater.ExitError{Code: 75, Err: fmt.Errorf("graceful SMTP shutdown before restore: %w", err)}
 				}
 			}
 			restartSelf := options.RestartSelf
@@ -1003,9 +1190,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			if nntpListener != nil {
 				_ = nntpListener.Close()
 			}
-			if smtpListener != nil {
-				_ = smtpListener.Close()
-			}
+			closeSMTPListeners()
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if err := httpManager.Shutdown(shutdownCtx); err != nil {
@@ -1027,13 +1212,8 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 				}
 			}
 			if smtpErr != nil {
-				select {
-				case err := <-smtpErr:
-					if err != nil && !errors.Is(err, net.ErrClosed) {
-						return fmt.Errorf("graceful SMTP shutdown for administrator restart: %w", err)
-					}
-				case <-shutdownCtx.Done():
-					return fmt.Errorf("graceful SMTP shutdown for administrator restart: %w", shutdownCtx.Err())
+				if err := waitSMTPListeners(shutdownCtx, len(smtpProfiles), smtpErr); err != nil {
+					return fmt.Errorf("graceful SMTP shutdown for administrator restart: %w", err)
 				}
 			}
 			return &updater.ExitError{Code: 75, Err: errors.New("administrator requested a service restart")}
@@ -1046,9 +1226,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 				if nntpListener != nil {
 					_ = nntpListener.Close()
 				}
-				if smtpListener != nil {
-					_ = smtpListener.Close()
-				}
+				closeSMTPListeners()
 				return fmt.Errorf("HTTP listener failed: %w", err)
 			}
 			return nil
@@ -1059,9 +1237,10 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			}
 			nntpErr = nil
 		case err := <-smtpErr:
-			logger.Error("SMTP inbound listener stopped", "error", err)
-			if smtpListener != nil {
-				_ = smtpListener.Close()
+			logger.Error("SMTP listener stopped", "error", err)
+			closeSMTPListeners()
+			if waitErr := waitSMTPListeners(serverCtx, len(smtpProfiles)-1, smtpErr); waitErr != nil && serverCtx.Err() == nil {
+				logger.Warn("waiting for SMTP listeners to stop", "error", waitErr)
 			}
 			smtpErr = nil
 		case err := <-httpsErr:
@@ -1078,9 +1257,7 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			if nntpListener != nil {
 				_ = nntpListener.Close()
 			}
-			if smtpListener != nil {
-				_ = smtpListener.Close()
-			}
+			closeSMTPListeners()
 			shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 			if err := httpManager.Shutdown(shutdownCtx); err != nil {
@@ -1102,13 +1279,8 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 				}
 			}
 			if smtpErr != nil {
-				select {
-				case err := <-smtpErr:
-					if err != nil && !errors.Is(err, net.ErrClosed) {
-						return fmt.Errorf("graceful SMTP shutdown: %w", err)
-					}
-				case <-shutdownCtx.Done():
-					return fmt.Errorf("graceful SMTP shutdown: %w", shutdownCtx.Err())
+				if err := waitSMTPListeners(shutdownCtx, len(smtpProfiles), smtpErr); err != nil {
+					return fmt.Errorf("graceful SMTP shutdown: %w", err)
 				}
 			}
 			if updateWatchdogExpired.Load() {
@@ -1117,6 +1289,28 @@ func Run(ctx context.Context, cfg config.Config, options Options) (resultErr err
 			return nil
 		}
 	}
+}
+
+func listenSMTPListener(address string, port int) (net.Listener, error) {
+	if port <= 0 {
+		return nil, nil
+	}
+	listenAddress := net.JoinHostPort(strings.Trim(address, "[]"), fmt.Sprint(port))
+	return net.Listen("tcp", listenAddress)
+}
+
+func waitSMTPListeners(ctx context.Context, count int, results <-chan error) error {
+	for index := 0; index < count; index++ {
+		select {
+		case err := <-results:
+			if err != nil && !errors.Is(err, net.ErrClosed) {
+				return err
+			}
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
 }
 
 func ensureAuditMirrorSchema(ctx context.Context, database *store.Store, driver string) error {
@@ -1271,31 +1465,32 @@ func protocolAddresses(listeners []net.Listener) []string {
 	return addresses
 }
 
-func buildServerBanner(app *server.App, cfg config.Config, options Options, startedAt time.Time, httpListener, httpsListener, smtpListener net.Listener, setupPath string, operatorTokenGenerated bool) serverbanner.ServerBannerInfo {
+func smtpProfileAddresses(profiles []smtpProfile) []string {
+	addresses := make([]string, 0, len(profiles))
+	for _, profile := range profiles {
+		addresses = append(addresses, profile.listener.Addr().String())
+	}
+	return addresses
+}
+
+func buildServerBanner(logger *slog.Logger, app *server.App, cfg config.Config, options Options, startedAt time.Time, httpListener, httpsListener, nntpListener net.Listener, smtpProfiles []smtpProfile, setupPath string, operatorTokenGenerated bool) serverbanner.ServerBannerInfo {
 	appName := strings.TrimSpace(cfg.Server.Branding.Title)
 	if appName == "" {
 		appName = filepath.Base(os.Args[0])
 	}
-	appMode := cfg.Server.Mode
-	if cfg.Server.DebugEnabled {
-		appMode += " [debugging]"
-	}
+	appMode := appmode.FormatAppModeLabel(cfg.Server.Mode, cfg.Server.DebugEnabled)
 	urls := make([]string, 0, 2)
 	if httpListener != nil {
-		if value := startupURL(app, nil, httpListener); value != "" {
+		if value := startupURL(app, httpListener, "http"); value != "" {
 			urls = append(urls, value)
 		}
 	}
 	if httpsListener != nil {
-		if value := startupURL(app, &http.Request{TLS: &tls.ConnectionState{}}, httpsListener); value != "" {
+		if value := startupURL(app, httpsListener, "https"); value != "" {
 			urls = append(urls, value)
 		}
 	}
 	onionURL, i2pURL := app.StartupOverlayURLs()
-	smtpAddress := ""
-	if smtpListener != nil {
-		smtpAddress = smtpListener.Addr().String()
-	}
 	location, err := time.LoadLocation("America/New_York")
 	if err != nil {
 		location = time.UTC
@@ -1313,27 +1508,54 @@ func buildServerBanner(app *server.App, cfg config.Config, options Options, star
 			setupURL = value
 		}
 	}
+	_, publicURLResolved := app.BuildStartupURL("/")
+	logUnresolvedStartupURL(logger, publicURLResolved)
 	adminToken := ""
 	if operatorTokenGenerated {
 		adminToken = cfg.Server.OperatorToken
 	}
+	var listenerAddresses []string
+	listeners := []net.Listener{httpListener, httpsListener, nntpListener}
+	for _, profile := range smtpProfiles {
+		listeners = append(listeners, profile.listener)
+	}
+	for _, listener := range listeners {
+		if listener == nil {
+			continue
+		}
+		address, ok := listener.Addr().(*net.TCPAddr)
+		if !ok || address.Port < 1 {
+			continue
+		}
+		for _, publicIP := range app.PublicIPAddresses() {
+			listenerAddresses = append(listenerAddresses, net.JoinHostPort(publicIP, strconv.Itoa(address.Port)))
+		}
+	}
 	return serverbanner.ServerBannerInfo{
 		AppName: appName, Version: options.Version, AppMode: appMode,
 		StartupDatetime: i18n.FormatTimeInZone(startedAt, cfg.Server.I18N.DefaultLanguage, location),
-		URLs:            urls, OnionURL: onionURL, I2PURL: i2pURL, SMTPAddress: smtpAddress,
+		RunningAs:       effectiveIdentity(), ListenerAddresses: listenerAddresses,
+		URLs: urls, OnionURL: onionURL, I2PURL: i2pURL, SMTPAddresses: smtpProfileAddresses(smtpProfiles),
 		AdminToken: adminToken, SetupURL: setupURL, Lang: cfg.Server.I18N.DefaultLanguage,
 	}
 }
 
-func startupURL(app *server.App, request *http.Request, listener net.Listener) string {
-	if request == nil {
-		request = &http.Request{}
+func logUnresolvedStartupURL(logger *slog.Logger, resolved bool) {
+	if logger != nil && !resolved {
+		logger.Warn("public FQDN could not be resolved; set DOMAIN to configure the public hostname")
 	}
-	value := app.BuildURL(request, "/")
+}
+
+func startupURL(app *server.App, listener net.Listener, scheme string) string {
+	value, resolved := app.BuildStartupURL("/")
+	if !resolved {
+		return ""
+	}
 	parsed, err := url.Parse(value)
 	if err != nil || parsed.Hostname() == "" {
 		return ""
 	}
+	parsed.Scheme = scheme
 	if address, ok := listener.Addr().(*net.TCPAddr); ok && address.Port > 0 {
 		port := strconv.Itoa(address.Port)
 		if parsed.Scheme == "http" && port == "80" || parsed.Scheme == "https" && port == "443" {

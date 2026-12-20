@@ -12,10 +12,8 @@ func SaveSchedulerTaskSettings(configPath, name string, settings SchedulerTaskCo
 	if err != nil {
 		return err
 	}
-	server := ensureYAMLMapValue(document.Content[0], "server")
-	scheduler := ensureYAMLMapValue(server, "scheduler")
-	tasks := ensureYAMLMapValue(scheduler, "tasks")
-	task := ensureYAMLMapValue(tasks, name)
+	scheduler := ensureYAMLMapValue(document.Content[0], "scheduler")
+	task := ensureYAMLMapValue(scheduler, name)
 	setYAMLScalar(task, "schedule", settings.Schedule, "!!str")
 	setYAMLScalar(task, "enabled", fmt.Sprint(settings.Enabled), "!!bool")
 	setYAMLScalar(task, "retry_on_fail", fmt.Sprint(settings.RetryOnFail), "!!bool")

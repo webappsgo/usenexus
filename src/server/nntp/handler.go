@@ -1109,8 +1109,17 @@ func receiveArticle(reader *bufio.Reader) ([]byte, error) {
 		if err != nil {
 			return nil, err
 		}
-		if string(line) == ".\r\n" || string(line) == ".\n" {
+		if string(line) == ".\r\n" {
 			return []byte(data.String()), nil
+		}
+		if len(line) < 2 || line[len(line)-2] != '\r' || line[len(line)-1] != '\n' {
+			return nil, errors.New("NNTP article line does not end with CRLF")
+		}
+		content := line[:len(line)-2]
+		for _, octet := range content {
+			if octet == 0 || octet == '\r' || octet == '\n' {
+				return nil, errors.New("NNTP article line contains a forbidden control octet")
+			}
 		}
 		if strings.HasPrefix(string(line), "..") {
 			line = line[1:]

@@ -26,7 +26,7 @@ var dnsVariableInError = regexp.MustCompile(`\b([A-Z][A-Z0-9]*_[A-Z0-9_]{0,127})
 type dnsCredentialsPatch struct {
 	Credentials     map[string]*string `json:"credentials"`
 	Clear           bool               `json:"clear"`
-	CurrentPassword string             `json:"current_password"`
+	CurrentPassword string             `json:"current_password" secret:"true"`
 }
 
 func newDNSChallengeProvider(provider string, credentials map[string]string) (challenge.Provider, error) {
@@ -181,7 +181,7 @@ func (a *App) adminSSLDNSCredentialsPage(w http.ResponseWriter, r *http.Request)
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if err := parseLimitedForm(w, r, 1<<20); err != nil || !a.validSessionCSRF(r, session) {
+	if err := parseLimitedForm(w, r, 1<<20, "current_password"); err != nil || !a.validSessionCSRF(r, session) {
 		a.renderSSLPage(w, r, a.configSnapshot().Server.SSL, "The form expired or could not be read.", http.StatusForbidden)
 		return
 	}

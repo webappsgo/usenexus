@@ -186,6 +186,9 @@ func (s *Store) WriteConfigArea(ctx context.Context, oldValues, newValues map[st
 	if !s.ConfigSyncEnabled() {
 		return nil
 	}
+	if s.IsDegraded() {
+		return errors.New("shared configuration cannot be changed while the remote database is degraded")
+	}
 	if strings.TrimSpace(updatedBy) == "" {
 		return errors.New("shared configuration writer identity is required")
 	}
@@ -210,6 +213,9 @@ func (s *Store) WriteConfigArea(ctx context.Context, oldValues, newValues map[st
 		if oldExists == newExists && oldValue == newValue {
 			continue
 		}
+		if oldExists && !newExists {
+			return fmt.Errorf("shared configuration key %s cannot be deleted; reset it to its default value", key)
+		}
 		current, currentExists := snapshot.Values[key]
 		if currentExists != oldExists || currentExists && current.Value != oldValue {
 			if currentExists && newExists && current.Value == newValue {
@@ -219,8 +225,6 @@ func (s *Store) WriteConfigArea(ctx context.Context, oldValues, newValues map[st
 		}
 		if newExists {
 			values[key] = newValue
-		} else {
-			delete(values, key)
 		}
 	}
 	return s.WriteConfigChanges(ctx, snapshot, values, updatedBy)
@@ -230,8 +234,16 @@ func (s *Store) WriteConfigChanges(ctx context.Context, expected ConfigSnapshot,
 	if !s.ConfigSyncEnabled() {
 		return nil
 	}
+	if s.IsDegraded() {
+		return errors.New("shared configuration cannot be changed while the remote database is degraded")
+	}
 	if strings.TrimSpace(updatedBy) == "" {
 		return errors.New("shared configuration writer identity is required")
+	}
+	for key := range expected.Values {
+		if _, present := values[key]; !present {
+			return fmt.Errorf("shared configuration key %s cannot be deleted; reset it to its default value", key)
+		}
 	}
 	keys := make(map[string]struct{}, len(expected.Values)+len(values))
 	for key := range expected.Values {
@@ -246,6 +258,9 @@ func (s *Store) WriteConfigChanges(ctx context.Context, expected ConfigSnapshot,
 	}
 	sort.Strings(ordered)
 	return s.Write(ctx, ServerOwner, func(ctx context.Context, tx WriteTx) error {
+		if s.IsDegraded() {
+			return errors.New("shared configuration cannot be changed while the remote database is degraded")
+		}
 		keyColumn := configKeyIdentifier(s.driver)
 		for _, key := range ordered {
 			old, expectedPresent := expected.Values[key]
@@ -276,15 +291,8 @@ func (s *Store) WriteConfigChanges(ctx context.Context, expected ConfigSnapshot,
 				if !expectedPresent || revision != old.Revision {
 					return fmt.Errorf("%w: %s changed first", ErrConfigConflict, key)
 				}
-				var updateQuery string
-				var result sql.Result
-				if present {
-					updateQuery = fmt.Sprintf(`UPDATE config SET value = ?, revision = revision + 1, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE %s = ? AND revision = ?`, keyColumn)
-					result, err = tx.ExecContext(ctx, s.Bind(updateQuery), newValue, updatedBy, key, old.Revision)
-				} else {
-					updateQuery = fmt.Sprintf(`DELETE FROM config WHERE %s = ? AND revision = ?`, keyColumn)
-					result, err = tx.ExecContext(ctx, s.Bind(updateQuery), key, old.Revision)
-				}
+				updateQuery := fmt.Sprintf(`UPDATE config SET value = ?, revision = revision + 1, updated_by = ?, updated_at = CURRENT_TIMESTAMP WHERE %s = ? AND revision = ?`, keyColumn)
+				result, err := tx.ExecContext(ctx, s.Bind(updateQuery), newValue, updatedBy, key, old.Revision)
 				if err != nil {
 					return err
 				}

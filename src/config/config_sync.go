@@ -43,6 +43,7 @@ func AreaValues(filename string, data []byte) (map[string]string, error) {
 	if err := rejectDuplicateYAMLKeys(&document); err != nil {
 		return nil, err
 	}
+	normalizeLegacyOverlaySections(&document)
 	values := make(map[string]string)
 	if err := flattenAreaNode(document.Content[0], "", filename, values); err != nil {
 		return nil, err
@@ -86,10 +87,10 @@ func flattenAreaNode(node *yaml.Node, prefix, filename string, values map[string
 // IsSharedConfigPath reports whether a canonical dotted key belongs in Config Sync.
 func IsSharedConfigPath(path string) bool {
 	path = strings.Trim(strings.TrimSpace(path), ".")
-	if path == "" || isConfigPathOrChild(path, "server.cluster") || isConfigPathOrChild(path, "server.port") || isConfigPathOrChild(path, "server.address") || isConfigPathOrChild(path, "server.fqdn") || isConfigPathOrChild(path, "server.mode") || isConfigPathOrChild(path, "server.api_version") || isConfigPathOrChild(path, "server.baseurl") || isConfigPathOrChild(path, "server.pidfile") || isConfigPathOrChild(path, "server.daemonize") || isConfigPathOrChild(path, "server.database") || isConfigPathOrChild(path, "server.cache") || isConfigPathOrChild(path, "server.ssl") || isConfigPathOrChild(path, "server.trusted_proxies") || isConfigPathOrChild(path, "database") || path == "server" {
+	if path == "" || isConfigPathOrChild(path, "server.cluster") || isConfigPathOrChild(path, "server.port") || isConfigPathOrChild(path, "server.address") || isConfigPathOrChild(path, "server.fqdn") || isConfigPathOrChild(path, "server.mode") || isConfigPathOrChild(path, "server.api_version") || isConfigPathOrChild(path, "server.baseurl") || isConfigPathOrChild(path, "server.pidfile") || isConfigPathOrChild(path, "server.daemonize") || isConfigPathOrChild(path, "db") || isConfigPathOrChild(path, "server.database") || isConfigPathOrChild(path, "server.cache") || isConfigPathOrChild(path, "server.ssl") || isConfigPathOrChild(path, "server.trusted_proxies") || isConfigPathOrChild(path, "debug") || isConfigPathOrChild(path, "database") || path == "server" {
 		return false
 	}
-	if strings.HasPrefix(path, "server.debug") || strings.HasPrefix(path, "server.operator_token") {
+	if isConfigPathOrChild(path, "debug") || strings.HasPrefix(path, "server.debug") || strings.HasPrefix(path, "server.operator_token") {
 		return false
 	}
 	return !isSecretConfigPath(path)
@@ -157,6 +158,12 @@ func AreaFileForConfigKey(path string) (string, bool) {
 		return areaFileByServerSection[parts[1]], areaFileByServerSection[parts[1]] != ""
 	}
 	switch parts[0] {
+	case "notify":
+		return "notifications.yml", true
+	case "tor":
+		return "tor.yml", true
+	case "i2p":
+		return "i2p.yml", true
 	case "web":
 		if len(parts) > 1 && parts[1] == "ui" {
 			return "branding.yml", true
@@ -177,6 +184,7 @@ func AreaFileForConfigKey(path string) (string, bool) {
 
 // AreaFileData serializes synchronized JSON values into one YAML area file.
 func AreaFileData(filename string, values map[string]string) ([]byte, error) {
+	values = canonicalizeOverlayConfigValues(values)
 	document := &yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 	keys := make([]string, 0, len(values))
 	for path := range values {
@@ -200,6 +208,31 @@ func AreaFileData(filename string, values map[string]string) ([]byte, error) {
 		setYAMLNodePath(document.Content[0], strings.Split(path, "."), valueNode)
 	}
 	return yaml.Marshal(document)
+}
+
+func canonicalizeOverlayConfigValues(values map[string]string) map[string]string {
+	canonical := make(map[string]string, len(values))
+	for path, value := range values {
+		if strings.HasPrefix(path, "server.tor.") || strings.HasPrefix(path, "server.i2p.") {
+			continue
+		}
+		canonical[path] = value
+	}
+	for path, value := range values {
+		switch {
+		case strings.HasPrefix(path, "server.tor."):
+			key := strings.TrimPrefix(path, "server.")
+			if _, exists := canonical[key]; !exists {
+				canonical[key] = value
+			}
+		case strings.HasPrefix(path, "server.i2p."):
+			key := strings.TrimPrefix(path, "server.")
+			if _, exists := canonical[key]; !exists {
+				canonical[key] = value
+			}
+		}
+	}
+	return canonical
 }
 
 func setYAMLNodePath(node *yaml.Node, path []string, value *yaml.Node) {

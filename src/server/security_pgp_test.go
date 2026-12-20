@@ -46,7 +46,7 @@ func TestAdminSecurityPGPGeneratePageActionCreatesKeyOnlyOnce(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrfToken = "pgp-session", "pgp-csrf"
+	sessionToken, csrfToken := "pgp-session", signedTestCSRF(t, database)
 	if err := database.CreateSession(context.Background(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +58,7 @@ func TestAdminSecurityPGPGeneratePageActionCreatesKeyOnlyOnce(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, "/server/administration/security/keypair/generate", strings.NewReader(url.Values{"csrf_token": {csrfToken}}.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		return response
@@ -88,13 +88,13 @@ func TestAdminSecurityPGPPageRendersSetupAndConfiguredStates(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrfToken = "pgp-page-session", "pgp-page-csrf"
+	sessionToken, csrfToken := "pgp-page-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(context.Background(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	request := httptest.NewRequest(http.MethodGet, "/server/administration/security/keypair", nil)
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.adminSecurityPGPPage(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "No project keypair is configured") || !strings.Contains(response.Body.String(), "/keypair/generate") {

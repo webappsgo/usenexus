@@ -167,8 +167,12 @@ func TestImportSettingsDefaultsValidationAndPersistence(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if string(areaContents) != string(maintenance) {
-		t.Fatalf("unrelated maintenance drop-in changed: %s", areaContents)
+	if strings.Contains(string(areaContents), "server:") || !strings.Contains(string(areaContents), "restore:\n  max_files: 321") || !strings.Contains(string(areaContents), "backup:\n  retention:\n    max_backups: 7") {
+		t.Fatalf("legacy maintenance drop-in was not migrated in place: %s", areaContents)
+	}
+	backup, err := os.ReadFile(maintenancePath + ".bak")
+	if err != nil || string(backup) != string(maintenance) {
+		t.Fatalf("maintenance source backup mismatch: %v", err)
 	}
 	serverContents, err := os.ReadFile(configPath)
 	if err != nil {

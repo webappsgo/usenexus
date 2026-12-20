@@ -25,7 +25,12 @@ const (
 	argonKeyLen  uint32 = 32
 )
 
+var ErrPasswordSurroundingWhitespace = errors.New("password must not begin or end with whitespace")
+
 func HashPassword(password string) (string, error) {
+	if strings.TrimSpace(password) != password {
+		return "", ErrPasswordSurroundingWhitespace
+	}
 	if len(password) < 12 || len(password) > 1024 {
 		return "", errors.New("password must be between 12 and 1024 bytes")
 	}
@@ -38,6 +43,9 @@ func HashPassword(password string) (string, error) {
 }
 
 func VerifyPassword(encoded, password string) bool {
+	if strings.TrimSpace(password) != password {
+		return false
+	}
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 6 || parts[1] != "argon2id" || parts[2] != "v=19" {
 		return false

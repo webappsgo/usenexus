@@ -126,7 +126,7 @@ func TestSSLAPIReportsTheActiveAppCertificate(t *testing.T) {
 	app := newPreferenceTestApp(t)
 	configDir := t.TempDir()
 	app.ConfigPath = filepath.Join(configDir, "server.yml")
-	app.Config.Server.FQDN = "news.example.test"
+	app.Config.Server.FQDN = "news.example.com"
 	app.Config.Server.SSL.Enabled = true
 	app.Config.Server.SSL.LetsEncrypt.Enabled = true
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -197,7 +197,7 @@ func TestAdminServerCertificateRenewalFailureCreatesNotification(t *testing.T) {
 		}}
 	}
 	request := negotiatedTestRequest(http.MethodPost, "/api/v1/server/administration/ssl/renew", nil)
-	request.Host = app.Config.Server.FQDN
+	request.Host = "localhost"
 	request.Header.Set("Authorization", "Bearer "+token)
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)

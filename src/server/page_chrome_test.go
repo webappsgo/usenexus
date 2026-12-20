@@ -89,10 +89,11 @@ func TestPageChromeMiddlewareDoesNotAddSiteBannersToDebugPages(t *testing.T) {
 func TestPageChromeMiddlewareAddsAndOrdersSiteBanners(t *testing.T) {
 	cfg := config.Default()
 	cfg.Web.Announcements = config.WebAnnouncementsConfig{Enabled: true, Messages: []config.AnnouncementMessage{{ID: "maintenance", Type: "warning", Title: "Maintenance", Message: "Scheduled work", Dismissible: true}}}
-	app := &App{Config: cfg}
+	app := newPreferenceTestApp(t)
+	app.Config = cfg
 	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!doctype html><html><head></head><body><a class="skip-link" href="#main-content">Skip</a><a class="skip-link" href="#main-navigation">Skip navigation</a><input id="nav-toggle"><header class="site-header"></header><main><h1>Home</h1></main><footer class="site-footer"></footer></body></html>`))
+		_, _ = w.Write([]byte(`<!doctype html><html><head></head><body><a class="skip-link" href="#main-content">Skip</a><a class="skip-link" href="#navigation">Skip navigation</a><input id="nav-toggle"><header class="site-header"></header><main><h1>Home</h1></main><footer class="site-footer"></footer></body></html>`))
 	})
 	request := httptest.NewRequest(http.MethodGet, "/", nil)
 	request.Header.Set("Accept", "text/html")
@@ -101,7 +102,7 @@ func TestPageChromeMiddlewareAddsAndOrdersSiteBanners(t *testing.T) {
 	body := response.Body.String()
 	positions := []int{
 		strings.Index(body, `href="#main-content"`),
-		strings.Index(body, `href="#main-navigation"`),
+		strings.Index(body, `href="#navigation"`),
 		strings.Index(body, `class="site-banner site-banner-warning"`),
 		strings.Index(body, `class="banner-dock"`),
 		strings.Index(body, `id="nav-toggle"`),
@@ -139,7 +140,7 @@ func TestPageChromeMiddlewareAddsAndOrdersSiteBanners(t *testing.T) {
 			csrf = cookie.Value
 		}
 	}
-	if len(csrf) != 64 || !strings.Contains(body, `name="csrf_token" value="`+csrf+`"`) {
+	if len(csrf) < 100 || !strings.Contains(body, `name="csrf_token" value="`+csrf+`"`) || !app.validSignedCSRF(request.Context(), csrf) {
 		t.Fatalf("banner forms do not share the response CSRF cookie: cookie length=%d", len(csrf))
 	}
 }
@@ -148,7 +149,7 @@ func TestPageChromeMiddlewareKeepsConsentOffAdminAndPreferences(t *testing.T) {
 	app := &App{Config: config.Default()}
 	page := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
-		_, _ = w.Write([]byte(`<!doctype html><html><head></head><body><a href="#main-content">Skip</a><a href="#main-navigation">Skip navigation</a><main><h1>Page</h1></main></body></html>`))
+		_, _ = w.Write([]byte(`<!doctype html><html><head></head><body><a href="#main-content">Skip</a><a href="#navigation">Skip navigation</a><main><h1>Page</h1></main></body></html>`))
 	})
 	for _, path := range []string{"/server/administration/settings", "/server/preferences", "/server/preferences/sync"} {
 		request := httptest.NewRequest(http.MethodGet, path, nil)

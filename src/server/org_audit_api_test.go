@@ -109,7 +109,8 @@ func TestOrganizationAuditAPIRequiresOrgAdminAndSupportsOwnerRetention(t *testin
 		t.Fatal(err)
 	}
 	ownerToken := "audit-owner-session"
-	if err := data.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(ownerToken), CSRFHash: service.HashToken("owner-csrf"), UserID: owner.ID, ExpiresAt: now.Add(time.Hour)}); err != nil {
+	ownerCSRF := signedTestCSRF(t, data)
+	if err := data.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(ownerToken), CSRFHash: service.HashToken(ownerCSRF), UserID: owner.ID, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	outsiderToken := "audit-outsider-session"
@@ -152,16 +153,16 @@ func TestOrganizationAuditAPIRequiresOrgAdminAndSupportsOwnerRetention(t *testin
 	}
 	web := httptest.NewRequest(http.MethodGet, "/orgs/audit-team/security/audit/export", nil)
 	web.AddCookie(&http.Cookie{Name: userSessionCookie, Value: ownerToken})
-	web.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: "owner-csrf"})
+	web.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: ownerCSRF})
 	webResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(webResponse, web)
 	if webResponse.Code != http.StatusOK || !strings.Contains(webResponse.Body.String(), `action="/orgs/audit-team/security/audit/export"`) {
 		t.Fatalf("organization export page returned %d: %s", webResponse.Code, webResponse.Body.String())
 	}
-	web = httptest.NewRequest(http.MethodPost, "/orgs/audit-team/security/audit/export", strings.NewReader("format=json&csrf_token=owner-csrf"))
+	web = httptest.NewRequest(http.MethodPost, "/orgs/audit-team/security/audit/export", strings.NewReader("format=json&csrf_token="+ownerCSRF))
 	web.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	web.AddCookie(&http.Cookie{Name: userSessionCookie, Value: ownerToken})
-	web.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: "owner-csrf"})
+	web.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: ownerCSRF})
 	webResponse = httptest.NewRecorder()
 	app.Handler().ServeHTTP(webResponse, web)
 	if webResponse.Code != http.StatusSeeOther || !strings.Contains(webResponse.Header().Get("Location"), "?export=") {
@@ -169,7 +170,7 @@ func TestOrganizationAuditAPIRequiresOrgAdminAndSupportsOwnerRetention(t *testin
 	}
 	web = httptest.NewRequest(http.MethodGet, webResponse.Header().Get("Location"), nil)
 	web.AddCookie(&http.Cookie{Name: userSessionCookie, Value: ownerToken})
-	web.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: "owner-csrf"})
+	web.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: ownerCSRF})
 	webResponse = httptest.NewRecorder()
 	app.Handler().ServeHTTP(webResponse, web)
 	if webResponse.Code != http.StatusOK || !strings.Contains(webResponse.Body.String(), "Download JSON audit export") {

@@ -75,7 +75,7 @@ func TestAdminModerationPasswordResetAPIEmailsSingleUseLink(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/api/v1/server/administration/moderation/users/"+user.ID+"/password-reset", strings.NewReader(`{"reason":"User requested help with account access"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+token)
-	request.Host = "usenexus.example.test"
+	request.Host = "localhost"
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), `"sent":true`) || strings.Contains(response.Body.String(), user.Email) || strings.Contains(response.Body.String(), "/password/reset/") {
@@ -281,7 +281,7 @@ func TestAdminModerationMFAFormUsesTypedUsernameConfirmation(t *testing.T) {
 	if err := app.Store.EnableUserTOTP(ctx, user.ID, []byte("encrypted-totp"), []string{"recovery-hash"}); err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "mfa-admin-session", "mfa-admin-csrf"
+	sessionToken, csrf := "mfa-admin-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -289,7 +289,7 @@ func TestAdminModerationMFAFormUsesTypedUsernameConfirmation(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/moderation/users/"+user.ID+"/2fa/disable", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	request.SetPathValue("id", user.ID)
 	response := httptest.NewRecorder()
 	app.adminModerationUserMFAActionPage(response, request)

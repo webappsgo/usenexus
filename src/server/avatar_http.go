@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"crypto/md5"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"image"
@@ -83,7 +82,7 @@ func (a *App) userAvatarAPI(w http.ResponseWriter, r *http.Request) {
 			Type string `json:"type"`
 			URL  string `json:"url"`
 		}
-		if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request) != nil || request.Type != "gravatar" || strings.TrimSpace(request.URL) != "" {
+		if newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request) != nil || request.Type != "gravatar" || strings.TrimSpace(request.URL) != "" {
 			http.Error(w, "only Gravatar reset is supported; external avatar URLs are rejected", http.StatusUnprocessableEntity)
 			return
 		}
@@ -140,7 +139,7 @@ func (a *App) organizationAvatarAPI(w http.ResponseWriter, r *http.Request) {
 				Type string `json:"type"`
 				URL  string `json:"url"`
 			}
-			if json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request) != nil || request.Type != "gravatar" || strings.TrimSpace(request.URL) != "" {
+			if newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request) != nil || request.Type != "gravatar" || strings.TrimSpace(request.URL) != "" {
 				http.Error(w, "only Gravatar reset is supported; external avatar URLs are rejected", http.StatusUnprocessableEntity)
 				return
 			}

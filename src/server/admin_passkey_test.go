@@ -18,6 +18,7 @@ import (
 )
 
 func TestWebAuthnTrustsOnlyHTTPSOrLoopbackOrigins(t *testing.T) {
+	t.Setenv("DOMAIN", "auth.example.com")
 	app := &App{Config: config.Default()}
 	for _, test := range []struct {
 		name      string
@@ -27,7 +28,7 @@ func TestWebAuthnTrustsOnlyHTTPSOrLoopbackOrigins(t *testing.T) {
 		{name: "remote HTTP", url: "http://example.test", wantError: true},
 		{name: "localhost HTTP", url: "http://localhost:8080"},
 		{name: "loopback IP HTTP", url: "http://127.0.0.1:8080", wantError: true},
-		{name: "remote HTTPS", url: "https://auth.example.test"},
+		{name: "remote HTTPS", url: "https://auth.example.com"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			req := httptest.NewRequest("GET", test.url, nil)

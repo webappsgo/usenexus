@@ -23,9 +23,7 @@ import (
 	"text/tabwriter"
 	"time"
 
-	clientbanner "github.com/webappsgo/usenexus/src/client/banner"
 	"github.com/webappsgo/usenexus/src/client/tui"
-	commonbanner "github.com/webappsgo/usenexus/src/common/banner"
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/config"
 	"golang.org/x/term"
@@ -264,7 +262,7 @@ func run(args []string) error {
 		options := tui.Options{
 			Server: base, Token: credential, APIVersion: cfg.Server.APIVersion,
 			Timeout: time.Duration(cfg.Server.Timeout), Theme: cfg.TUI.Theme,
-			Lang: lang, BinaryName: name, Version: Version, OutputEmoji: cfg.Output.Emoji,
+			Lang: lang, BinaryName: name, Version: Version,
 			ColorOverride: colorOverride, ConfiguredColor: configuredColor,
 			Cluster: cfg.Server.Cluster, Retry: cfg.Server.Retry,
 			RetryDelay: time.Duration(cfg.Server.RetryDelay), Mouse: cfg.TUI.Mouse,
@@ -295,13 +293,6 @@ func run(args []string) error {
 				return saveCLIConfig(configPath, cfg)
 			}
 			return nil
-		}
-		bannerServer := base
-		if bannerServer == "" {
-			bannerServer = "(not configured)"
-		}
-		if err := commonbanner.PrintTo(os.Stdout, clientbanner.Build(name, Version, bannerServer, "", cfg.Output.Emoji, colorOverride, configuredColor)); err != nil {
-			return fmt.Errorf("write client startup banner: %w", err)
 		}
 		if mode == "gui" {
 			if !displayAvailable {
@@ -409,25 +400,8 @@ func run(args []string) error {
 		return &cliError{code, fmt.Errorf("server returned HTTP %d: %s", status, strings.TrimSpace(string(responseBody)))}
 	}
 	if command.progress {
-		var envelope struct {
-			Data struct {
-				DryRun     bool           `json:"dry_run"`
-				Imported   map[string]int `json:"imported"`
-				Planned    map[string]int `json:"planned"`
-				Duplicates int            `json:"duplicates"`
-				Skipped    int            `json:"skipped"`
-			} `json:"data"`
-		}
-		if err := json.Unmarshal(responseBody, &envelope); err == nil {
-			if envelope.Data.DryRun {
-				fmt.Fprintf(os.Stderr, "Import plan: %d groups, %d members, %d articles; no records changed.\n",
-					envelope.Data.Planned["groups"], envelope.Data.Planned["members"], envelope.Data.Planned["articles"])
-			} else {
-				fmt.Fprintf(os.Stderr, "Import complete: %d groups, %d members, %d articles imported; %d duplicates, %d skipped.\n",
-					envelope.Data.Imported["groups"], envelope.Data.Imported["members"], envelope.Data.Imported["articles"], envelope.Data.Duplicates, envelope.Data.Skipped)
-			}
-		} else {
-			fmt.Fprintln(os.Stderr, "Import complete.")
+		if err := writeImportProgress(os.Stderr, responseBody); err != nil {
+			return &cliError{1, fmt.Errorf("write import progress: %w", err)}
 		}
 	}
 	format := *outputFlag
@@ -438,6 +412,40 @@ func run(args []string) error {
 		format = cfg.Output.Format
 	}
 	return printResponse(responseBody, format)
+}
+
+func writeImportProgress(output io.Writer, responseBody []byte) error {
+	var envelope struct {
+		Data struct {
+			DryRun     bool           `json:"dry_run"`
+			Imported   map[string]int `json:"imported"`
+			Planned    map[string]int `json:"planned"`
+			Duplicates int            `json:"duplicates"`
+			Skipped    int            `json:"skipped"`
+			Warnings   []string       `json:"warnings"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal(responseBody, &envelope); err != nil {
+		_, writeErr := fmt.Fprintln(output, "Import complete.")
+		return writeErr
+	}
+	if envelope.Data.DryRun {
+		if _, err := fmt.Fprintf(output, "Import plan: %d groups, %d members, %d articles; no records changed.\n",
+			envelope.Data.Planned["groups"], envelope.Data.Planned["members"], envelope.Data.Planned["articles"]); err != nil {
+			return err
+		}
+	} else {
+		if _, err := fmt.Fprintf(output, "Import complete: %d groups, %d members, %d articles imported; %d duplicates, %d skipped.\n",
+			envelope.Data.Imported["groups"], envelope.Data.Imported["members"], envelope.Data.Imported["articles"], envelope.Data.Duplicates, envelope.Data.Skipped); err != nil {
+			return err
+		}
+	}
+	for _, warning := range envelope.Data.Warnings {
+		if _, err := fmt.Fprintf(output, "Warning: %s\n", warning); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func saveTUIDraft(configPath, route, method, body string) error {
@@ -1167,7 +1175,7 @@ func applyPeerCLIOptions(values map[string]any, options []string, allowClearPass
 			}
 			values[key] = boolean
 		case "password_file":
-			password, err := readProtectedToken(value)
+			password, err := readProtectedPassword(value)
 			if err != nil {
 				return fmt.Errorf("read peer password file: %w", err)
 			}
@@ -1306,6 +1314,25 @@ func readProtectedToken(path string) (string, error) {
 		return "", fmt.Errorf("read token file: %w", err)
 	}
 	return strings.TrimSpace(string(data)), nil
+}
+
+func readProtectedPassword(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("inspect password file: %w", err)
+	}
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0077 != 0 {
+		return "", fmt.Errorf("refusing insecure password file %s; set permissions to 0600", path)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return "", fmt.Errorf("read password file: %w", err)
+	}
+	password := string(data)
+	if strings.TrimSpace(password) != password {
+		return "", errors.New("password file must not contain leading or trailing whitespace")
+	}
+	return password, nil
 }
 
 func printUsage(name string, flags *flag.FlagSet, lang string) {

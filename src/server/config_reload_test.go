@@ -18,6 +18,62 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func TestChangedConfigSettingsUsesCanonicalOverlaySections(t *testing.T) {
+	current := config.Default()
+	candidate := current
+	candidate.Server.Tor.UseNetwork = !current.Server.Tor.UseNetwork
+	candidate.Server.I2P.Enabled = !current.Server.I2P.Enabled
+	changed := changedConfigSettings(current, candidate)
+	for _, expected := range []string{"tor.use_network", "i2p.enabled"} {
+		found := false
+		for _, setting := range changed {
+			if setting == expected {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("changed settings %v do not include canonical path %q", changed, expected)
+		}
+	}
+}
+
+func TestSMTPListenerSettingsRequireRestart(t *testing.T) {
+	for _, setting := range []string{
+		"smtp_in.enabled", "smtp_in.address", "smtp_in.port", "smtp_in.require_starttls", "smtp_in.auth_enabled", "smtp_in.max_connections",
+		"smtp_submission.enabled", "smtp_submission.address", "smtp_submission.port",
+		"smtps.enabled", "smtps.address", "smtps.port",
+	} {
+		if !requiresConfigRestart(setting) {
+			t.Errorf("listener setting %q does not require a restart", setting)
+		}
+	}
+	if requiresConfigRestart("server.branding.title") {
+		t.Fatal("live branding setting unexpectedly requires a restart")
+	}
+}
+
+func TestConfigReloadKeepsSMTPListenerSettingsUntilRestart(t *testing.T) {
+	initial := normalizedReloadTestConfig(t)
+	app := New(initial, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", nil)
+	path := filepath.Join(t.TempDir(), "server.yml")
+	candidate := initial
+	candidate.SMTPIn.Port++
+	candidate.SMTPSubmission.Port++
+	candidate.SMTPS.Port++
+	writeReloadConfig(t, path, candidate)
+	result, err := app.reloadConfiguration(context.Background(), path)
+	if err != nil {
+		t.Fatalf("reload listener config: %v", err)
+	}
+	if !result.PendingRestart || len(result.RestartReason) != 3 {
+		t.Fatalf("listener reload result = %+v, want three restart reasons", result)
+	}
+	active := app.configSnapshot()
+	if active.SMTPIn.Port != initial.SMTPIn.Port || active.SMTPSubmission.Port != initial.SMTPSubmission.Port || active.SMTPS.Port != initial.SMTPS.Port {
+		t.Fatalf("active SMTP ports changed before restart: %d/%d/%d", active.SMTPIn.Port, active.SMTPSubmission.Port, active.SMTPS.Port)
+	}
+}
+
 func TestConfigReloadAppliesLiveSettingsAndTracksRestartChanges(t *testing.T) {
 	initial := normalizedReloadTestConfig(t)
 	app := New(initial, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", nil)
@@ -119,7 +175,7 @@ func TestConfigSnapshotAndUpdatesAreSafeForConcurrentReaders(t *testing.T) {
 			for index := 0; index < iterations; index++ {
 				settings := app.configSnapshot()
 				_ = settings.Server.Branding.Title
-				for range settings.Server.Scheduler.Tasks {
+				for range settings.Scheduler.Tasks {
 					break
 				}
 			}
@@ -131,11 +187,11 @@ func TestConfigSnapshotAndUpdatesAreSafeForConcurrentReaders(t *testing.T) {
 		for index := 0; index < iterations; index++ {
 			app.updateConfig(func(settings *appConfig) {
 				settings.Server.Branding.Title = strings.Repeat("x", index%8+1)
-				tasks := make(map[string]config.SchedulerTaskConfig, len(settings.Server.Scheduler.Tasks)+1)
-				for id, task := range settings.Server.Scheduler.Tasks {
+				tasks := make(map[string]config.SchedulerTaskConfig, len(settings.Scheduler.Tasks)+1)
+				for id, task := range settings.Scheduler.Tasks {
 					tasks[id] = task
 				}
-				settings.Server.Scheduler.Tasks = tasks
+				settings.Scheduler.Tasks = tasks
 			})
 		}
 	}()
@@ -145,16 +201,16 @@ func TestConfigSnapshotAndUpdatesAreSafeForConcurrentReaders(t *testing.T) {
 func TestConfigSnapshotDeepCopiesMutableValues(t *testing.T) {
 	app := &App{Config: config.Default()}
 	app.updateConfig(func(cfg *appConfig) {
-		cfg.Server.Scheduler.Tasks["snapshot_test"] = config.SchedulerTaskConfig{Enabled: true}
+		cfg.Scheduler.Tasks["snapshot_test"] = config.SchedulerTaskConfig{Enabled: true}
 		cfg.Server.Metrics.DurationBuckets = []float64{1, 2}
 		cfg.Server.Metrics.Auth.Tokens = map[string]string{"test": "initial"}
 	})
 	snapshot := app.configSnapshot()
-	snapshot.Server.Scheduler.Tasks["snapshot_test"] = config.SchedulerTaskConfig{Enabled: false}
+	snapshot.Scheduler.Tasks["snapshot_test"] = config.SchedulerTaskConfig{Enabled: false}
 	snapshot.Server.Metrics.DurationBuckets[0] = 99
 	snapshot.Server.Metrics.Auth.Tokens["test"] = "changed"
 	current := app.configSnapshot()
-	if !current.Server.Scheduler.Tasks["snapshot_test"].Enabled || current.Server.Metrics.DurationBuckets[0] != 1 || current.Server.Metrics.Auth.Tokens["test"] != "initial" {
+	if !current.Scheduler.Tasks["snapshot_test"].Enabled || current.Server.Metrics.DurationBuckets[0] != 1 || current.Server.Metrics.Auth.Tokens["test"] != "initial" {
 		t.Fatalf("snapshot mutation changed live configuration: %+v", current.Server)
 	}
 }

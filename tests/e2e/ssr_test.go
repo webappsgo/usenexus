@@ -179,7 +179,8 @@ func startE2EServer() error {
 	if err := os.MkdirAll(filepath.Join(configDir, "server.d"), 0o700); err != nil {
 		return fmt.Errorf("create hermetic E2E configuration directory: %w", err)
 	}
-	serverConfig := fmt.Sprintf("server:\n  port: %d\n  users:\n    registration:\n      require_email_verification: true\n  geoip:\n    enabled: false\n  security:\n    blocklists:\n      enabled: false\n      auto_update: false\n  rate_limit:\n    read: {requests: 10000, window: 60}\n    write: {requests: 10000, window: 60}\n    health: {requests: 10000, window: 60}\n    global_burst: 20000\n  scheduler:\n    tasks:\n      blocklist_update: {enabled: false}\n      geoip_update: {enabled: false}\n      cve_update: {enabled: false}\n      update_check: {enabled: false}\n      public_ip_refresh: {enabled: false}\n", port)
+	serverConfig := fmt.Sprintf("server:\n  port: %d\n  users:\n    registration:\n      require_email_verification: true\n  geoip:\n    enabled: false\n  security:\n    blocklists:\n      enabled: false\n      auto_update: false\n  rate_limit:\n    read: {requests: 10000, window: 60}\n    write: {requests: 10000, window: 60}\n    health: {requests: 10000, window: 60}\n    global_burst: 20000\n", port)
+	serverConfig += "scheduler:\n  blocklist_update: {enabled: false}\n  geoip_update: {enabled: false}\n  cve_update: {enabled: false}\n  update_check: {enabled: false}\n  public_ip_refresh: {enabled: false}\n"
 	if err := os.WriteFile(filepath.Join(configDir, "server.d", "e2e.yml"), []byte(serverConfig), 0o600); err != nil {
 		return fmt.Errorf("write hermetic E2E server configuration: %w", err)
 	}
@@ -195,9 +196,6 @@ func startE2EServer() error {
 		"--backup", filepath.Join(root, "backup"),
 		"--address", "0.0.0.0",
 		"--port", fmt.Sprint(port),
-		"--nntp-port", "0",
-		"--nntps-port", "0",
-		"--smtp-port", "0",
 		"--debug",
 	}
 	if err := startE2EServerProcess(binary); err != nil {
@@ -220,6 +218,7 @@ func startE2EServerProcess(binary string) error {
 		return fmt.Errorf("find E2E server binary: %w", err)
 	}
 	suite.server = exec.Command(binary, suite.serverArgs...)
+	suite.server.Env = append(os.Environ(), "NNTP_PORT=0", "NNTPS_PORT=0", "SMTP_MX_PORT=0", "SMTP_SUBMISSION_PORT=0", "SMTP_SMTPS_PORT=0")
 	outputReader, outputWriter, err := os.Pipe()
 	if err != nil {
 		return fmt.Errorf("create E2E server output pipe: %w", err)

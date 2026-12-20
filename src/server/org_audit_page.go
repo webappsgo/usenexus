@@ -183,7 +183,7 @@ func organizationAuditFormDate(value string, end bool) (time.Time, error) {
 func (a *App) renderOrganizationAuditExportPage(w http.ResponseWriter, r *http.Request, principal organizationAuditPrincipal, message, problem string, status int) {
 	csrf := ""
 	if principal.isAdmin {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, principal.adminSess.CSRFHash) {
+		if cookie, err := r.Cookie(csrfCookieName); err == nil && service.CSRFMatches(cookie.Value, principal.adminSess.CSRFHash) {
 			csrf = cookie.Value
 		}
 	} else {

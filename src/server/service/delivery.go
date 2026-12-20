@@ -22,11 +22,12 @@ type DeliverySender interface {
 }
 
 type OutboundDeliveryWorker struct {
-	Store        *store.Store
-	Sender       DeliverySender
-	Logger       *slog.Logger
-	FQDN         string
-	PublicOrigin string
+	Store                  *store.Store
+	Sender                 DeliverySender
+	Logger                 *slog.Logger
+	FQDN                   string
+	PublicOrigin           string
+	OneClickUnsubscribeURL func(context.Context, string, string) (string, bool)
 }
 
 func (w *OutboundDeliveryWorker) Run(ctx context.Context) {
@@ -69,7 +70,8 @@ func (w *OutboundDeliveryWorker) DeliverBatch(ctx context.Context, limit int) (i
 		if formatErr != nil {
 			return processed, fmt.Errorf("format article delivery %s: %w", delivery.ID, formatErr)
 		}
-		message.Headers = mailingListHeaders(delivery.GroupName, w.FQDN, w.PublicOrigin, delivery.ReplyTo)
+		unsubscribeURL := w.oneClickURL(ctx, delivery.UserID, delivery.GroupID)
+		message.Headers = mailingListHeaders(delivery.GroupName, w.FQDN, w.PublicOrigin, delivery.ReplyTo, unsubscribeURL)
 		if err := w.Sender.Send(ctx, message); err != nil {
 			delay := time.Minute * time.Duration(math.Pow(2, float64(min(delivery.Attempts, 10))))
 			if delay > 24*time.Hour {
@@ -164,10 +166,11 @@ func (w *OutboundDeliveryWorker) DeliverDigestBatch(ctx context.Context, limit i
 		} else if delivery.ReplyTo != "" && delivery.ReplyTo != "original" {
 			replyTo = delivery.ReplyTo
 		}
+		unsubscribeURL := w.oneClickURL(ctx, delivery.UserID, delivery.GroupID)
 		message := EmailMessage{
 			To: delivery.To, Subject: delivery.HeaderPrefix + delivery.Group + " " + delivery.Window + " digest",
 			Text: plain.String(), HTML: rich.String(), ReplyTo: replyTo, Digest: digestArticles,
-			Headers: mailingListHeaders(delivery.Group, w.FQDN, w.PublicOrigin, delivery.ReplyTo),
+			Headers: mailingListHeaders(delivery.Group, w.FQDN, w.PublicOrigin, delivery.ReplyTo, unsubscribeURL),
 		}
 		if err := w.Sender.Send(ctx, message); err != nil {
 			delay := time.Minute * time.Duration(math.Pow(2, float64(min(delivery.Attempts, 10))))
@@ -189,7 +192,7 @@ func (w *OutboundDeliveryWorker) DeliverDigestBatch(ctx context.Context, limit i
 	return processed, nil
 }
 
-func mailingListHeaders(group, fqdn, publicOrigin, owner string) map[string]string {
+func mailingListHeaders(group, fqdn, publicOrigin, owner, unsubscribeURL string) map[string]string {
 	group = strings.TrimSpace(group)
 	fqdn = strings.TrimSpace(fqdn)
 	if group == "" || fqdn == "" {
@@ -218,7 +221,22 @@ func mailingListHeaders(group, fqdn, publicOrigin, owner string) map[string]stri
 	if origin, err := url.Parse(strings.TrimRight(strings.TrimSpace(publicOrigin), "/")); err == nil && origin.IsAbs() && origin.Host != "" && (origin.Scheme == "http" || origin.Scheme == "https") {
 		headers["List-Archive"] = "<" + origin.String() + "/groups/" + url.PathEscape(group) + "/articles>"
 	}
+	if parsed, err := url.Parse(unsubscribeURL); unsubscribeURL != "" && err == nil && parsed.Scheme == "https" && parsed.Host != "" && parsed.User == nil && parsed.RawQuery == "" && parsed.Fragment == "" {
+		headers["List-Unsubscribe"] += ", <" + parsed.String() + ">"
+		headers["List-Unsubscribe-Post"] = "List-Unsubscribe=One-Click"
+	}
 	return headers
+}
+
+func (w *OutboundDeliveryWorker) oneClickURL(ctx context.Context, userID, groupID string) string {
+	if w.OneClickUnsubscribeURL == nil || userID == "" || groupID == "" {
+		return ""
+	}
+	value, ok := w.OneClickUnsubscribeURL(ctx, userID, groupID)
+	if !ok {
+		return ""
+	}
+	return value
 }
 
 func (w *OutboundDeliveryWorker) logger() *slog.Logger {

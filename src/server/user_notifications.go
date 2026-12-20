@@ -59,7 +59,7 @@ func (a *App) userNotificationActionPage(w http.ResponseWriter, r *http.Request)
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	if err := parseLimitedForm(w, r, 4096); err != nil || !validUserConsentCSRF(r, session) {
+	if err := parseLimitedForm(w, r, 4096); err != nil || !a.validUserSessionCSRF(r, session) {
 		http.Error(w, "The notification form expired. Reload and try again.", http.StatusForbidden)
 		return
 	}

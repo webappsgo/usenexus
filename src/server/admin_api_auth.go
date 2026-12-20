@@ -26,7 +26,7 @@ func (a *App) adminAPIIdentity(r *http.Request) (store.Admin, store.AdminAPIToke
 			token, err := a.Store.AdminAPITokenByHash(r.Context(), service.HashToken(fields[1]), time.Now())
 			if err == nil && a.Store.TouchAdminAPIToken(r.Context(), token.TokenHash, time.Now()) == nil {
 				admin, err := a.Store.AdminByID(r.Context(), token.AdminID)
-				if err == nil && !admin.Disabled {
+				if err == nil && !admin.Disabled && !a.adminRecoveryPending(r.Context(), admin.ID) {
 					return admin, token, true
 				}
 			}
@@ -45,10 +45,11 @@ func (a *App) adminAPIIdentity(r *http.Request) (store.Admin, store.AdminAPIToke
 func (a *App) adminBearerAPIRequest(w http.ResponseWriter, r *http.Request, mutating bool) (store.Admin, bool) {
 	admin, token, ok := a.adminAPIIdentity(r)
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator bearer authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator bearer authentication is required.")
 		return store.Admin{}, false
 	}
 	if mutating && token.Scope == "read" {
+		setBearerInsufficientScopeChallenge(w)
 		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
 		return store.Admin{}, false
 	}
@@ -56,19 +57,16 @@ func (a *App) adminBearerAPIRequest(w http.ResponseWriter, r *http.Request, muta
 }
 
 func (a *App) adminAPIRequest(w http.ResponseWriter, r *http.Request, mutating bool) (store.Admin, bool) {
-	if session, admin, ok := a.currentAdmin(r); ok {
-		if mutating && !a.validSessionCSRF(r, session) {
-			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "Request verification failed.")
-			return store.Admin{}, false
-		}
+	if _, admin, ok := a.currentAdmin(r); ok {
 		return admin, true
 	}
 	admin, token, ok := a.adminAPIIdentity(r)
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator bearer authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator bearer authentication is required.")
 		return store.Admin{}, false
 	}
 	if mutating && token.Scope == "read" {
+		setBearerInsufficientScopeChallenge(w)
 		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
 		return store.Admin{}, false
 	}

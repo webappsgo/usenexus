@@ -21,6 +21,8 @@ func SaveBackupPassword(configPath, password string) error {
 	if _, err := Load(configPath); err != nil {
 		return fmt.Errorf("load backup encryption settings: %w", err)
 	}
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
 	secretPath := filepath.Join(filepath.Dir(configPath), "secrets.yml")
 	if err := secureExistingSecretsFile(secretPath); err != nil {
 		return err
@@ -36,20 +38,19 @@ func SaveBackupPassword(configPath, password string) error {
 	if len(document.Content) == 0 {
 		return errors.New("secrets.yml is empty")
 	}
-	secretServer := yamlMapNode(document.Content[0], "server")
-	if secretServer == nil {
-		return errors.New("server secrets are unavailable")
-	}
-	security := yamlMapNode(secretServer, "security")
+	security := canonicalSecretSection(document.Content[0], "security")
 	keyText := yamlMapValue(security, "encryption_key")
 	key, err := base64.StdEncoding.DecodeString(keyText)
 	if err != nil && keyText != "" {
 		key, err = base64.RawStdEncoding.DecodeString(keyText)
 	}
 	if err != nil || len(key) != 32 {
-		return errors.New("server.security.encryption_key is unavailable or invalid")
+		return errors.New("security.encryption_key is unavailable or invalid")
 	}
-	backup := ensureYAMLMapValue(secretServer, "backup")
+	backup := canonicalSecretSection(document.Content[0], "backup")
+	if backup == nil {
+		backup = ensureYAMLMapValue(document.Content[0], "backup")
+	}
 	if password == "" {
 		removeYAMLMapValue(backup, "encryption_password")
 	} else {
@@ -77,6 +78,8 @@ func SaveServerOperatorToken(configPath, token string) error {
 	if !validPrefixedToken(token, "adm_") {
 		return errors.New("server operator token is invalid")
 	}
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
 	secretPath := filepath.Join(filepath.Dir(configPath), "secrets.yml")
 	var document yaml.Node
 	data, err := os.ReadFile(secretPath)

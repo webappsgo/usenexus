@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/webappsgo/usenexus/src/audit"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 func (a *App) sessionLogout(w http.ResponseWriter, r *http.Request) {
@@ -30,8 +29,7 @@ func (a *App) sessionLogout(w http.ResponseWriter, r *http.Request) {
 		if !a.csrfRequired(r) {
 			userCSRFValid = true
 		} else {
-			_, err := r.Cookie(userCSRFCookie)
-			userCSRFValid = err == nil && a.validUserCSRF(r) && service.CSRFMatches(r.FormValue("csrf_token"), userSession.CSRFHash)
+			userCSRFValid = a.validUserSessionCSRF(r, userSession)
 		}
 	}
 	if !adminCSRFValid && !userCSRFValid {

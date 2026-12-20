@@ -20,23 +20,15 @@ import (
 )
 
 func (a *App) userSecurityPage(w http.ResponseWriter, r *http.Request) {
-	session, user, ok := a.currentUser(r)
+	_, user, ok := a.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	csrf := ""
-	if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
-	if csrf == "" {
-		var err error
-		csrf, err = service.NewSecret(32)
-		if err != nil {
-			a.internalError(w, r, err)
-			return
-		}
-		a.setUserCSRFCookie(w, r, csrf, session.ExpiresAt)
+	csrf, err := a.userFormCSRFToken(w, r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
 	}
 	secret, enabled, err := a.Store.UserTOTPSecret(r.Context(), user.ID)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
@@ -64,23 +56,15 @@ func (a *App) userSecurityPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) userRecoveryPage(w http.ResponseWriter, r *http.Request) {
-	session, user, ok := a.currentUser(r)
+	_, user, ok := a.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	csrf := ""
-	if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
-	if csrf == "" {
-		var err error
-		csrf, err = service.NewSecret(32)
-		if err != nil {
-			a.internalError(w, r, err)
-			return
-		}
-		a.setUserCSRFCookie(w, r, csrf, session.ExpiresAt)
+	csrf, err := a.userFormCSRFToken(w, r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
 	}
 	count, err := a.Store.UserRecoveryKeyCount(r.Context(), user.ID)
 	if err != nil {
@@ -103,30 +87,22 @@ func (a *App) userRecoveryPage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) userTOTPSetup(w http.ResponseWriter, r *http.Request) {
-	session, user, ok := a.currentUser(r)
+	_, user, ok := a.currentUser(r)
 	if !ok {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	csrf := ""
-	if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
-	if csrf == "" {
-		var err error
-		csrf, err = service.NewSecret(32)
-		if err != nil {
-			a.internalError(w, r, err)
-			return
-		}
-		a.setUserCSRFCookie(w, r, csrf, session.ExpiresAt)
+	csrf, err := a.userFormCSRFToken(w, r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
 	}
 	if r.Method == http.MethodGet {
 		body := `<section class="section-card" aria-labelledby="totp-password-heading"><h2 id="totp-password-heading">Set up an authenticator app</h2><form method="post" action="/users/security/2fa"><input type="hidden" name="csrf_token" value="` + template.HTMLEscapeString(csrf) + `"><label for="totp-password">Current password</label><input class="input" id="totp-password" name="password" type="password" autocomplete="current-password" required><button class="btn btn-primary" type="submit">Continue</button></form></section>`
 		a.userForm(w, r, userPageData{Title: "Set up two-factor authentication", CSRF: csrf, Body: template.HTML(body)}, http.StatusOK)
 		return
 	}
-	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096) != nil || !a.validUserCSRF(r) || !service.VerifyPassword(user.PasswordHash, r.FormValue("password")) {
+	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096, "password") != nil || !a.validUserCSRF(r) || !service.VerifyPassword(user.PasswordHash, r.FormValue("password")) {
 		http.Error(w, translateServerPageText(requestLanguage(r), "The password or security form is invalid. Reload and try again."), http.StatusForbidden)
 		return
 	}
@@ -167,7 +143,7 @@ func (a *App) userTOTPEnable(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, translateServerPageText(requestLanguage(r), "The authenticator code is invalid or setup expired. Start again."), http.StatusUnprocessableEntity)
 		return
 	}
-	encrypted, err := service.EncryptSecret(a.installationKey, []byte(pending.Secret))
+	encrypted, err := service.EncryptSecret(a.installationSecret(), []byte(pending.Secret))
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -189,7 +165,7 @@ func (a *App) userTOTPEnable(w http.ResponseWriter, r *http.Request) {
 	a.loginMu.Lock()
 	a.totpPending[key] = pending
 	a.loginMu.Unlock()
-	csrf := r.FormValue("csrf_token")
+	csrf := r.PostFormValue("csrf_token")
 	writeUserRecoveryCodes(a, w, r, csrf, keys, acknowledgementID)
 	_ = session
 }
@@ -247,7 +223,7 @@ func (a *App) userTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	if parseLimitedForm(w, r, 4096) != nil || !a.validUserCSRF(r) || !service.VerifyPassword(user.PasswordHash, r.FormValue("password")) {
+	if parseLimitedForm(w, r, 4096, "password") != nil || !a.validUserCSRF(r) || !service.VerifyPassword(user.PasswordHash, r.FormValue("password")) {
 		http.Error(w, translateServerPageText(requestLanguage(r), "The password or security form is invalid."), http.StatusForbidden)
 		return
 	}
@@ -256,7 +232,7 @@ func (a *App) userTOTPDisable(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	secret, err := service.DecryptSecret(a.installationKey, encrypted)
+	secret, _, err := a.decryptInstallationSecret(r.Context(), encrypted)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -290,7 +266,7 @@ func (a *App) userRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/server/auth/login", http.StatusSeeOther)
 		return
 	}
-	if parseLimitedForm(w, r, 4096) != nil || !a.validUserCSRF(r) || !service.VerifyPassword(user.PasswordHash, r.FormValue("password")) {
+	if parseLimitedForm(w, r, 4096, "password") != nil || !a.validUserCSRF(r) || !service.VerifyPassword(user.PasswordHash, r.FormValue("password")) {
 		http.Error(w, translateServerPageText(requestLanguage(r), "The password or security form is invalid."), http.StatusForbidden)
 		return
 	}
@@ -299,7 +275,7 @@ func (a *App) userRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, translateServerPageText(requestLanguage(r), "Authenticator setup is required before recovery keys can be regenerated."), http.StatusConflict)
 		return
 	}
-	secret, err := service.DecryptSecret(a.installationKey, encrypted)
+	secret, _, err := a.decryptInstallationSecret(r.Context(), encrypted)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -323,7 +299,7 @@ func (a *App) userRecoveryRegenerate(w http.ResponseWriter, r *http.Request) {
 	a.loginMu.Lock()
 	a.totpPending[key] = pending
 	a.loginMu.Unlock()
-	writeUserRecoveryCodes(a, w, r, r.FormValue("csrf_token"), keys, acknowledgementID)
+	writeUserRecoveryCodes(a, w, r, r.PostFormValue("csrf_token"), keys, acknowledgementID)
 }
 
 func writeUserRecoveryCodes(a *App, w http.ResponseWriter, r *http.Request, csrf string, keys []string, acknowledgementID string) {
@@ -346,7 +322,7 @@ func (a *App) verifyUserSecondFactor(ctx context.Context, userID, code string) (
 	if !enabled {
 		return false, nil
 	}
-	secret, err := service.DecryptSecret(a.installationKey, encrypted)
+	secret, _, err := a.decryptInstallationSecret(ctx, encrypted)
 	if err != nil {
 		return false, err
 	}
@@ -354,34 +330,26 @@ func (a *App) verifyUserSecondFactor(ctx context.Context, userID, code string) (
 }
 
 func (a *App) userSecurityAPIAuthorize(w http.ResponseWriter, r *http.Request) (store.UserSession, store.User, bool) {
-	header := strings.TrimSpace(r.Header.Get("Authorization"))
-	if strings.HasPrefix(header, "Bearer ") {
-		token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
-		if strings.HasPrefix(token, userTokenPrefix) {
-			apiToken, err := a.Store.UserAPITokenByHash(r.Context(), service.HashToken(token), time.Now())
-			if err != nil {
-				writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", translateServerPageText(requestLanguage(r), "Authentication is required."))
-				return store.UserSession{}, store.User{}, false
-			}
-			if r.Method != http.MethodGet && apiToken.Scope == "read" {
-				writeAPIError(w, http.StatusForbidden, "FORBIDDEN", translateServerPageText(requestLanguage(r), "This token does not allow changes."))
-				return store.UserSession{}, store.User{}, false
-			}
-		}
-	}
-	session, user, ok := a.currentUser(r)
-	if !ok || user.Suspended || !user.Verified {
+	fields := strings.Fields(r.Header.Get("Authorization"))
+	if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") || !strings.HasPrefix(fields[1], userTokenPrefix) {
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", translateServerPageText(requestLanguage(r), "Authentication is required."))
 		return store.UserSession{}, store.User{}, false
 	}
-	if cookie, err := r.Cookie(a.userSessionCookieName()); err == nil && r.Method != http.MethodGet {
-		csrf := r.Header.Get("X-CSRF-Token")
-		if csrf == "" || !service.CSRFMatches(csrf, session.CSRFHash) || !service.CSRFMatches(cookie.Value, session.TokenHash) {
-			writeAPIError(w, http.StatusForbidden, "CSRF_FAILED", translateServerPageText(requestLanguage(r), "The security request could not be verified."))
-			return store.UserSession{}, store.User{}, false
-		}
+	apiToken, err := a.Store.UserAPITokenByHash(r.Context(), service.HashToken(fields[1]), time.Now())
+	if err != nil {
+		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", translateServerPageText(requestLanguage(r), "Authentication is required."))
+		return store.UserSession{}, store.User{}, false
 	}
-	return session, user, true
+	if r.Method != http.MethodGet && apiToken.Scope == "read" {
+		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", translateServerPageText(requestLanguage(r), "This token does not allow changes."))
+		return store.UserSession{}, store.User{}, false
+	}
+	user, err := a.Store.UserByID(r.Context(), apiToken.UserID)
+	if err != nil || user.Suspended || !user.Verified {
+		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", translateServerPageText(requestLanguage(r), "Authentication is required."))
+		return store.UserSession{}, store.User{}, false
+	}
+	return store.UserSession{}, user, true
 }
 
 func (a *App) userSecurityTOTPAPI(w http.ResponseWriter, r *http.Request) {
@@ -408,7 +376,7 @@ func (a *App) userSecurityTOTPEnableAPI(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	var request struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 		Code     string `json:"code"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &request); err != nil {
@@ -445,7 +413,7 @@ func (a *App) userSecurityTOTPEnableAPI(w http.ResponseWriter, r *http.Request) 
 		writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", translateServerPageText(requestLanguage(r), "The authenticator code is invalid or setup expired."))
 		return
 	}
-	encrypted, err := service.EncryptSecret(a.installationKey, []byte(pending.Secret))
+	encrypted, err := service.EncryptSecret(a.installationSecret(), []byte(pending.Secret))
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -475,7 +443,7 @@ func (a *App) userSecurityTOTPDisableAPI(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var request struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 		Code     string `json:"code"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &request); err != nil || !service.VerifyPassword(user.PasswordHash, request.Password) {
@@ -487,7 +455,7 @@ func (a *App) userSecurityTOTPDisableAPI(w http.ResponseWriter, r *http.Request)
 		writeAPIError(w, http.StatusConflict, "CONFLICT", translateServerPageText(requestLanguage(r), "The authenticator is not enabled."))
 		return
 	}
-	secret, err := service.DecryptSecret(a.installationKey, encrypted)
+	secret, _, err := a.decryptInstallationSecret(r.Context(), encrypted)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -532,7 +500,7 @@ func (a *App) userSecurityRecoveryRegenerateAPI(w http.ResponseWriter, r *http.R
 		return
 	}
 	var request struct {
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 		Code     string `json:"code"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &request); err != nil || !service.VerifyPassword(user.PasswordHash, request.Password) {
@@ -544,7 +512,7 @@ func (a *App) userSecurityRecoveryRegenerateAPI(w http.ResponseWriter, r *http.R
 		writeAPIError(w, http.StatusConflict, "CONFLICT", translateServerPageText(requestLanguage(r), "Authenticator setup is required before recovery keys can be regenerated."))
 		return
 	}
-	secret, err := service.DecryptSecret(a.installationKey, encrypted)
+	secret, _, err := a.decryptInstallationSecret(r.Context(), encrypted)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -658,9 +626,9 @@ func (a *App) userPasswordAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var request struct {
-		CurrentPassword string `json:"current_password"`
-		Password        string `json:"password"`
-		PasswordConfirm string `json:"password_confirm"`
+		CurrentPassword string `json:"current_password" secret:"true"`
+		Password        string `json:"password" secret:"true"`
+		PasswordConfirm string `json:"password_confirm" secret:"true"`
 	}
 	if err := decodeAdminSecurityJSON(w, r, &request); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", translateServerPageText(requestLanguage(r), "Invalid password change request."))

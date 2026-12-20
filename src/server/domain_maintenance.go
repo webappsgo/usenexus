@@ -86,7 +86,7 @@ func schedulerStateID(task scheduledTask, nodeID string) string {
 func (a *App) schedulerTaskSettings(name string) (config.SchedulerTaskConfig, bool) {
 	a.schedulerConfigMu.RLock()
 	defer a.schedulerConfigMu.RUnlock()
-	settings, ok := a.configSnapshot().Server.Scheduler.Tasks[name]
+	settings, ok := a.configSnapshot().Scheduler.Tasks[name]
 	return config.NormalizeSchedulerTaskConfig(settings), ok
 }
 
@@ -166,13 +166,13 @@ func (a *App) RunScheduler(ctx context.Context) {
 	}
 	taskCtx, cancelTasks := context.WithCancel(context.Background())
 	defer cancelTasks()
-	location, err := time.LoadLocation(a.configSnapshot().Server.Scheduler.Timezone)
+	location, err := time.LoadLocation(a.configSnapshot().Scheduler.Timezone)
 	if err != nil {
 		location, err = time.LoadLocation("America/New_York")
 		if err != nil {
 			location = time.UTC
 		}
-		a.Logger.Warn("invalid server.scheduler.timezone; using default", "timezone", a.configSnapshot().Server.Scheduler.Timezone, "default", location.String())
+		a.Logger.Warn("invalid scheduler.timezone; using default", "timezone", a.configSnapshot().Scheduler.Timezone, "default", location.String())
 	}
 	tasks := map[string]scheduledTask{
 		"ssl_renewal":                {name: "ssl_renewal", typeID: "global", run: sslRenewalRun},
@@ -202,7 +202,7 @@ func (a *App) RunScheduler(ctx context.Context) {
 			if !a.emailConfigured() {
 				return nil
 			}
-			worker := service.OutboundDeliveryWorker{Store: a.Store, Sender: a.emailSenderSnapshot(), Logger: a.Logger, FQDN: a.configSnapshot().Server.FQDN, PublicOrigin: a.OutboundArchiveOrigin()}
+			worker := service.OutboundDeliveryWorker{Store: a.Store, Sender: a.emailSenderSnapshot(), Logger: a.Logger, FQDN: a.configSnapshot().Server.FQDN, PublicOrigin: a.OutboundArchiveOrigin(), OneClickUnsubscribeURL: a.OneClickUnsubscribeURL}
 			_, err := worker.DeliverDigestBatch(ctx, 25)
 			return err
 		}},
@@ -210,7 +210,7 @@ func (a *App) RunScheduler(ctx context.Context) {
 		"token_cleanup":   {name: "token_cleanup", typeID: "local", run: a.cleanupTokens},
 		"article_expiry":  {name: "article_expiry", typeID: "global", run: a.expireArticles},
 		"security_cleanup": {name: "security_cleanup", typeID: "local", run: func(ctx context.Context) error {
-			return errors.Join(a.cleanupSecurityReports(ctx), a.cleanupNotifications(ctx))
+			return errors.Join(a.cleanupSecurityReports(ctx), a.cleanupNotifications(ctx), a.Store.RetireEncryptionKeyRotation(ctx, time.Now()))
 		}},
 		"privacy_request_worker":  {name: "privacy_request_worker", typeID: "global", run: a.processUserDataRequests},
 		"privacy_request_cleanup": {name: "privacy_request_cleanup", typeID: "global", run: a.cleanupUserDataRequests},
@@ -245,7 +245,7 @@ func (a *App) RunScheduler(ctx context.Context) {
 	nextRuns := make(map[string]time.Time, len(tasks))
 	knownSchedules := make(map[string]string, len(tasks))
 	registered := make([]string, 0, len(tasks))
-	catchUpWindow, err := time.ParseDuration(a.configSnapshot().Server.Scheduler.CatchUpWindow)
+	catchUpWindow, err := time.ParseDuration(a.configSnapshot().Scheduler.CatchUpWindow)
 	if err != nil || catchUpWindow <= 0 {
 		catchUpWindow = time.Hour
 	}
@@ -338,7 +338,7 @@ func (a *App) RunScheduler(ctx context.Context) {
 			a.refreshScheduledTasks(ctx, location, tasks, nextRuns, knownSchedules)
 			continue
 		case <-changed:
-			updated, loadErr := time.LoadLocation(a.configSnapshot().Server.Scheduler.Timezone)
+			updated, loadErr := time.LoadLocation(a.configSnapshot().Scheduler.Timezone)
 			if loadErr == nil {
 				location = updated
 			}
@@ -799,7 +799,7 @@ func (a *App) monitorTLSCertificateExpiry(ctx context.Context) error {
 				failures = append(failures, fmt.Errorf("decode TLS certificate for %s: %w", domain.Domain, err))
 				continue
 			}
-			certificatePEM, err := service.DecryptSecret(a.installationKey, ciphertext)
+			certificatePEM, _, err := a.decryptInstallationSecret(ctx, ciphertext)
 			clear(ciphertext)
 			if err != nil {
 				failures = append(failures, fmt.Errorf("decrypt TLS certificate for %s: %w", domain.Domain, err))
@@ -811,7 +811,7 @@ func (a *App) monitorTLSCertificateExpiry(ctx context.Context) error {
 				failures = append(failures, fmt.Errorf("decode TLS private key for %s: %w", domain.Domain, err))
 				continue
 			}
-			privateKeyPEM, err := service.DecryptSecret(a.installationKey, keyCiphertext)
+			privateKeyPEM, _, err := a.decryptInstallationSecret(ctx, keyCiphertext)
 			clear(keyCiphertext)
 			if err != nil {
 				clear(certificatePEM)
@@ -890,7 +890,7 @@ func (a *App) enqueueOperationalWebhook(ctx context.Context, event, subject, bod
 		"role": "server", "event": event, "subject": subject, "body": body,
 		"severity": severity, "timestamp": time.Now().UTC().Truncate(time.Second).Format(time.RFC3339),
 		"project_name": "usenexus", "project_version": a.version,
-		"app_url": "https://" + a.configSnapshot().Server.FQDN,
+		"app_url": a.BuildURL(nil, "/"),
 	}
 	if err := a.Store.EnqueueWebhookEvent(ctx, event, payload); err != nil {
 		return fmt.Errorf("queue %s webhook event: %w", event, err)

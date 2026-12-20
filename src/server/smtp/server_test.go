@@ -2,6 +2,7 @@ package smtp
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/rand"
 	"crypto/rsa"
@@ -14,11 +15,15 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"net/mail"
+	"net/netip"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/webappsgo/usenexus/src/mailauth"
 	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
@@ -27,12 +32,16 @@ func TestSMTPReceivesAndInjectsListArticle(t *testing.T) {
 	server, database := newTestSMTPServer(t,
 		store.Group{Name: "comp.test", Description: "Test list", Visibility: "public", Posting: "open", NonMemberPolicy: "accept"},
 	)
+	server.InboundAuth = &mailauth.Checker{DNS: smtpTestDNS{
+		"remote.test":        {"v=spf1 ip4:192.0.2.1 -all"},
+		"_dmarc.remote.test": {"v=DMARC1; p=none; aspf=s"},
+	}}
 	var callbackSender, callbackMessageID string
 	var callbackGroups []string
 	server.OnArticle = func(_ context.Context, sender, messageID string, groups []string) {
 		callbackSender, callbackMessageID, callbackGroups = sender, messageID, groups
 	}
-	client := startTestSession(t, server)
+	client := startTestSessionAt(t, server, "192.0.2.1:25")
 	if got := client.command("EHLO mx.example.test"); !strings.Contains(got, "250 8BITMIME") {
 		t.Fatalf("EHLO response = %q", got)
 	}
@@ -45,7 +54,7 @@ func TestSMTPReceivesAndInjectsListArticle(t *testing.T) {
 	if got := client.command("DATA"); !strings.HasPrefix(got, "354 ") {
 		t.Fatalf("DATA response = %q", got)
 	}
-	message := "From: Sender <sender@remote.test>\r\nSubject: SMTP injected post\r\nMessage-ID: <smtp-1@remote.test>\r\n\r\nA message\r\n..dot-stuffed line\r\n.\r\n"
+	message := "From: Sender <sender@remote.test>\r\nSubject: SMTP injected post\r\nMessage-ID: <smtp-1@remote.test>\r\nAuthentication-Results: forged.example; spf=pass\r\n\r\nA message\r\n..dot-stuffed line\r\n.\r\n"
 	if _, err := client.connection.Write([]byte(message)); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +65,7 @@ func TestSMTPReceivesAndInjectsListArticle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if article.Group != "comp.test" || !strings.Contains(string(body), "Newsgroups: comp.test") || !strings.Contains(string(body), "Received:") || !strings.Contains(string(body), "\r\n.dot-stuffed line\r\n") {
+	if article.Group != "comp.test" || !strings.Contains(string(body), "Newsgroups: comp.test") || !strings.Contains(string(body), "Received:") || !strings.Contains(string(body), "Authentication-Results: example.test; spf=pass; dkim=none; dmarc=pass") || strings.Contains(string(body), "forged.example") || !strings.Contains(string(body), "\r\n.dot-stuffed line\r\n") {
 		t.Fatalf("stored article does not reflect the SMTP transaction: %+v\n%s", article, body)
 	}
 	if callbackSender != "sender@remote.test" || callbackMessageID != "<smtp-1@remote.test>" || len(callbackGroups) != 1 || callbackGroups[0] != "comp.test" {
@@ -71,6 +80,24 @@ func TestSMTPReceivesAndInjectsListArticle(t *testing.T) {
 	if got := client.command("QUIT"); !strings.HasPrefix(got, "221 ") {
 		t.Fatalf("QUIT response = %q", got)
 	}
+}
+
+type smtpTestDNS map[string][]string
+
+func (d smtpTestDNS) LookupTXT(_ context.Context, name string) ([]string, error) {
+	return d[name], nil
+}
+
+func (smtpTestDNS) LookupNetIP(context.Context, string, string) ([]netip.Addr, error) {
+	return nil, nil
+}
+
+func (smtpTestDNS) LookupMX(context.Context, string) ([]*net.MX, error) {
+	return nil, nil
+}
+
+func (smtpTestDNS) LookupAddr(context.Context, string) ([]string, error) {
+	return nil, nil
 }
 
 func TestAutoResponseSuppressionHeaders(t *testing.T) {
@@ -91,6 +118,91 @@ func TestAutoResponseSuppressionHeaders(t *testing.T) {
 		})
 	}
 }
+
+func TestTrustedPeerMatchesAddressAndCIDRWithoutTrustingForwardedData(t *testing.T) {
+	server := &Server{TrustedNetworks: []string{"192.0.2.10", "2001:db8:1::/48", "fe80::/10"}}
+	for _, test := range []struct {
+		remote string
+		want   bool
+	}{
+		{remote: "192.0.2.10:2525", want: true},
+		{remote: "192.0.2.11:2525"},
+		{remote: "[2001:db8:1::5]:2525", want: true},
+		{remote: "[fe80::5%eth0]:2525", want: true},
+		{remote: "198.51.100.8:2525"},
+		{remote: "not-an-ip"},
+	} {
+		t.Run(test.remote, func(t *testing.T) {
+			if got := server.isTrustedPeer(testAddr(test.remote)); got != test.want {
+				t.Fatalf("trusted peer for %q = %t; want %t", test.remote, got, test.want)
+			}
+		})
+	}
+}
+
+func TestRemoteAddressDropsIPv6Zone(t *testing.T) {
+	got := remoteAddress(testAddr("[fe80::5%eth0]:2525"))
+	want := netip.MustParseAddr("fe80::5")
+	if got != want {
+		t.Fatalf("remote address = %s; want unscoped %s", got, want)
+	}
+}
+
+func TestTrustedPeerBypassesMXAuthenticationOnlyForConfiguredPeer(t *testing.T) {
+	for _, test := range []struct {
+		name       string
+		remote     string
+		wantPrefix string
+	}{
+		{name: "trusted", remote: "192.0.2.9:25", wantPrefix: "250 "},
+		{name: "untrusted", remote: "198.51.100.9:25", wantPrefix: "530 "},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server, _ := newTestSMTPServer(t)
+			server.RequireAuth = true
+			server.TrustedNetworks = []string{"192.0.2.0/24"}
+			client := startTestSessionAt(t, server, test.remote)
+			if got := client.command("EHLO mx.example.test"); !strings.Contains(got, "250 8BITMIME") {
+				t.Fatalf("EHLO response = %q", got)
+			}
+			if got := client.command("MAIL FROM:<sender@remote.test>"); !strings.HasPrefix(got, test.wantPrefix) {
+				t.Fatalf("MAIL response = %q; want prefix %q", got, test.wantPrefix)
+			}
+		})
+	}
+}
+
+func TestTrustedUpstreamOnlyRejectsUnlistedSocketPeerBeforeGreeting(t *testing.T) {
+	server, _ := newTestSMTPServer(t)
+	server.TrustedOnly = true
+	server.TrustedNetworks = []string{"192.0.2.0/24"}
+	serverConnection, clientConnection := net.Pipe()
+	done := make(chan struct{})
+	go func() {
+		server.ServeConn(context.Background(), remoteAddrConn{Conn: serverConnection, remote: testNetAddr("198.51.100.9:25")})
+		close(done)
+	}()
+	line, err := bufio.NewReader(clientConnection).ReadString('\n')
+	if err != nil {
+		t.Fatalf("read rejection greeting: %v", err)
+	}
+	if !strings.HasPrefix(line, "550 5.7.1 ") {
+		t.Fatalf("unlisted peer greeting = %q", line)
+	}
+	_ = clientConnection.Close()
+	select {
+	case <-done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("SMTP server did not close rejected connection")
+	}
+}
+
+type testNetAddr string
+
+func (a testNetAddr) Network() string { return "tcp" }
+func (a testNetAddr) String() string  { return string(a) }
+
+func testAddr(value string) net.Addr { return testNetAddr(value) }
 
 func TestSMTPEnforcesTransactionAndRecipientRules(t *testing.T) {
 	server, _ := newTestSMTPServer(t,
@@ -146,6 +258,39 @@ func TestSMTPEnforcesTransactionAndRecipientRules(t *testing.T) {
 	}
 	if got := client.command("QUIT"); !strings.HasPrefix(got, "221 ") {
 		t.Fatalf("QUIT response = %q", got)
+	}
+}
+
+func TestSMTPReturnsTemporaryFailureWhenArticleStorageIsUnavailable(t *testing.T) {
+	server, _ := newTestSMTPServer(t,
+		store.Group{Name: "comp.temporary", Visibility: "public", Posting: "open", NonMemberPolicy: "accept"},
+	)
+	blockedSpool := filepath.Join(t.TempDir(), "spool-is-a-file")
+	if err := os.WriteFile(blockedSpool, []byte("not a directory"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	server.Articles.SpoolDir = blockedSpool
+	client := startTestSession(t, server)
+	if got := client.command("EHLO mx.example.test"); !strings.HasPrefix(got, "250-") {
+		t.Fatalf("EHLO response = %q", got)
+	}
+	for _, command := range []string{
+		"MAIL FROM:<sender@remote.test>",
+		"RCPT TO:<list+comp.temporary@example.test>",
+	} {
+		if got := client.command(command); !strings.HasPrefix(got, "250 ") {
+			t.Fatalf("%s response = %q", command, got)
+		}
+	}
+	if got := client.command("DATA"); !strings.HasPrefix(got, "354 ") {
+		t.Fatalf("DATA response = %q", got)
+	}
+	message := "From: Sender <sender@remote.test>\r\nSubject: Retry this post\r\nMessage-ID: <smtp-storage-failure@remote.test>\r\n\r\nBody\r\n.\r\n"
+	if _, err := client.connection.Write([]byte(message)); err != nil {
+		t.Fatal(err)
+	}
+	if got := client.response(); !strings.HasPrefix(got, "451 4.3.0 ") {
+		t.Fatalf("storage failure response = %q; want temporary 451", got)
 	}
 }
 
@@ -406,12 +551,16 @@ type smtpTestClient struct {
 }
 
 func startTestSession(t *testing.T, server *Server) *smtpTestClient {
+	return startTestSessionAt(t, server, "pipe")
+}
+
+func startTestSessionAt(t *testing.T, server *Server, remote string) *smtpTestClient {
 	t.Helper()
 	serverConnection, clientConnection := net.Pipe()
 	client := &smtpTestClient{t: t, connection: clientConnection, reader: bufio.NewReader(clientConnection)}
 	done := make(chan struct{})
 	go func() {
-		server.ServeConn(context.Background(), serverConnection)
+		server.ServeConn(context.Background(), remoteAddrConn{Conn: serverConnection, remote: testNetAddr(remote)})
 		close(done)
 	}()
 	t.Cleanup(func() {
@@ -427,6 +576,13 @@ func startTestSession(t *testing.T, server *Server) *smtpTestClient {
 	}
 	return client
 }
+
+type remoteAddrConn struct {
+	net.Conn
+	remote net.Addr
+}
+
+func (c remoteAddrConn) RemoteAddr() net.Addr { return c.remote }
 
 func (c *smtpTestClient) command(command string) string {
 	c.t.Helper()
@@ -527,6 +683,38 @@ func TestFirstBodyLineDecodesPlainTextEmailBodies(t *testing.T) {
 				t.Fatalf("firstBodyLine() = %q, want %q", got, testCase.want)
 			}
 		})
+	}
+}
+
+func TestMakeArticleReplacesSenderAuthenticationResults(t *testing.T) {
+	raw := []byte("From: sender@example.test\r\nSubject: test\r\nAuthentication-Results: forged.example; spf=pass\r\n\r\nbody\r\n")
+	result := &mailauth.Result{SPF: "fail", DKIM: "none", DMARC: "none"}
+	article, err := makeArticle(raw, []string{"comp.test"}, "news.example.test", "192.0.2.4:25", result)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := mail.ReadMessage(bytes.NewReader(article))
+	if err != nil {
+		t.Fatal(err)
+	}
+	authResults := message.Header["Authentication-Results"]
+	if len(authResults) != 1 || authResults[0] != "news.example.test; spf=fail; dkim=none; dmarc=none" {
+		t.Fatalf("Authentication-Results = %q, want one locally generated result", authResults)
+	}
+}
+
+func TestMakeArticleStripsUnverifiedAuthenticationResults(t *testing.T) {
+	raw := []byte("From: sender@example.test\r\nSubject: test\r\nAuthentication-Results: forged.example; spf=pass\r\n\r\nbody\r\n")
+	article, err := makeArticle(raw, []string{"comp.test"}, "news.example.test", "192.0.2.4:25", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	message, err := mail.ReadMessage(bytes.NewReader(article))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := message.Header["Authentication-Results"]; len(got) != 0 {
+		t.Fatalf("unverified Authentication-Results = %q, want none", got)
 	}
 }
 

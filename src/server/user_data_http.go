@@ -40,7 +40,7 @@ func (a *App) userDataExportPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodPost {
-		if parseLimitedForm(w, r, 16384) != nil || !a.validUserCSRF(r) || session.UserID != user.ID {
+		if parseLimitedForm(w, r, 16384, "password", "second_factor") != nil || !a.validUserCSRF(r) || session.UserID != user.ID {
 			http.Error(w, "The form expired. Reload and try again.", http.StatusForbidden)
 			return
 		}
@@ -111,17 +111,10 @@ func (a *App) userDataExportPage(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	csrf := ""
-	if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
-	if csrf == "" {
-		csrf, err = service.NewSecret(32)
-		if err != nil {
-			a.internalError(w, r, err)
-			return
-		}
-		a.setUserCSRFCookie(w, r, csrf, session.ExpiresAt)
+	csrf, err := a.userFormCSRFToken(w, r)
+	if err != nil {
+		a.internalError(w, r, err)
+		return
 	}
 	var body strings.Builder
 	fmt.Fprintf(&body, `<p>Exports are encrypted and expire seven days after readiness.</p><form method="post" action="/users/data/export"><input type="hidden" name="csrf_token" value="%s"><input type="hidden" name="request_type" value="export">`, template.HTMLEscapeString(csrf))
@@ -164,7 +157,7 @@ func (a *App) verifyUserDataProof(r *http.Request, user store.User) bool {
 		return false
 	}
 	if enabled {
-		decrypted, err := service.DecryptSecret(a.installationKey, secret)
+		decrypted, _, err := a.decryptInstallationSecret(r.Context(), secret)
 		if err != nil {
 			return false
 		}
@@ -192,11 +185,13 @@ func (a *App) verifyUserDataProof(r *http.Request, user store.User) bool {
 }
 
 func (a *App) userDataSessionFingerprint(r *http.Request, userID string) string {
+	fields := strings.Fields(r.Header.Get("Authorization"))
+	if len(fields) == 2 && strings.EqualFold(fields[0], "Bearer") && strings.HasPrefix(fields[1], userTokenPrefix) {
+		bearer := fields[1]
+		return service.HashToken("token:" + service.HashToken(bearer) + ":" + userID)
+	}
 	if cookie, err := r.Cookie(a.userSessionCookieName()); err == nil && cookie.Value != "" {
 		return service.HashToken("session:" + service.HashToken(cookie.Value) + ":" + userID)
-	}
-	if bearer := strings.TrimSpace(strings.TrimPrefix(r.Header.Get("Authorization"), "Bearer ")); bearer != "" {
-		return service.HashToken("token:" + service.HashToken(bearer) + ":" + userID)
 	}
 	return ""
 }
@@ -263,7 +258,7 @@ func (a *App) userDataStatusCapabilityPage(w http.ResponseWriter, r *http.Reques
 		http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 		return
 	}
-	csrf := ensurePreferenceCSRF(w, r)
+	csrf := ensurePreferenceCSRF(w, r, a)
 	body := `<p>Enter the one-time capability saved when you requested account deletion.</p><form method="post" action="/users/data/requests/` + template.HTMLEscapeString(requestID) + `/status"><input type="hidden" name="csrf_token" value="` + template.HTMLEscapeString(csrf) + `"><label for="status-capability">Status capability</label><input id="status-capability" name="capability" type="password" autocomplete="off" required><button type="submit">View deletion result</button></form>`
 	a.userForm(w, r, userPageData{Title: "Deletion request status", Body: template.HTML(body)}, http.StatusOK)
 }
@@ -304,7 +299,7 @@ func (a *App) userDataExportDownload(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	plaintext, err := service.DecryptSecret(a.installationKey, ciphertext)
+	plaintext, _, err := a.decryptInstallationSecret(r.Context(), ciphertext)
 	if err != nil {
 		a.internalError(w, r, err)
 		return
@@ -526,7 +521,7 @@ func (a *App) processUserDataExport(ctx context.Context, requestID string) error
 	if err != nil {
 		return a.retryUserDataRequest(ctx, request.ID, "EXPORT_GENERATION_FAILED", err)
 	}
-	ciphertext, err := service.EncryptSecret(a.installationKey, plaintext)
+	ciphertext, err := service.EncryptSecret(a.installationSecret(), plaintext)
 	if err != nil {
 		return a.retryUserDataRequest(ctx, request.ID, "EXPORT_ENCRYPTION_FAILED", err)
 	}

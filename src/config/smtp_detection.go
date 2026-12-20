@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"sort"
 	"strconv"
 
@@ -33,21 +32,17 @@ func SaveSMTPSettings(configPath, host string, port int, username, password, tls
 	}
 	document = *loaded
 	root := document.Content[0]
-	server := ensureYAMLMapValue(root, "server")
-	notifications := ensureYAMLMapValue(server, "notifications")
-	email := ensureYAMLMapValue(notifications, "email")
-	smtp := ensureYAMLMapValue(email, "smtp")
-	from := ensureYAMLMapValue(email, "from")
-	setYAMLScalar(smtp, "host", host, "!!str")
-	setYAMLScalar(smtp, "port", strconv.Itoa(port), "!!int")
-	setYAMLScalar(smtp, "username", username, "!!str")
+	notify := ensureYAMLMapValue(root, "notify")
+	email := ensureYAMLMapValue(notify, "email")
+	setYAMLScalar(email, "smtp_host", host, "!!str")
+	setYAMLScalar(email, "smtp_port", strconv.Itoa(port), "!!int")
+	setYAMLScalar(email, "smtp_username", username, "!!str")
 	if err := saveSMTPSecret(configPath, password); err != nil {
 		return err
 	}
-	removeYAMLMapValue(smtp, "password")
-	setYAMLScalar(smtp, "tls", tlsMode, "!!str")
-	setYAMLScalar(from, "name", fromName, "!!str")
-	setYAMLScalar(from, "email", fromEmail, "!!str")
+	setYAMLScalar(email, "smtp_tls", tlsMode, "!!str")
+	setYAMLScalar(email, "from_name", fromName, "!!str")
+	setYAMLScalar(email, "from_email", fromEmail, "!!str")
 	return saveAreaDocument(configPath, "notifications.yml", &document)
 }
 
@@ -148,29 +143,60 @@ func loadSMTPSecret(configPath string) (string, error) {
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		return "", fmt.Errorf("parse secrets configuration: %w", err)
 	}
-	return yamlPathValue(&document, "server", "notifications", "email", "smtp", "password"), nil
+	if value := yamlPathValue(&document, "notify", "email", "smtp_password"); value != "" {
+		return value, nil
+	}
+	if value := yamlPathValue(&document, "server", "notifications", "email", "smtp", "password"); value != "" {
+		return value, nil
+	}
+	return yamlPathValue(&document, "server", "email", "smtp", "password"), nil
 }
 
 func migrateSMTPSecret(configPath string, document *yaml.Node) (string, error) {
+	current, err := os.ReadFile(configPath)
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return "", fmt.Errorf("read SMTP configuration for secret migration: %w", err)
+	}
+	if err == nil {
+		var latest yaml.Node
+		if err := yaml.Unmarshal(current, &latest); err == nil && len(latest.Content) > 0 && latest.Content[0].Kind == yaml.MappingNode {
+			*document = latest
+		}
+	}
 	root := document.Content[0]
-	server := ensureYAMLMapValue(root, "server")
-	notifications := ensureYAMLMapValue(server, "notifications")
-	email := ensureYAMLMapValue(notifications, "email")
-	smtp := ensureYAMLMapValue(email, "smtp")
+	server := yamlMapNode(root, "server")
+	notifications := yamlMapNode(server, "notifications")
+	email := yamlMapNode(notifications, "email")
+	smtp := yamlMapNode(email, "smtp")
 	legacyPassword := yamlMapValue(smtp, "password")
+	notifyEmail := yamlMapNode(yamlMapNode(root, "notify"), "email")
+	configPassword := yamlMapValue(notifyEmail, "smtp_password")
 	secretPassword, err := loadSMTPSecret(configPath)
 	if err != nil {
 		return "", err
 	}
 	password := secretPassword
 	if password == "" {
+		password = configPassword
+	}
+	if password == "" {
 		password = legacyPassword
 	}
-	if legacyPassword != "" || password != secretPassword {
+	if legacyPassword != "" || configPassword != "" || password != secretPassword {
 		if err := saveSMTPSecret(configPath, password); err != nil {
 			return "", err
 		}
 		removeYAMLMapValue(smtp, "password")
+		removeYAMLMapValue(notifyEmail, "smtp_password")
+		if smtp != nil && len(smtp.Content) == 0 {
+			removeYAMLMapValue(email, "smtp")
+		}
+		if email != nil && len(email.Content) == 0 {
+			removeYAMLMapValue(notifications, "email")
+		}
+		if notifications != nil && len(notifications.Content) == 0 {
+			removeYAMLMapValue(server, "notifications")
+		}
 		if err := saveYAMLConfig(configPath, document); err != nil {
 			return "", err
 		}
@@ -201,14 +227,16 @@ func saveSMTPSecret(configPath, password string) error {
 		document.Content = []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}
 	}
 	root := document.Content[0]
-	server := ensureYAMLMapValue(root, "server")
-	notifications := ensureYAMLMapValue(server, "notifications")
-	email := ensureYAMLMapValue(notifications, "email")
-	smtp := ensureYAMLMapValue(email, "smtp")
+	notify := ensureYAMLMapValue(root, "notify")
+	email := ensureYAMLMapValue(notify, "email")
+	server := yamlMapNode(root, "server")
+	legacySMTP := yamlMapNode(yamlMapNode(yamlMapNode(server, "notifications"), "email"), "smtp")
+	removeYAMLMapValue(legacySMTP, "password")
+	removeYAMLMapValue(yamlMapNode(yamlMapNode(server, "email"), "smtp"), "password")
 	if password == "" {
-		removeYAMLMapValue(smtp, "password")
+		removeYAMLMapValue(email, "smtp_password")
 	} else {
-		setYAMLScalar(smtp, "password", password, "!!str")
+		setYAMLScalar(email, "smtp_password", password, "!!str")
 	}
 	return saveYAMLConfig(secretPath, &document)
 }
@@ -278,7 +306,21 @@ func removeYAMLMapValue(node *yaml.Node, key string) {
 	}
 }
 
-func saveYAMLConfig(configPath string, document *yaml.Node) (resultErr error) {
+func saveYAMLConfig(configPath string, document *yaml.Node) error {
+	return saveYAMLConfigWithSync(configPath, document, true)
+}
+
+func saveYAMLConfigLocally(configPath string, document *yaml.Node) error {
+	return saveYAMLConfigWithSync(configPath, document, false)
+}
+
+func saveYAMLConfigWithSync(configPath string, document *yaml.Node, syncSecrets bool) (resultErr error) {
+	if filepath.Base(configPath) != "secrets.yml" {
+		promoteCanonicalServerSections(document)
+		promoteCanonicalServerAuth(document)
+		promoteServerCSRF(document)
+	}
+	promoteDatabaseSettings(document)
 	var output bytes.Buffer
 	if filepath.Base(configPath) == "server.yml" {
 		if _, err := os.Lstat(configPath); errors.Is(err, os.ErrNotExist) {
@@ -295,11 +337,18 @@ func saveYAMLConfig(configPath string, document *yaml.Node) (resultErr error) {
 	if err := encoder.Close(); err != nil {
 		return fmt.Errorf("finish server configuration encoding: %w", err)
 	}
-	if runtime.GOOS == "windows" {
-		if err := os.WriteFile(configPath, output.Bytes(), 0600); err != nil {
-			return fmt.Errorf("save server configuration: %w", err)
+	if syncSecrets && filepath.Base(configPath) == "secrets.yml" {
+		if writer := sharedSecretWriter(configPath); writer != nil {
+			previous, err := os.ReadFile(configPath)
+			if errors.Is(err, os.ErrNotExist) {
+				previous = nil
+			} else if err != nil {
+				return fmt.Errorf("read current secrets.yml before synchronization: %w", err)
+			}
+			if err := writer(configPath, previous, output.Bytes()); err != nil {
+				return fmt.Errorf("persist secrets.yml to shared database: %w", err)
+			}
 		}
-		return nil
 	}
 	file, err := os.CreateTemp(filepath.Dir(configPath), ".server.yml-*")
 	if err != nil {

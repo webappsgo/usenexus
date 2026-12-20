@@ -160,7 +160,10 @@ func TestAdminLoginDashboardAndLogout(t *testing.T) {
 
 	loginPage := httptest.NewRecorder()
 	app.Handler().ServeHTTP(loginPage, negotiatedTestRequest(http.MethodGet, "/server/auth/login?admin=1", nil))
-	csrfCookie := findCookie(t, loginPage.Result().Cookies(), "usenexus_csrf")
+	if strings.Contains(loginPage.Body.String(), `Return to usenexus`) {
+		t.Fatal("login card contains a public-site link outside the shared chrome")
+	}
+	csrfCookie := findCookie(t, loginPage.Result().Cookies(), csrfCookieName)
 	csrfMatches := regexp.MustCompile(`name="csrf_token" value="([^"]+)"`).FindAllStringSubmatch(loginPage.Body.String(), -1)
 	if len(csrfMatches) == 0 || csrfCookie.Value != csrfMatches[len(csrfMatches)-1][1] {
 		t.Fatal("login form CSRF token does not match its cookie")
@@ -185,10 +188,11 @@ func TestAdminLoginDashboardAndLogout(t *testing.T) {
 		t.Fatalf("valid login returned %d: %s", loginResponse.Code, loginResponse.Body.String())
 	}
 	sessionCookie := findCookie(t, loginResponse.Result().Cookies(), "admin_session")
-	csrfCookie = findCookie(t, loginResponse.Result().Cookies(), "usenexus_csrf")
+	csrfCookie = findCookie(t, loginResponse.Result().Cookies(), csrfCookieName)
 	dashboard := httptest.NewRecorder()
 	dashboardRequest := negotiatedTestRequest(http.MethodGet, "/server/administration", nil)
 	dashboardRequest.AddCookie(sessionCookie)
+	dashboardRequest.AddCookie(csrfCookie)
 	app.Handler().ServeHTTP(dashboard, dashboardRequest)
 	if dashboard.Code != http.StatusOK || !strings.Contains(dashboard.Body.String(), "Server administration") {
 		t.Fatalf("admin dashboard returned %d: %s", dashboard.Code, dashboard.Body.String())
@@ -292,7 +296,7 @@ func TestHealthFrontendNegotiatesHTMLTextAndJSON(t *testing.T) {
 		}
 	})
 	cfg := config.Default()
-	cfg.Server.Healthz.Root.Enabled = true
+	cfg.Healthz.Root.Enabled = true
 	app := New(cfg, database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 	for _, test := range []struct {
 		path        string
@@ -932,7 +936,7 @@ func TestGroupDetailPrivacyAndMutationAuthentication(t *testing.T) {
 	}
 	request = negotiatedTestRequest(http.MethodPost, "/api/v1/groups", strings.NewReader(`{"name":"comp.created","description":"Created group","visibility":"public","posting_policy":"open","id":"forged"}`))
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	request.Header.Set("X-CSRF-Token", csrfToken)
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
@@ -941,7 +945,7 @@ func TestGroupDetailPrivacyAndMutationAuthentication(t *testing.T) {
 	}
 	request = negotiatedTestRequest(http.MethodPost, "/api/v1/groups", strings.NewReader(`{"name":"comp.created","description":"Created group","visibility":"public","posting_policy":"open"}`))
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	request.Header.Set("X-CSRF-Token", csrfToken)
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
@@ -950,7 +954,7 @@ func TestGroupDetailPrivacyAndMutationAuthentication(t *testing.T) {
 	}
 	request = negotiatedTestRequest(http.MethodPatch, "/api/v1/groups/comp.visible", strings.NewReader(`{"name":"comp.renamed","visibility":"private","peering_enabled":false}`))
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	request.Header.Set("X-CSRF-Token", csrfToken)
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
@@ -959,7 +963,7 @@ func TestGroupDetailPrivacyAndMutationAuthentication(t *testing.T) {
 	}
 	request = negotiatedTestRequest(http.MethodDelete, "/api/v1/groups/comp.renamed", nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	request.Header.Set("X-CSRF-Token", csrfToken)
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
@@ -986,14 +990,14 @@ func TestUserPrivacySettingsSSRAndAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrfToken := "privacy-session-token", "privacy-csrf-token"
+	sessionToken, csrfToken := "privacy-session-token", signedTestCSRF(t, database)
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: articleservice.HashToken(sessionToken), CSRFHash: articleservice.HashToken(csrfToken), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	app := New(config.Default(), database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 	get := negotiatedTestRequest(http.MethodGet, "/users/settings/privacy", nil)
 	get.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	get.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, get)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `name="visibility" value="public" checked="checked"`) || !strings.Contains(page.Body.String(), `name="show_activity" value="on" checked="checked"`) {
@@ -1003,7 +1007,7 @@ func TestUserPrivacySettingsSSRAndAPI(t *testing.T) {
 	post := negotiatedTestRequest(http.MethodPost, "/users/settings/privacy", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	updated := httptest.NewRecorder()
 	app.Handler().ServeHTTP(updated, post)
 	if updated.Code != http.StatusSeeOther {
@@ -1095,7 +1099,7 @@ func TestUserPrivacySettingsSSRAndAPI(t *testing.T) {
 	for _, path := range []string{"/users/settings", "/users/settings/notifications", "/users/settings/appearance"} {
 		request = negotiatedTestRequest(http.MethodGet, path, nil)
 		request.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-		request.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 		response = httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "<form") {
@@ -1129,7 +1133,8 @@ func TestOrganizationAPIVisibilityAndMembership(t *testing.T) {
 		t.Fatal(err)
 	}
 	token := "organization-api-session"
-	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: articleservice.HashToken(token), CSRFHash: articleservice.HashToken("csrf"), UserID: owner.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	csrf := signedTestCSRF(t, database)
+	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: articleservice.HashToken(token), CSRFHash: articleservice.HashToken(csrf), UserID: owner.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	memberToken := "organization-member-session"
@@ -1242,11 +1247,11 @@ func TestOrganizationAPIVisibilityAndMembership(t *testing.T) {
 			t.Fatalf("organization SSR GET %s returned %d: %s", path, response.Code, response.Body.String())
 		}
 	}
-	preferencesForm := url.Values{"csrf_token": {"csrf"}, "show_members": {"on"}, "show_activity": {"on"}, "notify_member_joined": {"on"}, "notify_member_left": {"on"}, "notify_role_changed": {"on"}, "notify_token_activity": {"on"}, "notify_activity_summary": {"on"}, "notify_billing": {"on"}}
+	preferencesForm := url.Values{"csrf_token": {csrf}, "show_members": {"on"}, "show_activity": {"on"}, "notify_member_joined": {"on"}, "notify_member_left": {"on"}, "notify_role_changed": {"on"}, "notify_token_activity": {"on"}, "notify_activity_summary": {"on"}, "notify_billing": {"on"}}
 	request = negotiatedTestRequest(http.MethodPost, "/orgs/news-team/email", strings.NewReader(preferencesForm.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: "user_session", Value: token})
-	request.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: "csrf"})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther {
@@ -1313,7 +1318,7 @@ func TestOrganizationCreationModesAndInvites(t *testing.T) {
 	adminApp := New(cfg, database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
 	request = negotiatedTestRequest(http.MethodPost, "/api/v1/server/administration/orgs", strings.NewReader(`{"slug":"admin-team","name":"Admin team","owner_username":"policy-owner"}`))
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: adminToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: adminCSRF})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: adminCSRF})
 	request.Header.Set("X-CSRF-Token", adminCSRF)
 	response = httptest.NewRecorder()
 	adminApp.Handler().ServeHTTP(response, request)

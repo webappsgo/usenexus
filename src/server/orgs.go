@@ -2,7 +2,6 @@ package server
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -76,7 +75,7 @@ func (a *App) organizationCreatePage(w http.ResponseWriter, r *http.Request) {
 	}
 	csrf := ""
 	if mode == "admin_only" {
-		csrf = ensurePreferenceCSRF(w, r)
+		csrf = ensurePreferenceCSRF(w, r, a)
 	}
 	if r.Method == http.MethodGet {
 		if mode == "admin_only" {
@@ -357,8 +356,9 @@ func (a *App) requestOrganizationEmailChange(r *http.Request, org store.Organiza
 	if err := a.Store.RequestOrganizationEmail(r.Context(), org.ID, email, tokenHash, expiresAt); err != nil {
 		return err
 	}
-	link := a.publicURL(r, "/orgs/"+url.PathEscape(org.Slug)+"/email/verify/"+url.PathEscape(token))
-	if link == "" {
+	link, absolute := a.BuildAbsoluteURL(r, "/orgs/"+url.PathEscape(org.Slug)+"/email/verify/"+url.PathEscape(token))
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "organization email verification")
 		_ = a.Store.ClearPendingOrganizationEmail(r.Context(), org.ID, tokenHash)
 		return errors.New("public organization email verification URL is unavailable")
 	}
@@ -378,15 +378,12 @@ func (a *App) organizationEmailVerifyPage(w http.ResponseWriter, r *http.Request
 		return
 	}
 	if r.Method == http.MethodGet {
-		if _, cookieErr := r.Cookie(userCSRFCookie); cookieErr != nil {
-			csrf, secretErr := service.NewSecret(32)
-			if secretErr != nil {
-				a.internalError(w, r, secretErr)
-				return
-			}
-			a.setUserCSRFCookie(w, r, csrf, time.Now().Add(30*time.Minute))
+		csrf := a.issueCSRFToken(w, r)
+		if csrf == "" {
+			a.internalError(w, r, errors.New("CSRF token could not be issued"))
+			return
 		}
-		body := `<section class="section-card" aria-labelledby="confirm-organization-email-heading"><h2 id="confirm-organization-email-heading">Confirm organization email</h2><p>Confirm this email address for ` + template.HTMLEscapeString(org.Name) + `.</p><form method="post" action="/orgs/` + template.HTMLEscapeString(org.Slug) + `/email/verify/` + template.HTMLEscapeString(chi.URLParam(r, "token")) + `"><input type="hidden" name="csrf_token" value="` + template.HTMLEscapeString(userCSRF(r)) + `"><button class="btn btn-primary" type="submit">Confirm email</button></form></section>`
+		body := `<section class="section-card" aria-labelledby="confirm-organization-email-heading"><h2 id="confirm-organization-email-heading">Confirm organization email</h2><p>Confirm this email address for ` + template.HTMLEscapeString(org.Name) + `.</p><form method="post" action="/orgs/` + template.HTMLEscapeString(org.Slug) + `/email/verify/` + template.HTMLEscapeString(chi.URLParam(r, "token")) + `"><input type="hidden" name="csrf_token" value="` + template.HTMLEscapeString(csrf) + `"><button class="btn btn-primary" type="submit">Confirm email</button></form></section>`
 		a.userForm(w, r, userPageData{Title: "Confirm organization email", Body: template.HTML(body)}, http.StatusOK)
 		return
 	}
@@ -413,7 +410,7 @@ func (a *App) organizationTransferPage(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Only the organization owner can transfer ownership.", http.StatusForbidden)
 		return
 	}
-	if err := parseLimitedForm(w, r, 4096); err != nil || !a.userPostCSRF(r) {
+	if err := parseLimitedForm(w, r, 4096, "current_password"); err != nil || !a.userPostCSRF(r) {
 		http.Error(w, "The form expired.", http.StatusForbidden)
 		return
 	}
@@ -434,11 +431,7 @@ func (a *App) organizationCreationInvitePage(w http.ResponseWriter, r *http.Requ
 		http.Redirect(w, r, "/server/auth/login?admin=1", http.StatusSeeOther)
 		return
 	}
-	csrfCookie, _ := r.Cookie("usenexus_csrf")
-	csrf := ""
-	if csrfCookie != nil && service.CSRFMatches(csrfCookie.Value, session.CSRFHash) {
-		csrf = csrfCookie.Value
-	}
+	csrf := a.adminCSRFCookie(w, r, session)
 	message := ""
 	if r.Method == http.MethodPost {
 		if err := parseLimitedForm(w, r, 2048); err != nil || !a.validSessionCSRF(r, session) {
@@ -464,20 +457,16 @@ func (a *App) organizationCreationInvitePage(w http.ResponseWriter, r *http.Requ
 }
 
 func (a *App) organizationCreationInviteAPI(w http.ResponseWriter, r *http.Request) {
-	session, admin, ok := a.currentAdmin(r)
+	_, admin, ok := a.currentAdmin(r)
 	if !ok {
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Server administrator authentication is required.")
-		return
-	}
-	if !a.validSessionCSRF(r, session) {
-		writeAPIError(w, http.StatusForbidden, "CSRF_INVALID", "A valid administrator CSRF token is required.")
 		return
 	}
 	var input struct {
 		ExpiresInHours int `json:"expires_in_hours"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 1024)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid invite request.")
@@ -636,6 +625,12 @@ func (a *App) organizationInvitePage(w http.ResponseWriter, r *http.Request) {
 				a.internalError(w, r, err)
 				return
 			}
+			acceptURL, absolute := a.BuildAbsoluteURL(r, "/orgs/invite/accept/"+url.PathEscape(token))
+			if !absolute {
+				a.warnMissingPublicOrigin(r, "organization invitation email")
+				a.userForm(w, r, userPageData{Title: "Invite organization member", Message: "A public server address is required for invitations."}, http.StatusServiceUnavailable)
+				return
+			}
 			expiresAt := time.Now().UTC().Add(7 * 24 * time.Hour)
 			hash := service.HashToken(token)
 			invite, err := a.Store.CreateOrganizationInvite(r.Context(), org.ID, user.ID, email, role, hash, expiresAt)
@@ -646,7 +641,6 @@ func (a *App) organizationInvitePage(w http.ResponseWriter, r *http.Request) {
 					message, status = "The invitation could not be created.", http.StatusUnprocessableEntity
 				}
 			} else {
-				acceptURL := a.BuildURL(r, "/orgs/invite/accept/"+url.PathEscape(token))
 				mailMessage := service.EmailMessage{To: email, Subject: "Invitation to join " + org.Name, Text: fmt.Sprintf("You were invited to join %s as an organization %s.\n\nReview and accept the invitation: %s\n\nThis invitation expires %s.\n", org.Name, role, acceptURL, expiresAt.Format(time.RFC3339))}
 				if err := a.sendEmail(r.Context(), mailMessage); err != nil {
 					_ = a.Store.DeleteOrganizationInviteByTokenHash(r.Context(), hash)
@@ -693,7 +687,7 @@ func (a *App) organizationMemberAction(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Organization owner or admin access is required.", http.StatusForbidden)
 		return
 	}
-	if err := parseLimitedForm(w, r, 4096); err != nil || !a.userPostCSRF(r) {
+	if err := parseLimitedForm(w, r, 4096, "current_password"); err != nil || !a.userPostCSRF(r) {
 		http.Error(w, "The form expired.", http.StatusForbidden)
 		return
 	}
@@ -767,13 +761,9 @@ func (a *App) createOrganizationAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	_, user, userOK := a.currentUser(r)
-	adminSession, _, adminOK := a.currentAdmin(r)
+	_, _, adminOK := a.currentAdmin(r)
 	if (mode == "admin_only" && !adminOK) || (mode != "admin_only" && !userOK) {
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Authentication is required.")
-		return
-	}
-	if mode == "admin_only" && !a.validSessionCSRF(r, adminSession) {
-		writeAPIError(w, http.StatusForbidden, "CSRF_INVALID", "A valid administrator CSRF token is required.")
 		return
 	}
 	var input struct {
@@ -787,7 +777,7 @@ func (a *App) createOrganizationAPI(w http.ResponseWriter, r *http.Request) {
 		OwnerUsername  string `json:"owner_username"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid organization request.")
@@ -875,7 +865,7 @@ func (a *App) organizationSettingsAPI(w http.ResponseWriter, r *http.Request) {
 		Require2FA        *bool  `json:"require_2fa"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid organization settings.")
@@ -958,7 +948,7 @@ func (a *App) organizationMembersAPI(w http.ResponseWriter, r *http.Request) {
 		Role     string `json:"role"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid member request.")
@@ -1030,7 +1020,7 @@ func (a *App) organizationMemberAPI(w http.ResponseWriter, r *http.Request) {
 		var input struct {
 			Role string `json:"role"`
 		}
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024))
+		decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 1024))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&input); err != nil {
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A member role is required.")
@@ -1099,7 +1089,7 @@ func (a *App) organizationEmailAPI(w http.ResponseWriter, r *http.Request) {
 		Email string `json:"email"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid organization email request.")
@@ -1156,7 +1146,7 @@ func (a *App) organizationEmailPreferencesAPI(w http.ResponseWriter, r *http.Req
 		NotifyBilling         *bool `json:"notify_billing"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil || input.UseOwnerEmail == nil || input.NotifyNewMember == nil || input.NotifyMemberLeave == nil || input.NotifyRoleChange == nil || input.NotifyTokenActivity == nil || input.NotifyActivitySummary == nil || input.NotifyBilling == nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "All seven organization notification preferences must be boolean values.")
@@ -1234,10 +1224,10 @@ func (a *App) organizationTransferAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	var input struct {
 		UserID   string `json:"user_id"`
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil || input.UserID == "" || !service.VerifyPassword(user.PasswordHash, input.Password) {
 		writeAPIError(w, http.StatusBadRequest, "VALIDATION_FAILED", "Ownership transfer confirmation is invalid.")

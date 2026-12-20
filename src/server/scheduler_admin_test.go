@@ -37,7 +37,7 @@ func TestSchedulerAdminPagesAndAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrfToken = "scheduler-session", "scheduler-csrf"
+	sessionToken, csrfToken := "scheduler-session", signedTestCSRF(t, database)
 	if err := database.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -48,10 +48,10 @@ func TestSchedulerAdminPagesAndAPI(t *testing.T) {
 
 	request := negotiatedTestRequest(http.MethodGet, "/server/administration/scheduler", nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
-	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "GeoIP Update") || !strings.Contains(response.Body.String(), "Scheduled tasks") || !strings.Contains(response.Body.String(), `name="csrf_token" value="scheduler-csrf"`) {
+	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "GeoIP Update") || !strings.Contains(response.Body.String(), "Scheduled tasks") || !strings.Contains(response.Body.String(), `name="csrf_token" value="`+csrfToken+`"`) {
 		t.Fatalf("scheduler page returned %d: %s", response.Code, response.Body.String())
 	}
 	for _, markup := range []string{
@@ -65,7 +65,7 @@ func TestSchedulerAdminPagesAndAPI(t *testing.T) {
 
 	request = negotiatedTestRequest(http.MethodGet, "/server/administration/scheduler/geoip_update", nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "Recent history: geoip_update") || !strings.Contains(response.Body.String(), `name="schedule"`) || !strings.Contains(response.Body.String(), `name="action" value="schedule"`) {
@@ -107,7 +107,7 @@ func TestSchedulerAdminPagesAndAPI(t *testing.T) {
 	}
 
 	configPath := filepath.Join(t.TempDir(), "server.yml")
-	if err := os.WriteFile(configPath, []byte("server:\n  scheduler: {}\n"), 0600); err != nil {
+	if err := os.WriteFile(configPath, []byte("scheduler: {}\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	app.SetSMTPConfigPath(configPath)
@@ -116,7 +116,7 @@ func TestSchedulerAdminPagesAndAPI(t *testing.T) {
 	patchRequest.Header.Set("Content-Type", "application/json")
 	patchRequest.Header.Set("X-CSRF-Token", csrfToken)
 	patchRequest.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	patchRequest.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	patchRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, patchRequest)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `"schedule":"@every 30m"`) {
@@ -130,7 +130,7 @@ func TestSchedulerAdminPagesAndAPI(t *testing.T) {
 	pageUpdate := negotiatedTestRequest(http.MethodPost, "/server/administration/scheduler/geoip_update", strings.NewReader(form.Encode()))
 	pageUpdate.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	pageUpdate.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	pageUpdate.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	pageUpdate.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, pageUpdate)
 	if response.Code != http.StatusSeeOther {

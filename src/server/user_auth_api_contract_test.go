@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -11,6 +12,26 @@ import (
 	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
+
+func TestVerifiedRegistrationRequiresAbsoluteOriginBeforeCreatingAccount(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
+	app := newPreferenceTestApp(t)
+	app.Config.Users.RequireEmailVerification = true
+	app.Config.Users.Registration.RequireEmailVerification = true
+	app.setEmailSender(&passwordResetTestEmailSender{})
+	request := negotiatedTestRequest(http.MethodPost, "/api/v1/server/auth/register", strings.NewReader(`{"username":"originless-user","email":"originless@example.test","password":"CorrectHorseBattery9"}`))
+	request.Host = "localhost"
+	request.Header.Set("Content-Type", "application/json")
+	response := httptest.NewRecorder()
+	app.Handler().ServeHTTP(response, request)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("registration response = %d: %s", response.Code, response.Body.String())
+	}
+	if _, err := app.Store.UserByUsername(context.Background(), "originless-user"); err == nil {
+		t.Fatal("registration created an account without an absolute verification origin")
+	}
+}
 
 func TestUserAuthAPIRegistrationResetActivationAndInviteContracts(t *testing.T) {
 	app := newPreferenceTestApp(t)

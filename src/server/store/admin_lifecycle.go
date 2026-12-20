@@ -11,6 +11,16 @@ var ErrPrimaryAdmin = errors.New("primary administrator cannot be deleted")
 var ErrLastActiveAdmin = errors.New("cannot disable the final active administrator")
 var ErrAdminSessionRevocationPending = errors.New("administrator session revocation is pending")
 
+func (s *Store) DeleteAdminSessions(ctx context.Context, id string) error {
+	if id == "" {
+		return errors.New("administrator ID is required")
+	}
+	return s.Write(ctx, ServerOwner, func(ctx context.Context, tx WriteTx) error {
+		_, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM admin_sessions WHERE admin_id = ?`), id)
+		return err
+	})
+}
+
 func (s *Store) SetAdminDisabled(ctx context.Context, id string, disabled bool) (bool, int64, error) {
 	if id == "" {
 		return false, 0, sql.ErrNoRows

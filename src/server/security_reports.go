@@ -41,7 +41,7 @@ func (a *App) issueContactToken(now time.Time, purpose string) (string, error) {
 	}
 	issued := strconv.FormatInt(now.Unix(), 10)
 	nonceText := hex.EncodeToString(nonce)
-	mac := hmac.New(sha256.New, a.installationKey)
+	mac := hmac.New(sha256.New, a.installationSecret())
 	_, _ = mac.Write([]byte(purpose + "|" + issued + "|" + nonceText))
 	return issued + "." + nonceText + "." + hex.EncodeToString(mac.Sum(nil)), nil
 }
@@ -52,7 +52,7 @@ func (a *App) validateContactToken(token, purpose string, now time.Time, minAge,
 
 func (a *App) validateContactTokenReason(token, purpose string, now time.Time, minAge, maxAge time.Duration, consume bool) string {
 	parts := strings.Split(token, ".")
-	if len(parts) != 3 || len(a.installationKey) < 32 {
+	if len(parts) != 3 || len(a.installationSecret()) < 32 {
 		return "fill_time"
 	}
 	issuedAt, err := strconv.ParseInt(parts[0], 10, 64)
@@ -66,9 +66,7 @@ func (a *App) validateContactTokenReason(token, purpose string, now time.Time, m
 	if err != nil {
 		return "fill_time"
 	}
-	mac := hmac.New(sha256.New, a.installationKey)
-	_, _ = mac.Write([]byte(purpose + "|" + parts[0] + "|" + parts[1]))
-	if !hmac.Equal(provided, mac.Sum(nil)) {
+	if !a.installationSecretMACMatches([]byte(purpose+"|"+parts[0]+"|"+parts[1]), provided) {
 		return "fill_time"
 	}
 	age := now.Sub(time.Unix(issuedAt, 0))
@@ -108,14 +106,14 @@ func (a *App) issueSecurityReviewToken(input securityReportSubmission, flags str
 	}
 	fieldsDigest := sha256.Sum256(payload)
 	message := "contact-review|" + issued + "|" + nonceText + "|" + flags + "|" + hex.EncodeToString(fieldsDigest[:])
-	mac := hmac.New(sha256.New, a.installationKey)
+	mac := hmac.New(sha256.New, a.installationSecret())
 	_, _ = mac.Write([]byte(message))
 	return issued + "." + nonceText + "." + flags + "." + hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 func (a *App) consumeSecurityReviewToken(token string, input securityReportSubmission, now time.Time) (string, bool) {
 	parts := strings.Split(token, ".")
-	if len(parts) != 4 || (parts[2] != "" && parts[2] != "d") || len(a.installationKey) < 32 {
+	if len(parts) != 4 || (parts[2] != "" && parts[2] != "d") || len(a.installationSecret()) < 32 {
 		return "", false
 	}
 	issuedAt, err := strconv.ParseInt(parts[0], 10, 64)
@@ -139,9 +137,7 @@ func (a *App) consumeSecurityReviewToken(token string, input securityReportSubmi
 	}
 	fieldsDigest := sha256.Sum256(payload)
 	message := "contact-review|" + parts[0] + "|" + parts[1] + "|" + parts[2] + "|" + hex.EncodeToString(fieldsDigest[:])
-	mac := hmac.New(sha256.New, a.installationKey)
-	_, _ = mac.Write([]byte(message))
-	if !hmac.Equal(provided, mac.Sum(nil)) {
+	if !a.installationSecretMACMatches([]byte(message), provided) {
 		return "", false
 	}
 	contactNonceCache.Lock()
@@ -408,7 +404,7 @@ func (a *App) createSecurityReport(ctx context.Context, idWindow int64, input se
 // securityIDForWindow returns the cluster-stable identifier published in the
 // security contact URL for one 48-hour window.
 func (a *App) securityIDForWindow(window int64) string {
-	mac := hmac.New(sha256.New, a.installationKey)
+	mac := hmac.New(sha256.New, a.installationSecret())
 	_, _ = mac.Write([]byte(strconv.FormatInt(window, 10)))
 	return hex.EncodeToString(mac.Sum(nil))[:16]
 }
@@ -421,15 +417,16 @@ func (a *App) currentSecurityID(now time.Time) string {
 // validSecurityID accepts the current and immediately preceding 48-hour window.
 func (a *App) validSecurityID(value string, now time.Time) (int64, bool) {
 	value = strings.TrimSpace(value)
-	if len(value) != 16 || len(a.installationKey) < 32 {
+	if len(value) != 16 {
 		return 0, false
 	}
-	if _, err := hex.DecodeString(value); err != nil {
+	provided, err := hex.DecodeString(value)
+	if err != nil {
 		return 0, false
 	}
 	window := now.Unix() / securityIDWindowSeconds
 	for candidate := window; candidate >= 0 && candidate >= window-1; candidate-- {
-		if hmac.Equal([]byte(value), []byte(a.securityIDForWindow(candidate))) {
+		if a.installationSecretMACMatches([]byte(strconv.FormatInt(candidate, 10)), provided) {
 			return candidate, true
 		}
 	}

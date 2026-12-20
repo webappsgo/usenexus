@@ -13,7 +13,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -238,9 +237,7 @@ func (a *App) renderAdminAccountLocks(w http.ResponseWriter, r *http.Request, se
 		}
 	}
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	var body strings.Builder
 	fmt.Fprintf(&body, `<section class="section-card"><h2>Locked accounts</h2><p>Account locks are separate from IP blocks. Trusted allowlisted addresses do not accumulate account failures.</p><p role="status">%s</p><p><a href="/server/%s/security/settings">Review account lockout settings</a></p><ul>`, template.HTMLEscapeString(message), template.HTMLEscapeString(a.configSnapshot().Server.AdminPath))
 	for _, lock := range locks {

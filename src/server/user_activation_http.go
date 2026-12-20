@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 	"net/url"
@@ -45,7 +44,7 @@ func (a *App) adminCreateUserActivationAPI(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var input userActivationCreateRequest
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid user creation request is required.")
@@ -144,7 +143,7 @@ func (a *App) userAccountActivation(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed.", http.StatusMethodNotAllowed)
 		return
 	}
-	if err := parseLimitedForm(w, r, 4096); err != nil || !a.validUserCSRF(r) {
+	if err := parseLimitedForm(w, r, 4096, "password", "password_confirm"); err != nil || !a.validUserCSRF(r) {
 		http.Error(w, "The activation form expired or could not be read.", http.StatusForbidden)
 		return
 	}
@@ -155,6 +154,10 @@ func (a *App) userAccountActivation(w http.ResponseWriter, r *http.Request) {
 	}
 	passwordHash, err := service.HashPassword(password)
 	if err != nil {
+		if errors.Is(err, service.ErrPasswordSurroundingWhitespace) {
+			a.renderUserActivationForm(w, r, err.Error(), http.StatusUnprocessableEntity)
+			return
+		}
 		a.internalError(w, r, err)
 		return
 	}
@@ -189,7 +192,7 @@ func validActivationRequestHost(request *http.Request, domainsValue string, mode
 func activationPublicOrigin(configuredOrigin, domainsValue string, request *http.Request, trustedProxy bool, modes ...string) (string, error) {
 	configuredOrigin = strings.TrimSpace(configuredOrigin)
 	if configuredOrigin != "" {
-		if err := config.ValidatePublicOrigin(configuredOrigin); err != nil {
+		if err := config.ValidatePublicOriginForMode(configuredOrigin, selectedDomainMode(modes), "usenexus"); err != nil {
 			return "", errors.New("configured activation origin is invalid")
 		}
 		parsed, err := url.Parse(configuredOrigin)

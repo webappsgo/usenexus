@@ -34,15 +34,53 @@ func TestAuthCheckAPIValidatesOperatorTokenWithoutEchoingIt(t *testing.T) {
 
 func TestAuthCheckAPIRejectsInvalidTokenUniformly(t *testing.T) {
 	app := newPreferenceTestApp(t)
-	for _, authorization := range []string{"", "Basic abc", "Bearer adm_invalid"} {
+	for _, test := range []struct {
+		authorization string
+		challenge     string
+	}{
+		{authorization: "", challenge: `Bearer realm="usenexus"`},
+		{authorization: "Basic abc", challenge: `Bearer realm="usenexus"`},
+		{authorization: "Bearer adm_invalid", challenge: `Bearer realm="usenexus", error="invalid_token"`},
+	} {
 		request := negotiatedTestRequest(http.MethodGet, "/api/v1/server/auth/check", nil)
-		if authorization != "" {
-			request.Header.Set("Authorization", authorization)
+		if test.authorization != "" {
+			request.Header.Set("Authorization", test.authorization)
 		}
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
-		if response.Code != http.StatusUnauthorized || response.Header().Get("WWW-Authenticate") != "Bearer" {
-			t.Errorf("authorization %q response = %d, WWW-Authenticate %q", authorization, response.Code, response.Header().Get("WWW-Authenticate"))
+		if response.Code != http.StatusUnauthorized || response.Header().Get("WWW-Authenticate") != test.challenge {
+			t.Errorf("authorization %q response = %d, WWW-Authenticate %q", test.authorization, response.Code, response.Header().Get("WWW-Authenticate"))
+		}
+	}
+}
+
+func TestBearerChallengeUsesInsufficientScopeError(t *testing.T) {
+	response := httptest.NewRecorder()
+	setBearerInsufficientScopeChallenge(response)
+	if got := response.Header().Get("WWW-Authenticate"); got != `Bearer error="insufficient_scope"` {
+		t.Fatalf("insufficient-scope challenge = %q", got)
+	}
+}
+
+func TestAdminBearerAPIUsesRealmAndInvalidTokenChallenges(t *testing.T) {
+	app := newPreferenceTestApp(t)
+	for _, test := range []struct {
+		authorization string
+		challenge     string
+	}{
+		{challenge: `Bearer realm="usenexus"`},
+		{authorization: "Bearer invalid-token", challenge: `Bearer realm="usenexus", error="invalid_token"`},
+	} {
+		request := httptest.NewRequest(http.MethodGet, "/api/v1/server/administration/settings", nil)
+		if test.authorization != "" {
+			request.Header.Set("Authorization", test.authorization)
+		}
+		response := httptest.NewRecorder()
+		if _, ok := app.adminBearerAPIRequest(response, request, false); ok {
+			t.Fatal("unauthenticated administrator was accepted")
+		}
+		if response.Code != http.StatusUnauthorized || response.Header().Get("WWW-Authenticate") != test.challenge {
+			t.Errorf("authorization %q response = %d, WWW-Authenticate %q", test.authorization, response.Code, response.Header().Get("WWW-Authenticate"))
 		}
 	}
 }
@@ -100,10 +138,7 @@ func TestPasswordResetEmailUsesPathToken(t *testing.T) {
 	}
 	sender := &passwordResetTestEmailSender{}
 	app.EmailSender = sender
-	csrf, err := service.NewSecret(32)
-	if err != nil {
-		t.Fatal(err)
-	}
+	csrf := signedTestCSRF(t, app.Store)
 	form := url.Values{"identifier": {"reset-user"}, "csrf_token": {csrf}}
 	request := negotiatedTestRequest(http.MethodPost, "/server/auth/password/forgot", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")

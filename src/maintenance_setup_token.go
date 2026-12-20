@@ -64,12 +64,24 @@ func runMaintenanceSetupToken(resolved paths.Paths, arguments []string, output i
 	if err != nil {
 		return errors.New("could not verify whether initial setup is complete")
 	}
-	if hasAdmin {
-		return errors.New("setup token rotation is unavailable after initial setup")
-	}
-	token, err := config.RotateSetupToken(resolved.Config)
+	_, setupPath, scope, err := config.ReadSetupToken(resolved.Config)
 	if err != nil {
 		return err
+	}
+	if hasAdmin && (setupPath == "" || scope == "") {
+		return errors.New("setup is already complete")
+	}
+	token := ""
+	if setupPath == "" {
+		_, _, token, err = config.EnsureSetupToken(resolved.Config)
+	} else {
+		token, err = config.RotateSetupToken(resolved.Config)
+	}
+	if err != nil {
+		return err
+	}
+	if token == "" {
+		return errors.New("pending setup token could not be generated")
 	}
 	if _, err := fmt.Fprintf(output, "Initial usenexus setup token: %s\n", token); err != nil {
 		return errors.New("the setup token was rotated but could not be displayed; rotate it again from an interactive terminal")

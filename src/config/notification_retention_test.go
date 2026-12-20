@@ -22,7 +22,7 @@ func TestEnsureFileWritesNotificationRetentionDefault(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(string(contents), "  notifications:\n    retention_days: 30\n") {
-		t.Fatalf("generated configuration is missing the 30-day notification retention default")
+	if !strings.Contains(string(contents), "notify:\n  retention_days: 30\n") || strings.Contains(string(contents), "  notifications:\n") {
+		t.Fatalf("generated configuration is missing the 30-day notification retention default: %s", contents)
 	}
 }

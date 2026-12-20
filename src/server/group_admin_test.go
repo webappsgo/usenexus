@@ -36,6 +36,7 @@ func TestAdminGroupPageRendersNoJSAndManagesGroupLifecycle(t *testing.T) {
 
 	get := negotiatedTestRequest(http.MethodGet, path, nil)
 	get.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, get)
 	pageBody := page.Body.String()
@@ -47,7 +48,7 @@ func TestAdminGroupPageRendersNoJSAndManagesGroupLifecycle(t *testing.T) {
 		request := negotiatedTestRequest(http.MethodPost, path, strings.NewReader(values.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		return response
@@ -69,7 +70,7 @@ func TestAdminGroupPageRendersNoJSAndManagesGroupLifecycle(t *testing.T) {
 		t.Fatalf("group creation form returned %d: %s", created.Code, created.Body.String())
 	}
 	group, err := database.GroupByName(context.Background(), "comp.admin")
-	if err != nil || !group.Peering || group.Description != "Created in the browser form" || group.DefaultDeliveryMode != "realtime" || group.NonMemberPolicy != "accept" || len(group.AcceptSenders) != 2 || group.AcceptSenders[0] != "*@trusted.example" || group.AcceptSenders[1] != "trusted@example.test" || !group.Moderated || group.ReplyTo != "list@example.test" || group.RetentionDays != 30 || group.MaxMessageBytes != 1<<20 || len(group.AllowedMIMETypes) != 2 || !group.AnnouncementOnly || group.HeaderPrefix != "[Group] " || group.FooterText != "Footer" || group.WelcomeTemplate == nil || *group.WelcomeTemplate != "Welcome" || group.GoodbyeTemplate == nil || *group.GoodbyeTemplate != "Goodbye" || group.AutoresponseTemplate == nil || *group.AutoresponseTemplate != "Received" {
+	if err != nil || !group.Peering || group.Description != "Created in the browser form" || group.DefaultDeliveryMode != "realtime" || group.NonMemberPolicy != "accept" || len(group.AcceptSenders) != 2 || group.AcceptSenders[0] != "*@trusted.example" || group.AcceptSenders[1] != "trusted@example.test" || !group.Moderated || group.ReplyTo != "list@example.test" || group.RetentionDays != 30 || group.MaxMessageBytes != 1<<20 || len(group.AllowedMIMETypes) != 2 || !group.AnnouncementOnly || group.HeaderPrefix != "[Group]" || group.FooterText != "Footer" || group.WelcomeTemplate == nil || *group.WelcomeTemplate != "Welcome" || group.GoodbyeTemplate == nil || *group.GoodbyeTemplate != "Goodbye" || group.AutoresponseTemplate == nil || *group.AutoresponseTemplate != "Received" {
 		t.Fatalf("created group = %+v, %v", group, err)
 	}
 
@@ -196,7 +197,7 @@ func TestAdminGroupModeratorsAPIListsAndChangesRoles(t *testing.T) {
 	request = negotiatedTestRequest(http.MethodPost, path, strings.NewReader(`{"username":"api-helper","action":"delete"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	request.Header.Set("X-CSRF-Token", csrf)
 	invalid := httptest.NewRecorder()
 	app.Handler().ServeHTTP(invalid, request)
@@ -206,7 +207,7 @@ func TestAdminGroupModeratorsAPIListsAndChangesRoles(t *testing.T) {
 	request = negotiatedTestRequest(http.MethodPost, path, strings.NewReader(`{"username":"unverified-helper","action":"grant"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	request.Header.Set("X-CSRF-Token", csrf)
 	ineligible := httptest.NewRecorder()
 	app.Handler().ServeHTTP(ineligible, request)
@@ -216,7 +217,7 @@ func TestAdminGroupModeratorsAPIListsAndChangesRoles(t *testing.T) {
 	request = negotiatedTestRequest(http.MethodPost, path, strings.NewReader(`{"username":"api-helper","action":"grant"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	request.Header.Set("X-CSRF-Token", csrf)
 	granted := httptest.NewRecorder()
 	app.Handler().ServeHTTP(granted, request)
@@ -226,7 +227,7 @@ func TestAdminGroupModeratorsAPIListsAndChangesRoles(t *testing.T) {
 	request = negotiatedTestRequest(http.MethodPost, path, strings.NewReader(`{"username":"api-helper","action":"revoke"}`))
 	request.Header.Set("Content-Type", "application/json")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: session})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	request.Header.Set("X-CSRF-Token", csrf)
 	revoked := httptest.NewRecorder()
 	app.Handler().ServeHTTP(revoked, request)

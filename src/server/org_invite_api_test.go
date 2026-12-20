@@ -51,7 +51,7 @@ func TestOrganizationInviteAPIDeliveryAcceptanceAndFailureCleanup(t *testing.T) 
 		t.Fatal(err)
 	}
 	ownerToken := "usr_invite_api_owner_token"
-	targetToken, targetCSRF := "invite-api-target-session", "invite-api-target-csrf"
+	targetToken, targetCSRF := "invite-api-target-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateUserAPIToken(ctx, store.UserAPIToken{UserID: owner.ID, Name: "invite API", TokenHash: service.HashToken(ownerToken), TokenPrefix: "usr_invite", Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}

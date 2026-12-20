@@ -79,6 +79,7 @@ func TestNotifyAdminsHonorsPerOwnerChannelPreferences(t *testing.T) {
 }
 
 func TestUpdateAvailableUsesEmbeddedEmailTemplateAndAdminNotice(t *testing.T) {
+	t.Setenv("DOMAIN", "usenexus.example.com")
 	ctx := context.Background()
 	database, err := store.Open(ctx, "sqlite", "", t.TempDir())
 	if err != nil {

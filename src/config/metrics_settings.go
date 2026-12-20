@@ -51,6 +51,8 @@ func SaveMetricsTokens(configPath string, values map[string]string) (map[string]
 	if configPath == "" {
 		return nil, errors.New("server configuration path is required")
 	}
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
 	path := filepath.Join(filepath.Dir(configPath), "secrets.yml")
 	if err := secureExistingSecretsFile(path); err != nil {
 		return nil, err
@@ -67,7 +69,10 @@ func SaveMetricsTokens(configPath string, values map[string]string) (map[string]
 	if len(document.Content) == 0 {
 		document = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{{Kind: yaml.MappingNode, Tag: "!!map"}}}
 	}
-	tokens := ensureYAMLMapValue(ensureYAMLMapValue(ensureYAMLMapValue(ensureYAMLMapValue(document.Content[0], "server"), "metrics"), "auth"), "tokens")
+	metrics := ensureYAMLMapValue(document.Content[0], "metrics")
+	prometheus := ensureYAMLMapValue(metrics, "prometheus")
+	grafana := ensureYAMLMapValue(metrics, "grafana")
+	lokiToken := ensureYAMLMapValue(ensureYAMLMapValue(metrics, "loki"), "token")
 	for _, name := range []string{"prometheus", "grafana", "loki"} {
 		value := values[name]
 		if value == "" {
@@ -80,7 +85,16 @@ func SaveMetricsTokens(configPath string, values map[string]string) (map[string]
 		if !validPrefixedToken(value, "mtr_") {
 			return nil, fmt.Errorf("%s metrics token must be an mtr_ token with 32 base62 characters", name)
 		}
-		setYAMLScalar(tokens, name, value, "!!str")
+		target := prometheus
+		key := "token"
+		switch name {
+		case "grafana":
+			target = grafana
+		case "loki":
+			target = lokiToken
+			key = "pull"
+		}
+		setYAMLScalar(target, key, value, "!!str")
 		values[name] = value
 	}
 	if err := saveYAMLConfig(path, &document); err != nil {

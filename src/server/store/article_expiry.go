@@ -97,6 +97,9 @@ func (s *Store) ExpireGroupArticles(ctx context.Context, spoolRoot string, now t
 			}
 			for _, messageID := range groupMessages {
 				expiredMemberships = append(expiredMemberships, expiredArticleMembership{groupID: group.id, messageID: messageID})
+				if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM moderation_link_tokens WHERE queue_id IN (SELECT id FROM moderation_queue WHERE group_id = ? AND message_id = ?)`), group.id, messageID); err != nil {
+					return fmt.Errorf("remove expired moderation links for article %s in group %s: %w", messageID, group.id, err)
+				}
 				for _, table := range []string{"article_delivery_fanout", "moderation_queue"} {
 					if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM `+table+` WHERE group_id = ? AND message_id = ?`), group.id, messageID); err != nil {
 						return fmt.Errorf("remove expired article %s from group %s in %s: %w", messageID, group.id, table, err)
@@ -125,6 +128,9 @@ func (s *Store) ExpireGroupArticles(ctx context.Context, spoolRoot string, now t
 			expectedPath := filepath.Join(spoolRoot, digest[:2], digest[2:4], digest)
 			if filepath.Clean(bodyPath) != filepath.Clean(expectedPath) {
 				return fmt.Errorf("article %s has a spool path outside its content-addressed location", messageID)
+			}
+			if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM moderation_link_tokens WHERE queue_id IN (SELECT id FROM moderation_queue WHERE message_id = ?)`), messageID); err != nil {
+				return fmt.Errorf("remove expired moderation links for article %s: %w", messageID, err)
 			}
 			for _, table := range []string{"peer_outbound_deliveries", "article_delivery_fanout", "moderation_queue"} {
 				if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM `+table+` WHERE message_id = ?`), messageID); err != nil {

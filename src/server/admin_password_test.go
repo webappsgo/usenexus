@@ -76,13 +76,14 @@ func TestAdminPasswordPageWorksWithoutJavaScript(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrf = "password-page-session", "password-page-csrf"
+	sessionToken, csrf := "password-page-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	path := "/server/administration/password-page-admin/profile"
 	get := negotiatedTestRequest(http.MethodGet, path, nil)
 	get.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, get)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `name="username"`) || !strings.Contains(page.Body.String(), `name="notification_email"`) || !strings.Contains(page.Body.String(), `action="`+path+`/password"`) || !strings.Contains(page.Body.String(), `name="new_password_confirm"`) {
@@ -92,7 +93,7 @@ func TestAdminPasswordPageWorksWithoutJavaScript(t *testing.T) {
 	post := negotiatedTestRequest(http.MethodPost, path+"/password", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	updated := httptest.NewRecorder()
 	app.Handler().ServeHTTP(updated, post)
 	if updated.Code != http.StatusSeeOther || !strings.HasPrefix(updated.Header().Get("Location"), path+"?status=") {

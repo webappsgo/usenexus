@@ -9,15 +9,16 @@ func TestRenderBuildsOrderedServerBannerAndFirstRunLines(t *testing.T) {
 	banner := Render(ServerBannerInfo{
 		AppName: "usenexus", Version: "1.2.3", AppMode: "development [debugging]",
 		StartupDatetime: "December 05, 2026 at 10:30:00 EST",
-		URLs:            []string{"https://news.example.test"}, OnionURL: "http://example.onion",
-		I2PURL: "http://example.b32.i2p", SMTPAddress: "mail.example.test:2525",
+		RunningAs:       "usenexus usenexus", ListenerAddresses: []string{"203.0.113.10:443"},
+		URLs: []string{"https://news.example.test"}, OnionURL: "http://example.onion",
+		I2PURL: "http://example.b32.i2p", SMTPAddresses: []string{"mail.example.test:2525"},
 		AdminToken: "adm_once", SetupURL: "https://news.example.test/server/administration/setup", Lang: "en",
 	})
-	if got := strings.Join(banner.After, "\n"); got != "Admin token (shown once): adm_once\nSetup URL: https://news.example.test/server/administration/setup" {
+	if got := strings.Join(banner.After, "\n"); got != "Setup URL: https://news.example.test/server/administration/setup" {
 		t.Fatalf("post-banner disclosures = %q", got)
 	}
-	if len(banner.Groups) != 4 {
-		t.Fatalf("groups = %d, want header, mode, endpoints, and listener details", len(banner.Groups))
+	if len(banner.Groups) != 1 {
+		t.Fatalf("groups = %d, want one ordered group", len(banner.Groups))
 	}
 	var lines []string
 	for _, group := range banner.Groups {
@@ -26,22 +27,23 @@ func TestRenderBuildsOrderedServerBannerAndFirstRunLines(t *testing.T) {
 		}
 	}
 	want := []string{
-		"usenexus · 1.2.3", "Running in mode: development [debugging]",
-		"Tor: http://example.onion", "I2P: http://example.b32.i2p",
-		"SMTP: mail.example.test:2525", "Listening on https://news.example.test",
-		"Server started on December 05, 2026 at 10:30:00 EST",
+		"usenexus: 1.2.3", "mode: development [debugging]", "running as: usenexus usenexus",
+		"listening on: 203.0.113.10:443",
+		"http://example.onion", "http://example.b32.i2p",
+		"smtp: mail.example.test:2525", "https://news.example.test",
+		"token: adm_once (shown once)", "started on December 05, 2026 at 10:30:00 EST",
 	}
 	if strings.Join(lines, "\n") != strings.Join(want, "\n") {
 		t.Fatalf("banner lines = %#v, want %#v", lines, want)
 	}
-	if banner.Micro != "usenexus https://news.example.test" {
-		t.Fatalf("small layout line = %q", banner.Micro)
+	if banner.MicroName != "usenexus" || banner.MicroURL != "https://news.example.test" || banner.MicroToken != "adm_once" {
+		t.Fatalf("small layout values = %#v %q %q", banner.MicroName, banner.MicroURL, banner.MicroToken)
 	}
 }
 
 func TestRenderOmitsOptionalStartupLines(t *testing.T) {
 	banner := Render(ServerBannerInfo{AppName: "usenexus", AppMode: "production", StartupDatetime: "now", Lang: "en"})
-	if len(banner.After) != 0 || len(banner.Groups) != 3 {
+	if len(banner.After) != 0 || len(banner.Groups) != 1 {
 		t.Fatalf("default banner has unexpected groups or disclosures: %#v", banner)
 	}
 	for _, group := range banner.Groups {

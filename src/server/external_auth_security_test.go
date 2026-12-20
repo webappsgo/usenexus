@@ -8,10 +8,40 @@ import (
 	"testing"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
+
+func TestOIDCLoginWithoutPublicOriginCreatesAdminNotice(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
+	app := newPreferenceTestApp(t)
+	ctx := context.Background()
+	if err := app.Store.CreatePrimaryAdmin(ctx, store.Admin{Username: "origin-admin", Email: "admin@example.test", PasswordHash: "unused"}); err != nil {
+		t.Fatal(err)
+	}
+	admin, err := app.Store.AdminByUsername(ctx, "origin-admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	app.Config.Server.Auth.OIDC.Enabled = true
+	app.Config.Server.Auth.OIDC.Providers = []config.OIDCProvider{{Name: "test", Enabled: true}}
+	routeContext := chi.NewRouteContext()
+	routeContext.URLParams.Add("provider", "test")
+	request := httptest.NewRequest(http.MethodGet, "/server/auth/oidc/test", nil).WithContext(context.WithValue(context.Background(), chi.RouteCtxKey, routeContext))
+	request.Host = "unconfigured.invalid"
+	response := httptest.NewRecorder()
+	app.oidcLogin(response, request)
+	if response.Code != http.StatusServiceUnavailable {
+		t.Fatalf("OIDC login without public origin returned %d", response.Code)
+	}
+	notifications, err := app.Store.ListAdminNotifications(ctx, admin.ID, false)
+	if err != nil || len(notifications) != 1 || notifications[0].Title != "Public server address required" {
+		t.Fatalf("administrator public-origin notice = %+v, %v", notifications, err)
+	}
+}
 
 func TestOIDCCallbackRequiresInitiatingBrowserCookie(t *testing.T) {
 	app := newPreferenceTestApp(t)

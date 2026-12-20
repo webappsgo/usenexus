@@ -242,9 +242,12 @@ func (c Client) ReadBranch(configDir string) (string, error) {
 	return NormalizeBranch(branch)
 }
 
-func (c Client) Install(ctx context.Context, release *Release, executable string) (resultErr error) {
+func (c Client) Install(ctx context.Context, release *Release, executable, currentVersion string) (resultErr error) {
 	if release == nil {
 		return errors.New("update release is required")
+	}
+	if !updateAttemptVersion.MatchString(currentVersion) || !updateAttemptVersion.MatchString(release.TagName) {
+		return errors.New("current and attempted update versions must be valid")
 	}
 	asset, checksum, err := c.releaseAssets(release)
 	if err != nil {
@@ -282,7 +285,13 @@ func (c Client) Install(ctx context.Context, release *Release, executable string
 			return fmt.Errorf("set update permissions: %w", err)
 		}
 	}
-	return replaceBinary(currentPath, newPath)
+	if err := replaceBinaryWithPending(currentPath, newPath, currentVersion, release.TagName); err != nil {
+		return err
+	}
+	if err := setUpdateAttemptEnvironment(c.ProjectName, release.TagName); err != nil {
+		return fmt.Errorf("set update attempt marker: %w", err)
+	}
+	return nil
 }
 
 func (c Client) Stage(ctx context.Context, release *Release, dataDir string) error {
@@ -459,7 +468,7 @@ func UpdateAttemptEnvironmentName(projectName string) string {
 }
 
 func replaceBinaryWithPending(currentPath, newBinaryPath, previousVersion, attemptedVersion string) error {
-	if previousVersion == "" || attemptedVersion == "" || !updateAttemptVersion.MatchString(attemptedVersion) {
+	if !updateAttemptVersion.MatchString(previousVersion) || !updateAttemptVersion.MatchString(attemptedVersion) {
 		return errors.New("previous and attempted update versions are required")
 	}
 	currentPath, err := filepath.Abs(currentPath)

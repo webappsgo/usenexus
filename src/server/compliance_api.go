@@ -232,7 +232,7 @@ func validComplianceStandard(value string) bool {
 }
 
 func decodeComplianceJSON(r *http.Request, target any) error {
-	decoder := json.NewDecoder(io.LimitReader(r.Body, 16*1024+1))
+	decoder := newRequestJSONDecoder(io.LimitReader(r.Body, 16*1024+1))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err
@@ -467,7 +467,7 @@ func (a *App) complianceControlStatus(check string) string {
 	case "mfa":
 		return status(server.Security.MFA.Enabled)
 	case "scheduler":
-		return status(server.Scheduler.Tasks["cve_update"].Enabled)
+		return status(cfg.Scheduler.Tasks["cve_update"].Enabled)
 	case "availability":
 		health, metrics := a.hasRoute("GET", "/server/healthz"), server.Metrics.Enabled && a.hasRoute("GET", "/server/metrics")
 		if health && metrics {
@@ -487,9 +487,9 @@ func (a *App) complianceControlStatus(check string) string {
 	case "verification":
 		return status(cfg.Users.Enabled && cfg.Users.RequireEmailVerification)
 	case "backup":
-		return status(server.Backup.Encryption.Enabled && server.Scheduler.Tasks["backup_daily"].Enabled)
+		return status(server.Backup.Encryption.Enabled && cfg.Scheduler.Tasks["backup_daily"].Enabled)
 	case "retention":
-		return status(strings.TrimSpace(server.Privacy.Retention.Period) != "" && server.Scheduler.Tasks["security_cleanup"].Enabled && server.Scheduler.Tasks["privacy_request_cleanup"].Enabled)
+		return status(strings.TrimSpace(server.Privacy.Retention.Period) != "" && cfg.Scheduler.Tasks["security_cleanup"].Enabled && cfg.Scheduler.Tasks["privacy_request_cleanup"].Enabled)
 	default:
 		return "fail"
 	}

@@ -2,6 +2,7 @@ package server
 
 import (
 	"bytes"
+	"encoding/json"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -31,6 +32,72 @@ func TestAccessLogRecordsResponseAndRedactsCredentialPaths(t *testing.T) {
 	}
 	if strings.Contains(logLine, "secret-reset-value") || strings.Contains(logLine, "token=hidden") {
 		t.Fatalf("access log exposed a URL credential: %s", logLine)
+	}
+}
+
+func TestDebugBodyLoggingIsBoundedAndRedactsSensitiveFields(t *testing.T) {
+	var output bytes.Buffer
+	cfg := config.Default()
+	cfg.Server.DebugEnabled = true
+	cfg.Debug.LogBodies = true
+	cfg.Debug.MaxBodyLogSize = "1KB"
+	app := New(cfg, nil, slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})), "", "", nil)
+	request := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader(`{"password":"password-value","message":"hello"}`))
+	request.Header.Set("Content-Type", "application/json")
+	handler := app.accessLogMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		writer.Header().Set("Content-Type", "application/json")
+		_, _ = writer.Write([]byte(`{"token":"response-token","result":"ok"}`))
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+	logLine := output.String()
+	for _, expected := range []string{"debug HTTP bodies", "hello", "[REDACTED]"} {
+		if !strings.Contains(logLine, expected) {
+			t.Errorf("debug body log missing %q: %s", expected, logLine)
+		}
+	}
+	if strings.Contains(logLine, "password-value") || strings.Contains(logLine, "response-token") {
+		t.Fatalf("debug body log exposed sensitive JSON fields: %s", logLine)
+	}
+}
+
+func TestDebugBodyLoggingOmitsOversizedBodies(t *testing.T) {
+	var output bytes.Buffer
+	cfg := config.Default()
+	cfg.Server.DebugEnabled = true
+	cfg.Debug.LogBodies = true
+	cfg.Debug.MaxBodyLogSize = "4"
+	app := New(cfg, nil, slog.New(slog.NewJSONHandler(&output, &slog.HandlerOptions{Level: slog.LevelDebug})), "", "", nil)
+	request := httptest.NewRequest(http.MethodPost, "/test", strings.NewReader("too large request"))
+	request.Header.Set("Content-Type", "text/plain")
+	handler := app.accessLogMiddleware(http.HandlerFunc(func(writer http.ResponseWriter, _ *http.Request) {
+		_, _ = writer.Write([]byte("too large response"))
+	}))
+	handler.ServeHTTP(httptest.NewRecorder(), request)
+	if !strings.Contains(output.String(), "[omitted: body exceeds configured limit]") || strings.Contains(output.String(), "too large") {
+		t.Fatalf("oversized body was not omitted: %s", output.String())
+	}
+}
+
+func TestDebugHeadersRedactAuthenticationCookiesAndConfiguredSecrets(t *testing.T) {
+	got := debugHeaders(http.Header{
+		"Authorization": {"Bearer operator-token"},
+		"Cookie":        {"session=session-secret"},
+		"X-Service":     {"configured-secret"},
+		"Accept":        {"text/html"},
+	}, []string{"configured-secret"})
+	encoded, err := json.Marshal(got)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, forbidden := range []string{"operator-token", "session-secret", "configured-secret"} {
+		if strings.Contains(string(encoded), forbidden) {
+			t.Fatalf("debug headers leaked %q: %s", forbidden, encoded)
+		}
+	}
+	for _, required := range []string{"[REDACTED]", "text/html"} {
+		if !strings.Contains(string(encoded), required) {
+			t.Fatalf("debug headers omitted %q: %s", required, encoded)
+		}
 	}
 }
 

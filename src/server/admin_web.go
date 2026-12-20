@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"html/template"
 	"io"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -19,7 +18,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 	"golang.org/x/text/cases"
 	"golang.org/x/text/language"
@@ -99,7 +97,7 @@ func (a *App) adminWebPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		settings := a.configSnapshot().Web
-		rootHealth := a.configSnapshot().Server.Healthz.Root.Enabled
+		rootHealth := a.configSnapshot().Healthz.Root.Enabled
 		switch view {
 		case "overview":
 			if r.FormValue("allow_all") == "on" {
@@ -129,13 +127,13 @@ func (a *App) adminWebPage(w http.ResponseWriter, r *http.Request) {
 			a.renderAdminWebPage(w, r, view, "Web settings could not be saved.", nil, http.StatusServiceUnavailable)
 			return
 		}
-		if rootHealth != a.configSnapshot().Server.Healthz.Root.Enabled {
+		if rootHealth != a.configSnapshot().Healthz.Root.Enabled {
 			if err := config.SaveRootHealthzSetting(a.ConfigPath, rootHealth); err != nil {
 				a.Logger.Error("save root health route setting", "request_id", RequestIDFromContext(r.Context()), "error", err)
 				a.renderAdminWebPage(w, r, view, "Web settings were partly saved; the health route setting could not be saved.", nil, http.StatusServiceUnavailable)
 				return
 			}
-			a.updateConfig(func(cfg *appConfig) { cfg.Server.Healthz.Root.Enabled = rootHealth })
+			a.updateConfig(func(cfg *appConfig) { cfg.Healthz.Root.Enabled = rootHealth })
 		}
 		a.updateConfig(func(cfg *appConfig) { cfg.Web = settings })
 		a.recordAudit(r, audit.Entry{Event: "admin.web_settings_updated", Category: "configuration", Severity: "info", Actor: audit.Actor{Type: "admin", ID: admin.Username}, Result: "success"})
@@ -168,12 +166,10 @@ func formLines(value string) []string {
 func (a *App) renderAdminWebPage(w http.ResponseWriter, r *http.Request, view, message string, validation []string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	base := "/server/" + a.configSnapshot().Server.AdminPath + "/web"
-	data := adminWebPageData{View: view, CSRF: csrf, Action: base, Message: message, Errors: validation, CORS: a.configSnapshot().Web.CORS, AllowAll: a.configSnapshot().Web.CORS == "*", Healthz: a.configSnapshot().Server.Healthz.Root.Enabled, Robots: a.configSnapshot().Web.Robots, Security: a.configSnapshot().Web.Security, Lang: requestLanguage(r)}
+	data := adminWebPageData{View: view, CSRF: csrf, Action: base, Message: message, Errors: validation, CORS: a.configSnapshot().Web.CORS, AllowAll: a.configSnapshot().Web.CORS == "*", Healthz: a.configSnapshot().Healthz.Root.Enabled, Robots: a.configSnapshot().Web.Robots, Security: a.configSnapshot().Web.Security, Lang: requestLanguage(r)}
 	if len(data.Robots.Deny) == 0 {
 		data.Robots.Deny = []string{"/server/" + a.configSnapshot().Server.AdminPath}
 	}
@@ -217,7 +213,9 @@ func (a *App) renderRobotsText(r *http.Request) string {
 		builder.WriteString("Allow: /\n")
 		fmt.Fprintf(&builder, "Disallow: /server/%s\n", a.configSnapshot().Server.AdminPath)
 	}
-	fmt.Fprintf(&builder, "Sitemap: %s\n", a.BuildURL(r, "/sitemap.xml"))
+	if sitemapURL, ok := a.BuildAbsoluteURL(r, "/sitemap.xml"); ok {
+		fmt.Fprintf(&builder, "Sitemap: %s\n", sitemapURL)
+	}
 	return builder.String()
 }
 
@@ -355,12 +353,9 @@ func (a *App) securityThanksAPI(w http.ResponseWriter, r *http.Request) {
 func (a *App) publicSecurityEmail(r *http.Request) string {
 	email := strings.TrimSpace(a.configSnapshot().Server.Contact.Security.Email)
 	if strings.Contains(email, "{fqdn}") {
-		host := strings.TrimSpace(a.configSnapshot().Server.FQDN)
+		host := a.requestFQDN(r)
 		if host == "" {
-			host = r.Host
-		}
-		if parsed, _, err := net.SplitHostPort(host); err == nil {
-			host = parsed
+			return ""
 		}
 		email = strings.ReplaceAll(email, "{fqdn}", host)
 	}
@@ -415,7 +410,7 @@ func (a *App) securityPolicySections(r *http.Request) ([]infoPageSection, error)
 	if appName == "" {
 		appName = "usenexus"
 	}
-	fqdn := strings.TrimSpace(a.configSnapshot().Server.FQDN)
+	fqdn := a.requestFQDN(r)
 	if fqdn == "" {
 		fqdn = "this service"
 	}
@@ -613,7 +608,7 @@ func (a *App) adminWebAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	settings := a.configSnapshot().Web
-	rootHealth := a.configSnapshot().Server.Healthz.Root.Enabled
+	rootHealth := a.configSnapshot().Healthz.Root.Enabled
 	if r.Method == http.MethodPatch {
 		var patch adminWebPatch
 		if err := decodeAdminJSON(w, r, 64<<10, &patch); err != nil {
@@ -641,12 +636,12 @@ func (a *App) adminWebAPI(w http.ResponseWriter, r *http.Request) {
 			a.webAPIError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "Web settings could not be saved.")
 			return
 		}
-		if rootHealth != a.configSnapshot().Server.Healthz.Root.Enabled {
+		if rootHealth != a.configSnapshot().Healthz.Root.Enabled {
 			if err := config.SaveRootHealthzSetting(a.ConfigPath, rootHealth); err != nil {
 				a.webAPIError(w, r, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "The root health route setting could not be saved.")
 				return
 			}
-			a.updateConfig(func(cfg *appConfig) { cfg.Server.Healthz.Root.Enabled = rootHealth })
+			a.updateConfig(func(cfg *appConfig) { cfg.Healthz.Root.Enabled = rootHealth })
 		}
 		a.updateConfig(func(cfg *appConfig) { cfg.Web = settings })
 		a.recordAudit(r, audit.Entry{Event: "admin.web_settings_updated", Category: "configuration", Severity: "info", Actor: audit.Actor{Type: "admin", ID: admin.Username}, Result: "success"})

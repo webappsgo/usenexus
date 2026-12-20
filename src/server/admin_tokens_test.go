@@ -47,7 +47,7 @@ func TestAdminTokenManagementPageAndAPI(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	apiToken, sessionToken, csrf := "adm_token-management-test", "token-admin-session", "token-admin-csrf-token"
+	apiToken, sessionToken, csrf := "adm_token-management-test", "token-admin-session", signedTestCSRF(t, database)
 	if err := database.CreateAdminAPIToken(ctx, store.AdminAPIToken{AdminID: admin.ID, Name: "test token", TokenHash: service.HashToken(apiToken), TokenPrefix: apiToken[:12], Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
@@ -61,6 +61,7 @@ func TestAdminTokenManagementPageAndAPI(t *testing.T) {
 
 	page := negotiatedTestRequest(http.MethodGet, "/server/administration/security/tokens", nil)
 	page.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
+	page.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	pageResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(pageResponse, page)
 	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), "test token") || strings.Contains(pageResponse.Body.String(), "other admin token") || !strings.Contains(pageResponse.Body.String(), `name="expiry_date"`) || strings.Contains(pageResponse.Body.String(), "adm_token-management-test") || strings.Contains(pageResponse.Body.String(), "<script") {
@@ -70,7 +71,7 @@ func TestAdminTokenManagementPageAndAPI(t *testing.T) {
 	create := negotiatedTestRequest(http.MethodPost, "/server/administration/security/tokens", strings.NewReader(form.Encode()))
 	create.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	create.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	create.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	create.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	created := httptest.NewRecorder()
 	app.Handler().ServeHTTP(created, create)
 	if created.Code != http.StatusCreated || !strings.Contains(created.Body.String(), "Copy this token now") || !strings.Contains(created.Body.String(), "adm_") || strings.Contains(created.Body.String(), "token_hash") {

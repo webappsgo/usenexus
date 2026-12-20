@@ -21,7 +21,6 @@ import (
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/server/nntp"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 	"golang.org/x/crypto/acme/autocert"
 )
@@ -85,9 +84,7 @@ func (a *App) adminSSLPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderSSLPage(w http.ResponseWriter, r *http.Request, settings config.SSLConfig, problem string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var body strings.Builder
 	if err := sslAdminTemplate.Execute(&body, sslPageData{SSL: settings, DNSProviders: dns.GetProviderCodes(), CSRF: csrf, Action: "/server/" + a.configSnapshot().Server.AdminPath + "/ssl", Error: problem}); err != nil {
@@ -102,7 +99,7 @@ func (a *App) renderSSLPage(w http.ResponseWriter, r *http.Request, settings con
 func (a *App) adminSSLAPI(w http.ResponseWriter, r *http.Request) {
 	admin, token, ok := a.adminAPIIdentity(r)
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator bearer authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator bearer authentication is required.")
 		return
 	}
 	switch r.Method {
@@ -110,6 +107,7 @@ func (a *App) adminSSLAPI(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, a.sslAPISettings(r.Context()))
 	case http.MethodPatch:
 		if token.Scope == "read" {
+			setBearerInsufficientScopeChallenge(w)
 			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
 			return
 		}
@@ -191,10 +189,11 @@ func (a *App) adminSSLAPI(w http.ResponseWriter, r *http.Request) {
 func (a *App) adminSSLAPIRenew(w http.ResponseWriter, r *http.Request) {
 	admin, token, ok := a.adminAPIIdentity(r)
 	if !ok {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator bearer authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator bearer authentication is required.")
 		return
 	}
 	if token.Scope == "read" {
+		setBearerInsufficientScopeChallenge(w)
 		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
 		return
 	}

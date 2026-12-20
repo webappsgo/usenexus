@@ -41,7 +41,7 @@ func TestUserDataExportPageRendersNoJavaScriptForms(t *testing.T) {
 		t.Fatal(err)
 	}
 	const sessionToken = "privacy-page-session"
-	const csrfToken = "privacy-page-csrf"
+	csrfToken := signedTestCSRF(t, database)
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -146,7 +146,7 @@ func TestUserDataDeleteCancelRequiresReauthenticationAndCancelsBeforeDeadline(t 
 		t.Fatal(err)
 	}
 	const sessionToken = "cancel-delete-session"
-	const csrfToken = "cancel-delete-csrf"
+	csrfToken := signedTestCSRF(t, database)
 	now := time.Now().UTC()
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: user.ID, ExpiresAt: now.Add(time.Hour)}); err != nil {
 		t.Fatal(err)
@@ -540,7 +540,7 @@ func TestUserDataStatusCapabilityMustBeSubmittedInPostBody(t *testing.T) {
 		t.Fatal(err)
 	}
 	app := New(config.Default(), database, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
-	const csrfToken = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	csrfToken := signedTestCSRF(t, database)
 	statusPath := "/users/data/requests/" + requestID + "/status"
 	request := httptest.NewRequest(http.MethodPost, statusPath+"?capability="+url.QueryEscape(capability), strings.NewReader("csrf_token="+csrfToken))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
@@ -581,6 +581,10 @@ func TestUserDataAPIsRequireSingleUseReauthenticationAndKeepDeletionCapabilityHa
 	if err != nil {
 		t.Fatal(err)
 	}
+	const apiToken = "usr_user-data-api-token"
+	if err := database.CreateUserAPIToken(ctx, store.UserAPIToken{UserID: user.ID, Name: "test", TokenHash: service.HashToken(apiToken), TokenPrefix: apiToken[:12], Scope: "global"}); err != nil {
+		t.Fatal(err)
+	}
 	const sessionToken = "user-data-api-session"
 	const csrfToken = "user-data-api-csrf"
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: user.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
@@ -591,6 +595,7 @@ func TestUserDataAPIsRequireSingleUseReauthenticationAndKeepDeletionCapabilityHa
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 		request.Header.Set("Content-Type", "application/json")
 		request.Header.Set("X-CSRF-Token", csrfToken)
+		request.Header.Set("Authorization", "Bearer "+apiToken)
 		request.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: sessionToken})
 		return request
 	}
@@ -678,6 +683,13 @@ func TestUserDataExportDownloadEnforcesOwnerExpiryAndPathBoundary(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
+	const ownerAPIToken = "usr_export-owner-token"
+	const outsiderAPIToken = "usr_export-outsider-token"
+	for _, token := range []struct{ value, userID string }{{ownerAPIToken, owner.ID}, {outsiderAPIToken, outsider.ID}} {
+		if err := database.CreateUserAPIToken(ctx, store.UserAPIToken{UserID: token.userID, Name: "test", TokenHash: service.HashToken(token.value), TokenPrefix: token.value[:12], Scope: "global"}); err != nil {
+			t.Fatal(err)
+		}
+	}
 	const ownerToken = "export-owner-session"
 	const outsiderToken = "export-outsider-session"
 	for _, session := range []struct{ token, userID string }{{ownerToken, owner.ID}, {outsiderToken, outsider.ID}} {
@@ -751,6 +763,7 @@ func TestUserDataExportDownloadEnforcesOwnerExpiryAndPathBoundary(t *testing.T) 
 	}
 	statusRequest := httptest.NewRequest(http.MethodGet, "/api/v1/users/data/requests/ready-export", nil)
 	statusRequest.SetPathValue("request_id", "ready-export")
+	statusRequest.Header.Set("Authorization", "Bearer "+ownerAPIToken)
 	statusRequest.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: ownerToken})
 	statusResponse := httptest.NewRecorder()
 	app.userDataRequestAPI(statusResponse, statusRequest)
@@ -759,6 +772,7 @@ func TestUserDataExportDownloadEnforcesOwnerExpiryAndPathBoundary(t *testing.T) 
 	}
 	statusRequest = httptest.NewRequest(http.MethodGet, "/api/v1/users/data/requests/ready-export", nil)
 	statusRequest.SetPathValue("request_id", "ready-export")
+	statusRequest.Header.Set("Authorization", "Bearer "+outsiderAPIToken)
 	statusRequest.AddCookie(&http.Cookie{Name: app.userSessionCookieName(), Value: outsiderToken})
 	statusResponse = httptest.NewRecorder()
 	app.userDataRequestAPI(statusResponse, statusRequest)

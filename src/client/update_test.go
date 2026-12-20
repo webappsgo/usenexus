@@ -25,6 +25,8 @@ func TestCompareCLIVersionsByChannel(t *testing.T) {
 		{"stable", "2.0.0", "2.0.0", 0},
 		{"stable", "1.2.3", "1.2.4", -1},
 		{"beta", "20261201120000-beta", "20261201115959-beta", 1},
+		{"beta", "1.3.0-beta", "1.2.9-beta", 1},
+		{"beta", "1.2.3-beta", "1.2.3-beta", 0},
 		{"devel", "abcdef1", "abcdef1", 0},
 		{"devel", "abcdef2", "abcdef1", 1},
 	}
@@ -37,11 +39,29 @@ func TestCompareCLIVersionsByChannel(t *testing.T) {
 	for _, test := range []struct{ channel, value string }{
 		{"stable", "1.2-beta"},
 		{"beta", "1.2.3"},
+		{"beta", "20261201120000"},
 		{"devel", "devel"},
 	} {
 		if validCLIVersion(test.channel, test.value) {
 			t.Errorf("validCLIVersion(%q, %q) accepted a malformed version", test.channel, test.value)
 		}
+	}
+	if _, err := compareCLIVersions("beta", "20261201120000-beta", "1.2.3-beta"); err == nil {
+		t.Fatal("incomparable beta formats were ordered")
+	}
+}
+
+func TestEvaluateCLIMinimumIgnoresIncomparableCLIAndRequiresServerFormat(t *testing.T) {
+	forced, mismatch, err := evaluateCLIMinimum("stable", "1.2.0", "20261201120000-beta", "1.1.0")
+	if err != nil || forced || !mismatch {
+		t.Fatalf("cross-channel minimum = forced %t, mismatch %t, error %v", forced, mismatch, err)
+	}
+	forced, mismatch, err = evaluateCLIMinimum("beta", "1.3.0-beta", "1.2.0-beta", "1.2.5-beta")
+	if err != nil || !forced || mismatch {
+		t.Fatalf("same-format beta minimum = forced %t, mismatch %t, error %v", forced, mismatch, err)
+	}
+	if _, _, err := evaluateCLIMinimum("beta", "20261201120000-beta", "20261201115959-beta", "1.2.0-beta"); err == nil {
+		t.Fatal("minimum with a different beta format was accepted")
 	}
 }
 

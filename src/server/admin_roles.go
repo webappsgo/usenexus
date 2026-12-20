@@ -2,7 +2,6 @@ package server
 
 import (
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -58,7 +57,7 @@ func (a *App) adminRolesPage(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	cookie, _ := r.Cookie("usenexus_csrf")
+	cookie, _ := r.Cookie(csrfCookieName)
 	csrf := ""
 	if cookie != nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
 		csrf = cookie.Value
@@ -119,7 +118,7 @@ func (a *App) adminRoleDetailPage(w http.ResponseWriter, r *http.Request) {
 		http.Redirect(w, r, "/server/"+a.configSnapshot().Server.AdminPath+"/users/roles", http.StatusSeeOther)
 		return
 	}
-	cookie, _ := r.Cookie("usenexus_csrf")
+	cookie, _ := r.Cookie(csrfCookieName)
 	csrf := ""
 	if cookie != nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
 		csrf = cookie.Value
@@ -268,7 +267,7 @@ func (a *App) adminRolesAPI(w http.ResponseWriter, r *http.Request) {
 }
 
 func decodeJSONBody(w http.ResponseWriter, r *http.Request, target any) error {
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 1<<20))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
 		return err

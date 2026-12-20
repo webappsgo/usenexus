@@ -126,7 +126,7 @@ func TestAdminProfilePatchRequiresPasswordForEmailAndPersistsNotificationEmail(t
 func TestAdminProfileTokenFlashIsSessionBoundAndOneTime(t *testing.T) {
 	app, database, admin, _ := newAdminProfileAPITestApp(t)
 	const sessionToken = "profile-flash-session"
-	const csrfToken = "profile-flash-csrf"
+	csrfToken := signedTestCSRF(t, database)
 	if err := database.CreateSession(context.Background(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -134,7 +134,7 @@ func TestAdminProfileTokenFlashIsSessionBoundAndOneTime(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/admin-profile/profile/token", strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	routeContext := chi.NewRouteContext()
 	routeContext.URLParams.Add("admin_username", admin.Username)
 	request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))
@@ -156,7 +156,7 @@ func TestAdminProfileTokenAdoptsExistingSameAdminToken(t *testing.T) {
 	app, database, admin, _ := newAdminProfileAPITestApp(t)
 	ctx := context.Background()
 	const sessionToken = "profile-adopt-session"
-	const csrfToken = "profile-adopt-csrf"
+	csrfToken := signedTestCSRF(t, database)
 	const existingToken = "adm_existing-token-to-adopt"
 	const previousToken = "adm_previous-profile-token"
 	if err := database.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
@@ -174,7 +174,7 @@ func TestAdminProfileTokenAdoptsExistingSameAdminToken(t *testing.T) {
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/admin-profile/profile/token/existing", strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	routeContext := chi.NewRouteContext()
 	routeContext.URLParams.Add("admin_username", admin.Username)
 	request = request.WithContext(context.WithValue(request.Context(), chi.RouteCtxKey, routeContext))

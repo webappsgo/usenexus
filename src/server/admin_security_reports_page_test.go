@@ -9,11 +9,16 @@ import (
 	"testing"
 	"time"
 
+	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
 func TestAdminSecurityReportsPageDisclosesAndCreditsResearcher(t *testing.T) {
 	app := newPrivacyTestApp(t)
+	csrf := signedTestCSRF(t, app.Store)
+	if err := app.Store.UpdateSessionCSRF(t.Context(), service.HashToken("privacy-session"), service.HashToken(csrf), time.Now()); err != nil {
+		t.Fatal(err)
+	}
 	setSecurityReportTestKey(app)
 	trackingID, _, err := app.createSecurityReport(context.Background(), 1, securityReportSubmission{
 		Name: "Researcher", Email: "researcher@example.test", Component: "web", Severity: "medium",
@@ -23,13 +28,13 @@ func TestAdminSecurityReportsPageDisclosesAndCreditsResearcher(t *testing.T) {
 		t.Fatal(err)
 	}
 	values := url.Values{
-		"csrf_token": {"privacy-csrf"}, "status": {"disclosed"}, "severity": {"high"},
+		"csrf_token": {csrf}, "status": {"disclosed"}, "severity": {"high"},
 		"researcher_comment": {"The issue is fixed."}, "disclosure_date": {"2026-12-03"},
 	}
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/security/reports/"+trackingID, strings.NewReader(values.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: "privacy-session"})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: "privacy-csrf"})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	request = withSecurityReportTrackingID(request, trackingID)
 	response := httptest.NewRecorder()
 	app.adminSecurityReportsPage(response, request)

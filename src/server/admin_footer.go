@@ -8,7 +8,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type adminFooterPageData struct {
@@ -73,9 +72,7 @@ func (a *App) adminFooterPage(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	var body strings.Builder
 	preview := renderFooterPreview(a, r, html)
 	data := adminFooterPageData{AdminPath: a.configSnapshot().Server.AdminPath, CSRF: csrf, HTML: html, Problem: problem, Notice: r.URL.Query().Get("status"), Sanitized: string(preview), RenderedPreview: preview}

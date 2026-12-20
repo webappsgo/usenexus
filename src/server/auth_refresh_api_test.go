@@ -19,7 +19,8 @@ func TestAuthRefreshRotatesUserSessionAndRejectsReplay(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	const raw, csrf = "old-user-session-token", "old-user-csrf-token"
+	const raw = "old-user-session-token"
+	csrf := signedTestCSRF(t, app.Store)
 	old := store.UserSession{TokenHash: service.HashToken(raw), UserID: user.ID, CSRFHash: service.HashToken(csrf), IPAddress: "192.0.2.1", UserAgent: "test", ExpiresAt: now.Add(time.Hour), LastActive: now}
 	if err := app.Store.CreateUserSession(ctx, old); err != nil {
 		t.Fatal(err)
@@ -89,14 +90,15 @@ func TestAuthRefreshRotatesAdministratorSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	now := time.Now().UTC()
-	const raw, csrf = "old-admin-session-token", "old-admin-csrf-token"
+	const raw = "old-admin-session-token"
+	csrf := signedTestCSRF(t, app.Store)
 	old := store.Session{TokenHash: service.HashToken(raw), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: now.Add(time.Hour), LastActive: now}
 	if err := app.Store.CreateSession(ctx, old); err != nil {
 		t.Fatal(err)
 	}
 	request := negotiatedTestRequest(http.MethodPost, "/api/v1/server/auth/refresh", nil)
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: raw})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	request.Header.Set("X-CSRF-Token", csrf)
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)

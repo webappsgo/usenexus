@@ -31,11 +31,7 @@ type clientAdminIdentity struct {
 }
 
 func (a *App) clientAdminAuth(w http.ResponseWriter, r *http.Request, mutating bool) (clientAdminIdentity, bool) {
-	if session, admin, ok := a.currentAdmin(r); ok {
-		if mutating && !a.validSessionCSRF(r, session) {
-			writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "Request verification failed.")
-			return clientAdminIdentity{}, false
-		}
+	if _, admin, ok := a.currentAdmin(r); ok {
 		return clientAdminIdentity{admin: &admin}, true
 	}
 	admin, token, ok := a.adminAPIIdentity(r)
@@ -46,20 +42,13 @@ func (a *App) clientAdminAuth(w http.ResponseWriter, r *http.Request, mutating b
 		}
 		return clientAdminIdentity{admin: &admin}, true
 	}
-	if session, user, ok := a.currentUser(r); ok {
+	if _, user, ok := a.currentUser(r); ok {
 		if mutating {
 			authorization := strings.Fields(r.Header.Get("Authorization"))
 			if len(authorization) == 2 && strings.EqualFold(authorization[0], "Bearer") && strings.HasPrefix(authorization[1], userTokenPrefix) {
 				token, err := a.Store.UserAPITokenByHash(r.Context(), hashUserToken(authorization[1]), time.Now())
 				if err != nil || token.Scope == "read" {
 					writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
-					return clientAdminIdentity{}, false
-				}
-			} else if r.Header.Get("Authorization") == "" {
-				cookie, cookieErr := r.Cookie(userCSRFCookie)
-				header := r.Header.Get("X-CSRF-Token")
-				if cookieErr != nil || !service.CSRFMatches(cookie.Value, session.CSRFHash) || header == "" || !service.CSRFMatches(header, session.CSRFHash) {
-					writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "Request verification failed.")
 					return clientAdminIdentity{}, false
 				}
 			}
@@ -481,7 +470,7 @@ func subscriberAuditEntry(identity clientAdminIdentity, group store.Group, userI
 
 func decodeClientAdminJSON(w http.ResponseWriter, r *http.Request, target any, maxBytes int64) error {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBytes)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target)
 }
@@ -978,7 +967,7 @@ func (a *App) clientWebhooksAdminAPI(w http.ResponseWriter, r *http.Request) {
 				writeAPIError(w, http.StatusUnprocessableEntity, "VALIDATION_FAILED", "Webhook signing secrets must be at least 32 characters.")
 				return
 			}
-			secretCiphertext, err = service.EncryptSecret(a.installationKey, []byte(*request.Secret))
+			secretCiphertext, err = service.EncryptSecret(a.installationSecret(), []byte(*request.Secret))
 			if err != nil {
 				a.internalError(w, r, err)
 				return
@@ -1082,7 +1071,7 @@ func (a *App) prepareClientWebhook(r *http.Request, endpoint string, events []st
 	if err != nil {
 		return "", "", nil, 0, false
 	}
-	ciphertext, err := service.EncryptSecret(a.installationKey, []byte(secret))
+	ciphertext, err := service.EncryptSecret(a.installationSecret(), []byte(secret))
 	if err != nil {
 		return "", "", nil, 0, false
 	}

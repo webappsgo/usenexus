@@ -45,11 +45,10 @@ func migrateLegacyBrandingPageContent(configPath string, merged []byte, configur
 		if entry.content == "" {
 			continue
 		}
-		if len(entry.current.Body) > 0 {
-			if brandingPageContentIsSetInDropIns(configPath, entry.name) {
-				continue
-			}
-		} else {
+		if brandingPageContentIsSetInDropIns(configPath, entry.name) {
+			continue
+		}
+		if len(entry.current.Body) == 0 {
 			pending = append(pending, pendingEntry{entry.name, BrandingPageContentConfig{Format: "md", Body: map[string]string{"default": entry.content}}})
 		}
 		migrated = append(migrated, entry.name)
@@ -129,8 +128,11 @@ func brandingPageContentIsSetInDropIns(configPath, name string) bool {
 		if yaml.Unmarshal(data, &document) != nil || len(document.Content) == 0 {
 			continue
 		}
-		server := yamlMapNode(document.Content[0], "server")
-		branding := yamlMapNode(server, "branding")
+		branding := yamlMapNode(document.Content[0], "branding")
+		if branding == nil {
+			server := yamlMapNode(document.Content[0], "server")
+			branding = yamlMapNode(server, "branding")
+		}
 		content := yamlMapNode(branding, "content")
 		if yamlMapNode(content, name) != nil {
 			return true
@@ -251,8 +253,11 @@ func ensureMigrationBackup(path string, source []byte) (resultErr error) {
 	if err := file.Close(); err != nil {
 		return fmt.Errorf("close migration backup %s: %w", filepath.Base(backup), err)
 	}
-	if err := os.Rename(tempPath, backup); err != nil {
-		return fmt.Errorf("replace migration backup %s: %w", filepath.Base(backup), err)
+	if err := os.Link(tempPath, backup); err != nil {
+		if errors.Is(err, os.ErrExist) {
+			return nil
+		}
+		return fmt.Errorf("preserve migration backup %s: %w", filepath.Base(backup), err)
 	}
 	return nil
 }

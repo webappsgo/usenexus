@@ -67,6 +67,12 @@ func (a *App) oidcLogin(w http.ResponseWriter, r *http.Request) {
 		a.oidcCallback(w, r, provider)
 		return
 	}
+	callback, ok := a.BuildAbsoluteURL(r, "/server/auth/oidc/"+provider.Name+"/callback")
+	if !ok {
+		a.warnMissingPublicOrigin(r, "OIDC sign-in for provider "+provider.Name)
+		http.Error(w, "This sign-in provider is temporarily unavailable. Contact the administrator.", http.StatusServiceUnavailable)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	issuer, err := oidc.NewProvider(ctx, provider.Issuer)
@@ -89,7 +95,6 @@ func (a *App) oidcLogin(w http.ResponseWriter, r *http.Request) {
 		a.internalError(w, r, err)
 		return
 	}
-	callback := a.publicURL(r, "/server/auth/oidc/"+provider.Name+"/callback")
 	scopes := append([]string{}, provider.Scopes...)
 	if !containsString(scopes, "openid") {
 		scopes = append(scopes, "openid")
@@ -148,6 +153,12 @@ func (a *App) oidcCallback(w http.ResponseWriter, r *http.Request, provider conf
 		http.Error(w, "The sign-in request is invalid or expired.", http.StatusBadRequest)
 		return
 	}
+	callback, absolute := a.BuildAbsoluteURL(r, "/server/auth/oidc/"+provider.Name+"/callback")
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "OIDC sign-in for provider "+provider.Name)
+		http.Error(w, "This sign-in provider is temporarily unavailable. Contact the administrator.", http.StatusServiceUnavailable)
+		return
+	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
 	defer cancel()
 	issuer, err := oidc.NewProvider(ctx, provider.Issuer)
@@ -155,7 +166,6 @@ func (a *App) oidcCallback(w http.ResponseWriter, r *http.Request, provider conf
 		http.Error(w, "The identity provider is unavailable.", http.StatusBadGateway)
 		return
 	}
-	callback := a.publicURL(r, "/server/auth/oidc/"+provider.Name+"/callback")
 	scopes := append([]string{}, provider.Scopes...)
 	if !containsString(scopes, "openid") {
 		scopes = append(scopes, "openid")

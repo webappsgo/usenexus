@@ -64,12 +64,12 @@ func SaveI2PEnabled(configPath string, enabled bool) error {
 	if err != nil {
 		return err
 	}
-	server := ensureYAMLMapValue(document.Content[0], "server")
-	i2p := ensureYAMLMapValue(server, "i2p")
+	normalizeLegacyOverlaySections(document)
+	i2p := ensureYAMLMapValue(document.Content[0], "i2p")
 	decode := func(name string, destination any) error {
 		if value := yamlMapNode(i2p, name); value != nil {
 			if err := value.Decode(destination); err != nil {
-				return fmt.Errorf("decode server.i2p.%s: %w", name, err)
+				return fmt.Errorf("decode i2p.%s: %w", name, err)
 			}
 		}
 		return nil
@@ -94,8 +94,8 @@ func SaveI2PSettings(configPath string, settings I2PConfig) error {
 	if err != nil {
 		return err
 	}
-	server := ensureYAMLMapValue(document.Content[0], "server")
-	i2p := ensureYAMLMapValue(server, "i2p")
+	normalizeLegacyOverlaySections(document)
+	i2p := ensureYAMLMapValue(document.Content[0], "i2p")
 	setYAMLScalar(i2p, "enabled", strconv.FormatBool(settings.Enabled), "!!bool")
 	setYAMLScalar(i2p, "binary", settings.Binary, "!!str")
 	setYAMLScalar(i2p, "sam_address", settings.SAMAddress, "!!str")

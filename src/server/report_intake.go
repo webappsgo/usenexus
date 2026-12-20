@@ -126,7 +126,7 @@ func (a *App) handlePublicReportAPI(w http.ResponseWriter, r *http.Request, name
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, publicReportLimit)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.UseNumber()
 	var raw any
 	if err := decoder.Decode(&raw); err != nil {
@@ -365,11 +365,11 @@ func (a *App) hashedReportIP(ip string, now time.Time) string {
 	if !a.configSnapshot().Server.Privacy.HashReportIPs {
 		return ip
 	}
-	if len(a.installationKey) == 0 {
+	if len(a.installationSecret()) == 0 {
 		return ""
 	}
 	day := now.UTC().Format("2006-01-02")
-	mac := hmac.New(sha256.New, a.installationKey)
+	mac := hmac.New(sha256.New, a.installationSecret())
 	_, _ = io.WriteString(mac, day+"\x00"+ip)
 	return hex.EncodeToString(mac.Sum(nil))
 }

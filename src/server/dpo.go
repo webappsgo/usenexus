@@ -36,7 +36,11 @@ func (a *App) dpoPage(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) dpoJSON(w http.ResponseWriter, r *http.Request) {
 	name, email := a.dpoContact()
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]string{
-		"name": name, "email": email, "privacy_url": a.BuildURL(r, "/server/privacy"),
+	var privacyURL any
+	if absolute, ok := a.BuildAbsoluteURL(r, "/server/privacy"); ok {
+		privacyURL = absolute
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "data": map[string]any{
+		"name": name, "email": email, "privacy_url": privacyURL,
 	}})
 }

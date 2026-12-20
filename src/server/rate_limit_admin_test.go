@@ -28,7 +28,7 @@ func TestAdminRateLimitSettingsPagePersistsSettings(t *testing.T) {
 	})
 	get := negotiatedTestRequest(http.MethodGet, "/server/administration/security/ratelimit", nil)
 	get.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	get.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	getResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(getResponse, get)
 	if getResponse.Code != http.StatusOK || !strings.Contains(getResponse.Body.String(), "Security and rate limits") || !strings.Contains(getResponse.Body.String(), `action="/server/administration/security/ratelimit"`) {
@@ -54,7 +54,7 @@ func TestAdminRateLimitSettingsPagePersistsSettings(t *testing.T) {
 	post := negotiatedTestRequest(http.MethodPost, "/server/administration/security/ratelimit", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	postResponse := httptest.NewRecorder()
 	app.Handler().ServeHTTP(postResponse, post)
 	if postResponse.Code != http.StatusOK || !strings.Contains(postResponse.Body.String(), "Rate limit settings saved and applied.") {
@@ -90,6 +90,9 @@ func TestAdminRateLimitSettingsAPIRequiresBearerAndPersists(t *testing.T) {
 	if blocked.Code != http.StatusUnauthorized {
 		t.Fatalf("rate limit API accepted a browser session without bearer auth: %d", blocked.Code)
 	}
+	if got := blocked.Header().Get("WWW-Authenticate"); got != `Bearer realm="usenexus"` {
+		t.Fatalf("missing bearer challenge = %q", got)
+	}
 	request := negotiatedTestRequest(http.MethodPatch, path, strings.NewReader(string(body)))
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("Authorization", "Bearer "+adminToken)
@@ -112,6 +115,9 @@ func TestAdminRateLimitSettingsAPIRequiresBearerAndPersists(t *testing.T) {
 	app.Handler().ServeHTTP(readOnly, readOnlyRequest)
 	if readOnly.Code != http.StatusForbidden {
 		t.Fatalf("read-only administrator token write returned %d", readOnly.Code)
+	}
+	if got := readOnly.Header().Get("WWW-Authenticate"); got != `Bearer error="insufficient_scope"` {
+		t.Fatalf("read-only bearer challenge = %q", got)
 	}
 	spec := httptest.NewRecorder()
 	app.Handler().ServeHTTP(spec, negotiatedTestRequest(http.MethodGet, "/api/v1/server/swagger", nil))
@@ -162,7 +168,7 @@ func newRateLimitAdminApp(t *testing.T) (*App, *store.Store, string, string, str
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrfToken := "rate-admin-session", "rate-admin-csrf"
+	sessionToken, csrfToken := "rate-admin-session", signedTestCSRF(t, database)
 	if err := database.CreateSession(context.Background(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}

@@ -12,7 +12,6 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type allowlistAdminEntry struct{ ID, CIDR, Description, AddedBy string }
@@ -21,7 +20,7 @@ type allowlistAdminPageData struct {
 	CSRF, Action, Message, CheckedIP, CheckResult string
 }
 
-var allowlistAdminTemplate = template.Must(template.New("admin-allowlist-page").Parse(`<section class="section-card"><h2>Allowlist (trusted IPs)</h2><p>Allowlisted IPs bypass blocklists, rate limits, and country blocking. Authentication is always required.</p>{{if .Message}}<p role="status" class="alert alert-info">{{.Message}}</p>{{end}}{{if .CheckResult}}<p role="status">{{.CheckedIP}}: {{.CheckResult}}</p>{{end}}<h3>Current entries</h3><ul>{{range .Entries}}<li><code>{{.CIDR}}</code> {{if .Description}}{{.Description}}{{else}}(no description){{end}} · {{.AddedBy}}<form method="post" action="{{$.Action}}/{{.ID}}/delete"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button class="btn btn-danger" type="submit">Remove</button></form></li>{{else}}<li>No trusted IPs are configured.</li>{{end}}</ul><h3>Add entry</h3><form method="post" action="{{.Action}}"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label>IP address or CIDR <input class="input" name="cidr" required></label><label>Note <input class="input" name="note" maxlength="200"></label><button class="btn btn-primary" type="submit">Add to allowlist</button></form><h3>Check IP</h3><form method="get" action="{{.Action}}"><label>IP address <input class="input" name="ip" value="{{.CheckedIP}}" required></label><button class="btn btn-secondary" type="submit">Check</button></form></section>`))
+var allowlistAdminTemplate = template.Must(template.New("admin-allowlist-page").Parse(`<section class="section-card"><h2>Allowlist (trusted IPs)</h2><p>Allowlisted IPs bypass blocklists, rate limits, and country blocking. Authentication is always required.</p>{{if .Message}}<p role="status" class="alert alert-info">{{.Message}}</p>{{end}}{{if .CheckResult}}<p role="status">{{.CheckedIP}}: {{.CheckResult}}</p>{{end}}<h3>Current entries</h3><ul>{{range .Entries}}<li><code>{{.CIDR}}</code> {{if .Description}}{{.Description}}{{else}}(no description){{end}} · {{.AddedBy}}<form method="post" action="{{$.Action}}/{{.ID}}/delete"><input type="hidden" name="csrf_token" value="{{$.CSRF}}"><button class="btn btn-danger" type="submit">Remove</button></form></li>{{else}}<li>No trusted IPs are configured.</li>{{end}}</ul><h3>Add entry</h3><form method="post" action="{{.Action}}"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><label>IP address or CIDR <input class="input" name="cidr" required></label><label>Note <input class="input" name="note" maxlength="200"></label><button class="btn btn-primary" type="submit">Add to allowlist</button></form><h3>Check IP</h3><form method="post" action="{{.Action}}/check"><input type="hidden" name="csrf_token" value="{{.CSRF}}"><input type="hidden" name="action" value="check"><label>IP address <input class="input" name="ip" value="{{.CheckedIP}}" required></label><button class="btn btn-secondary" type="submit">Check</button></form></section>`))
 
 func (a *App) adminAllowlistPage(w http.ResponseWriter, r *http.Request) {
 	session, admin, ok := a.currentAdmin(r)
@@ -45,6 +44,24 @@ func (a *App) adminAllowlistPage(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		entries := append([]config.IPAllowlistEntry(nil), a.configSnapshot().Server.Security.Allowlist...)
+		if r.FormValue("action") == "check" || strings.HasSuffix(r.URL.Path, "/check") {
+			checkedIP = strings.TrimSpace(r.FormValue("ip"))
+			address, err := netip.ParseAddr(checkedIP)
+			if err != nil {
+				a.renderAdminAllowlist(w, r, entries, "Enter a valid IP address.", checkedIP, "", http.StatusUnprocessableEntity)
+				return
+			}
+			if entry, found := matchingAllowlistEntry(address, entries); found {
+				checkResult = "allowlisted by " + entry.CIDR
+				if entry.Description != "" {
+					checkResult += " (" + entry.Description + ")"
+				}
+			} else {
+				checkResult = "not allowlisted"
+			}
+			a.renderAdminAllowlist(w, r, entries, "", checkedIP, checkResult, http.StatusOK)
+			return
+		}
 		switch r.FormValue("action") {
 		case "", "add":
 			entry, err := config.NormalizeAllowlistEntry(config.IPAllowlistEntry{CIDR: r.FormValue("cidr"), Description: r.FormValue("note")})
@@ -122,9 +139,7 @@ func (a *App) adminAllowlistRemovePage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderAdminAllowlist(w http.ResponseWriter, r *http.Request, entries []config.IPAllowlistEntry, message, checkedIP, checkResult string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	rows := make([]allowlistAdminEntry, 0, len(entries))
 	for _, entry := range entries {
@@ -147,14 +162,24 @@ func (a *App) saveAllowlist(entries []config.IPAllowlistEntry) error {
 }
 
 func matchingAllowlist(address netip.Addr, entries []config.IPAllowlistEntry) string {
+	entry, found := matchingAllowlistEntry(address, entries)
+	if found {
+		prefix, _ := netip.ParsePrefix(entry.CIDR)
+		return prefix.Masked().String()
+	}
+	return ""
+}
+
+func matchingAllowlistEntry(address netip.Addr, entries []config.IPAllowlistEntry) (config.IPAllowlistEntry, bool) {
 	address = address.Unmap()
 	for _, entry := range entries {
 		prefix, err := netip.ParsePrefix(entry.CIDR)
 		if err == nil && prefix.Contains(address) {
-			return prefix.Masked().String()
+			entry.CIDR = prefix.Masked().String()
+			return entry, true
 		}
 	}
-	return ""
+	return config.IPAllowlistEntry{}, false
 }
 
 func (a *App) adminAllowlistAPI(w http.ResponseWriter, r *http.Request) {
@@ -173,11 +198,14 @@ func (a *App) adminAllowlistAPI(w http.ResponseWriter, r *http.Request) {
 		value, _ = url.PathUnescape(value)
 		address, err := netip.ParseAddr(value)
 		if err != nil {
-			writeAPIError(w, http.StatusBadRequest, "INVALID_IP", "A valid IP address is required.")
+			writeAPIError(w, http.StatusUnprocessableEntity, "INVALID_IP", "A valid IP address is required.")
 			return
 		}
-		matched := matchingAllowlist(address, a.configSnapshot().Server.Security.Allowlist)
-		writeJSON(w, http.StatusOK, map[string]any{"ip": address.String(), "allowlisted": matched != "", "matched_entry": matched})
+		if entry, found := matchingAllowlistEntry(address, a.configSnapshot().Server.Security.Allowlist); found {
+			writeJSON(w, http.StatusOK, map[string]any{"allowlisted": true, "cidr": entry.CIDR, "description": entry.Description})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]bool{"allowlisted": false})
 		return
 	}
 	if r.URL.Path == base {

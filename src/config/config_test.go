@@ -3,7 +3,9 @@ package config
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,9 @@ import (
 
 func TestDefaultConfigValidates(t *testing.T) {
 	cfg := Default()
+	if cfg.Debug != DefaultDebugConfig() {
+		t.Fatalf("unexpected debug defaults: %+v", cfg.Debug)
+	}
 	if !cfg.Server.Notifications.Email.Events["welcome"] || cfg.Server.Notifications.Email.Events["update_available"] || !cfg.Server.Notifications.Email.Events["backup_failed"] {
 		t.Fatalf("unexpected notification email event defaults: %+v", cfg.Server.Notifications.Email.Events)
 	}
@@ -35,8 +40,11 @@ func TestDefaultConfigValidates(t *testing.T) {
 	if cfg.SMTPIn.RequireSTARTTLS || cfg.SMTPIn.AuthEnabled || cfg.SMTPIn.RequireAuth {
 		t.Fatalf("inbound SMTP security flags must be disabled by default: %+v", cfg.SMTPIn)
 	}
-	if cfg.Auth.PasswordResetTTL != "1h" {
-		t.Fatalf("unexpected password reset TTL default: %q", cfg.Auth.PasswordResetTTL)
+	if cfg.Users.PasswordResetTTL != "1h" {
+		t.Fatalf("unexpected password reset TTL default: %q", cfg.Users.PasswordResetTTL)
+	}
+	if cfg.Users.Registration.EmailVerifyTTL != "48h" {
+		t.Fatalf("unexpected email verification TTL default: %q", cfg.Users.Registration.EmailVerifyTTL)
 	}
 	if cfg.Auth.PartialSessionTTL != "5m" {
 		t.Fatalf("unexpected partial-session TTL default: %q", cfg.Auth.PartialSessionTTL)
@@ -59,8 +67,8 @@ func TestDefaultConfigValidates(t *testing.T) {
 	if !cfg.Server.GeoIP.Enabled || len(cfg.Server.GeoIP.DenyCountries) != 0 || len(cfg.Server.GeoIP.AllowCountries) != 0 || len(cfg.Server.GeoIP.Presets) != 0 {
 		t.Fatalf("GeoIP must default enabled without country blocking or presets: %+v", cfg.Server.GeoIP)
 	}
-	if cfg.Server.Scheduler.Timezone != "America/New_York" || cfg.Server.Scheduler.CatchUpWindow != "1h" || cfg.Server.Scheduler.Tasks["session_cleanup"].Schedule != "@every 15m" || cfg.Server.Scheduler.Tasks["healthcheck_self"].Schedule != "@every 5m" || cfg.Server.Scheduler.Tasks["custom_domain_verification"].Schedule != "*/15 * * * *" || cfg.Server.Scheduler.Tasks["custom_domain_ssl_renewal"].Schedule != "0 4 * * *" || cfg.Server.Scheduler.Tasks["custom_domain_cleanup"].Schedule != "0 5 * * *" || cfg.Server.Scheduler.Tasks["database_check"].Schedule != "@every 1m" || cfg.Server.Scheduler.Tasks["disk_check"].Schedule != "@every 5m" {
-		t.Fatalf("unexpected scheduler defaults: %+v", cfg.Server.Scheduler)
+	if cfg.Scheduler.Timezone != "America/New_York" || cfg.Scheduler.CatchUpWindow != "1h" || cfg.Scheduler.Tasks["session_cleanup"].Schedule != "@every 15m" || cfg.Scheduler.Tasks["healthcheck_self"].Schedule != "@every 5m" || cfg.Scheduler.Tasks["custom_domain_verification"].Schedule != "*/15 * * * *" || cfg.Scheduler.Tasks["custom_domain_ssl_renewal"].Schedule != "0 4 * * *" || cfg.Scheduler.Tasks["custom_domain_cleanup"].Schedule != "0 5 * * *" || cfg.Scheduler.Tasks["database_check"].Schedule != "@every 1m" || cfg.Scheduler.Tasks["disk_check"].Schedule != "@every 5m" {
+		t.Fatalf("unexpected scheduler defaults: %+v", cfg.Scheduler)
 	}
 	cfg.SMTPIn.Port = 0
 	if err := cfg.Validate(); err != nil {
@@ -88,6 +96,34 @@ func TestDefaultConfigValidates(t *testing.T) {
 	}
 }
 
+func TestLoadNormalizesInvalidDebugSettings(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(path, []byte("debug:\n  max_body_log_size: invalid\n  block_profile_rate: -1\n  mutex_profile_fraction: 100001\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Debug != DefaultDebugConfig() {
+		t.Fatalf("invalid debug values did not fall back independently: %+v", cfg.Debug)
+	}
+}
+
+func TestLoadBoundsDebugBodyLogSize(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yml")
+	if err := os.WriteFile(path, []byte("debug:\n  max_body_log_size: 20MB\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Debug.MaxBodyLogSize != "10KB" || !strings.Contains(strings.Join(cfg.Warnings, "\n"), "excessive debug.max_body_log_size") {
+		t.Fatalf("excessive body log limit was not bounded with a warning: value=%q warnings=%v", cfg.Debug.MaxBodyLogSize, cfg.Warnings)
+	}
+}
+
 func TestNormalizeWebIgnoresInvalidAccentWithWarning(t *testing.T) {
 	cfg := Default()
 	cfg.Web.UI.Accent = "blue"
@@ -101,12 +137,12 @@ func TestNormalizeWebIgnoresInvalidAccentWithWarning(t *testing.T) {
 }
 
 func TestDefaultSchedulerIncludesArticleExpiryTask(t *testing.T) {
-	settings, exists := Default().Server.Scheduler.Tasks["article_expiry"]
+	settings, exists := Default().Scheduler.Tasks["article_expiry"]
 	if !exists || !settings.Enabled || settings.Schedule != "0 1 * * *" {
 		t.Fatalf("article expiry scheduler default = %+v, exists=%v", settings, exists)
 	}
 	for task, schedule := range map[string]string{"database_check": "@every 1m", "disk_check": "@every 5m"} {
-		settings, exists := Default().Server.Scheduler.Tasks[task]
+		settings, exists := Default().Scheduler.Tasks[task]
 		if !exists || !settings.Enabled || settings.Schedule != schedule {
 			t.Errorf("%s scheduler default = %+v, exists=%v; want enabled at %s", task, settings, exists, schedule)
 		}
@@ -122,13 +158,16 @@ func TestDefaultSchedulerIncludesArticleExpiryTask(t *testing.T) {
 	if !strings.Contains(string(contents), `article_expiry: {schedule: "0 1 * * *", enabled: true}`) {
 		t.Fatalf("generated default server.yml omitted article expiry task: %s", contents)
 	}
+	if strings.Contains(string(contents), "tasks:") || strings.Contains(string(contents), "server:\n  scheduler:") {
+		t.Fatalf("generated default server.yml used a noncanonical scheduler shape: %s", contents)
+	}
 	for _, expected := range []string{`database_check: {schedule: "@every 1m", enabled: true}`, `disk_check: {schedule: "@every 5m", enabled: true}`} {
 		if !strings.Contains(string(contents), expected) {
 			t.Errorf("generated default server.yml omitted %s", expected)
 		}
 	}
 	partialPath := filepath.Join(t.TempDir(), "server.yml")
-	partial := "server:\n  scheduler:\n    tasks:\n      security_cleanup: {schedule: \"30 3 * * *\", enabled: true}\n"
+	partial := "scheduler:\n  security_cleanup: {schedule: \"30 3 * * *\", enabled: oui}\n"
 	if err := os.WriteFile(partialPath, []byte(partial), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -136,11 +175,14 @@ func TestDefaultSchedulerIncludesArticleExpiryTask(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if settings, exists := loaded.Server.Scheduler.Tasks["article_expiry"]; !exists || !settings.Enabled || settings.Schedule != "0 1 * * *" {
+	if !loaded.Scheduler.Tasks["security_cleanup"].Enabled {
+		t.Fatal("extended YAML boolean vocabulary was not applied to scheduler task settings")
+	}
+	if settings, exists := loaded.Scheduler.Tasks["article_expiry"]; !exists || !settings.Enabled || settings.Schedule != "0 1 * * *" {
 		t.Fatalf("partial scheduler configuration did not inherit article expiry: %+v, exists=%v", settings, exists)
 	}
 	for task, schedule := range map[string]string{"database_check": "@every 1m", "disk_check": "@every 5m"} {
-		settings, exists := loaded.Server.Scheduler.Tasks[task]
+		settings, exists := loaded.Scheduler.Tasks[task]
 		if !exists || !settings.Enabled || settings.Schedule != schedule {
 			t.Errorf("partial scheduler configuration did not inherit %s: %+v, exists=%v", task, settings, exists)
 		}
@@ -594,21 +636,63 @@ func TestRotateSetupTokenReplacesDigestAtomically(t *testing.T) {
 	}
 }
 
-func TestEnsureInstallationKey(t *testing.T) {
+func TestSetupRecoveryMarkerLoadsAndRotationPreservesScope(t *testing.T) {
+	for _, test := range []struct {
+		name  string
+		value string
+		scope string
+	}{{name: "restore", value: "recovery:restore:", scope: "restore"}, {name: "legacy restore", value: "recovery:", scope: "restore"}, {name: "credentials", value: "recovery:credentials:", scope: "credentials"}} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "setup_token.txt")
+			const digest = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+			if err := os.WriteFile(path, []byte(test.value+digest+"\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			gotDigest, gotPath, gotScope, err := ReadSetupToken(dir)
+			if err != nil || gotDigest != digest || gotPath != path || gotScope != test.scope {
+				t.Fatalf("ReadSetupToken() = %q, %q, %q, %v", gotDigest, gotPath, gotScope, err)
+			}
+			if ensured, ensuredPath, disclosure, err := EnsureSetupToken(dir); err != nil || ensured != digest || ensuredPath != path || disclosure != "" {
+				t.Fatalf("EnsureSetupToken() changed a recovery marker: %q, %q, %q, %v", ensured, ensuredPath, disclosure, err)
+			}
+			newToken, err := RotateSetupToken(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, gotPath, gotScope, err = ReadSetupToken(dir)
+			if err != nil || gotPath != path || gotScope != test.scope || len(newToken) != 32 {
+				t.Fatalf("rotation changed recovery scope: path=%q scope=%q token=%q err=%v", gotPath, gotScope, newToken, err)
+			}
+		})
+	}
+}
+
+func TestReadAndRemoveLegacyInstallationSecret(t *testing.T) {
 	dir := t.TempDir()
-	first, err := EnsureInstallationKey(dir)
-	if err != nil {
+	want := make([]byte, 32)
+	for index := range want {
+		want[index] = byte(index + 1)
+	}
+	path := filepath.Join(dir, "installation.secret")
+	if err := os.WriteFile(path, []byte(base64.RawStdEncoding.EncodeToString(want)+"\n"), 0644); err != nil {
 		t.Fatal(err)
 	}
-	second, err := EnsureInstallationKey(dir)
-	if err != nil {
+	got, exists, err := ReadLegacyInstallationSecret(dir)
+	if err != nil || !exists || !bytes.Equal(got, want) {
+		t.Fatalf("legacy secret read = %x, exists=%t, err=%v", got, exists, err)
+	}
+	if info, err := os.Stat(path); err != nil || info.Mode().Perm() != 0600 {
+		t.Fatalf("legacy installation secret permissions are not 0600: %v", err)
+	}
+	if err := RemoveLegacyInstallationSecret(dir, want); err != nil {
 		t.Fatal(err)
 	}
-	if string(first) != string(second) || len(first) != 32 {
-		t.Fatal("installation key was not persisted and reloaded")
+	if _, err := os.Lstat(path); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("legacy secret file remains after verified migration: %v", err)
 	}
-	if info, err := os.Stat(filepath.Join(dir, "installation.secret")); err != nil || info.Mode().Perm() != 0600 {
-		t.Fatalf("installation key permissions are not 0600: %v", err)
+	if err := RemoveLegacyInstallationSecret(dir, want); err != nil {
+		t.Fatalf("removing an absent legacy secret should succeed: %v", err)
 	}
 }
 
@@ -773,10 +857,10 @@ func TestSaveSMTPSettingsUsesCanonicalPathAndValidatesInput(t *testing.T) {
 		t.Fatal("saving SMTP settings changed unrelated configuration")
 	}
 	serverConfig, err := os.ReadFile(path)
-	if err != nil || !strings.Contains(string(serverConfig), "notifications:") || strings.Contains(string(serverConfig), "relay-secret") {
+	if err != nil || !strings.Contains(string(serverConfig), "notify:") || strings.Contains(string(serverConfig), "relay-secret") {
 		t.Fatalf("SMTP settings were not written to server.yml without credentials: %s (%v)", serverConfig, err)
 	}
-	if strings.Contains(string(serverConfig), "host: mail.example.test") == false {
+	if strings.Contains(string(serverConfig), "smtp_host: mail.example.test") == false {
 		t.Fatalf("notification settings are missing from server.yml: %s", serverConfig)
 	}
 	if info, err := os.Stat(filepath.Join(filepath.Dir(path), "secrets.yml")); err != nil || info.Mode().Perm() != 0600 {
@@ -846,17 +930,17 @@ func TestSaveRateLimitSettingsPreservesUnrelatedConfiguration(t *testing.T) {
 
 func TestPublicOriginIgnoresUndocumentedEnvironmentVariable(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "server.yml")
-	if err := os.WriteFile(path, []byte("database:\n  driver: sqlite\nserver:\n  public_origin: https://configured.example.test\n"), 0600); err != nil {
+	if err := os.WriteFile(path, []byte("database:\n  driver: sqlite\nserver:\n  public_origin: https://configured.example.com\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PUBLIC_ORIGIN", "")
 	configured, err := Load(path)
-	if err != nil || configured.Server.PublicOrigin != "https://configured.example.test" {
+	if err != nil || configured.Server.PublicOrigin != "https://configured.example.com" {
 		t.Fatalf("configured public origin = %q, %v", configured.Server.PublicOrigin, err)
 	}
-	t.Setenv("PUBLIC_ORIGIN", "https://environment.example.test")
+	t.Setenv("PUBLIC_ORIGIN", "https://environment.example.com")
 	fromEnvironment, err := Load(path)
-	if err != nil || fromEnvironment.Server.PublicOrigin != "https://configured.example.test" {
+	if err != nil || fromEnvironment.Server.PublicOrigin != "https://configured.example.com" {
 		t.Fatalf("undocumented environment variable changed public origin to %q, %v", fromEnvironment.Server.PublicOrigin, err)
 	}
 }
@@ -923,6 +1007,103 @@ func TestSaveSMTPSettingsDoesNotPersistEnvironmentOverrides(t *testing.T) {
 	}
 }
 
+func TestSaveSMTPSettingsUpdatesSupplyingDropInLayer(t *testing.T) {
+	for _, key := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_TLS", "SMTP_FROM_NAME", "SMTP_FROM_EMAIL"} {
+		t.Setenv(key, "")
+	}
+	directory := t.TempDir()
+	configPath := filepath.Join(directory, "server.yml")
+	if err := os.WriteFile(configPath, []byte("server:\n  mode: production\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	dropInPath := filepath.Join(directory, "server.d", "custom.yml")
+	if err := os.MkdirAll(filepath.Dir(dropInPath), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(dropInPath, []byte("server:\n  notifications:\n    email:\n      smtp:\n        host: drop-in-relay.example.test\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SaveSMTPSettings(configPath, "saved-relay.example.test", 2525, "relay-user", "relay-secret", "starttls", "Saved Sender", "saved@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	dropIn, err := os.ReadFile(dropInPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(dropIn), "smtp_host: saved-relay.example.test") {
+		t.Fatalf("SMTP host was not saved to the arbitrary drop-in that supplied it: %s", dropIn)
+	}
+	base, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(base), "mode: production") || strings.Contains(string(base), "smtp_host:") {
+		t.Fatal("saving SMTP settings changed the base layer instead of the drop-in that supplied them")
+	}
+	loaded, err := Load(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	settings := loaded.Server.Notifications.Email
+	if settings.SMTP.Host != "saved-relay.example.test" || settings.SMTP.Port != 2525 || settings.SMTP.Username != "relay-user" || settings.SMTP.Password != "relay-secret" || settings.SMTP.TLS != "starttls" || settings.From.Name != "Saved Sender" || settings.From.Email != "saved@example.test" {
+		merged, mergeErr := mergedConfigurationDocument(configPath)
+		if mergeErr != nil {
+			t.Fatal(mergeErr)
+		}
+		mergedHost := yamlPathValue(merged, "server", "notifications", "email", "smtp", "host")
+		t.Fatalf("saved SMTP settings did not win after merge: host=%q merged_host=%q warnings=%v", settings.SMTP.Host, mergedHost, loaded.Warnings)
+	}
+}
+
+func TestSaveSMTPSettingsUsesClusterSharedWriters(t *testing.T) {
+	for _, key := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_TLS", "SMTP_FROM_NAME", "SMTP_FROM_EMAIL"} {
+		t.Setenv(key, "")
+	}
+	directory := t.TempDir()
+	configPath := filepath.Join(directory, "server.yml")
+	if err := os.WriteFile(configPath, []byte("server: {}\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	areaWritten := false
+	secretWritten := false
+	removeAreaWriter := RegisterSharedAreaWriter(configPath, func(_ string, filename string, _, current []byte) error {
+		areaWritten = true
+		if filename != "server.yml" {
+			return errors.New("unexpected shared SMTP configuration filename")
+		}
+		values, err := AreaValues(filename, current)
+		if err != nil {
+			return err
+		}
+		if values["notify.email.smtp_host"] != `"cluster-relay.example.test"` || values["notify.email.smtp_port"] != "2526" {
+			return errors.New("shared SMTP settings were not sent to the database writer")
+		}
+		if _, exists := values["notify.email.smtp_password"]; exists {
+			return errors.New("SMTP password was included in shared configuration values")
+		}
+		return nil
+	})
+	defer removeAreaWriter()
+	removeSecretWriter := RegisterSharedSecretWriter(configPath, func(_ string, _, current []byte) error {
+		secretWritten = true
+		values, err := SharedSecretValuesFromData(current)
+		if err != nil {
+			return err
+		}
+		if values["notify.email.smtp_password"] != `"cluster-secret"` {
+			return errors.New("SMTP password was not sent to the shared secrets writer")
+		}
+		return nil
+	})
+	defer removeSecretWriter()
+	if err := SaveSMTPSettings(configPath, "cluster-relay.example.test", 2526, "cluster-user", "cluster-secret", "auto", "Cluster Sender", "cluster@example.test"); err != nil {
+		t.Fatal(err)
+	}
+	if !areaWritten || !secretWritten {
+		t.Fatalf("cluster persistence hooks called: area=%t secret=%t", areaWritten, secretWritten)
+	}
+}
+
 func TestLoadMigratesLegacySMTPPasswordToSecretsFile(t *testing.T) {
 	for _, key := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_TLS", "SMTP_FROM_NAME", "SMTP_FROM_EMAIL"} {
 		t.Setenv(key, "")
@@ -953,6 +1134,88 @@ func TestLoadMigratesLegacySMTPPasswordToSecretsFile(t *testing.T) {
 	}
 }
 
+func TestLoadMigratesSMTPPasswordFromDropInsToSecretsFile(t *testing.T) {
+	for _, key := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_TLS", "SMTP_FROM_NAME", "SMTP_FROM_EMAIL"} {
+		t.Setenv(key, "")
+	}
+	for _, test := range []struct {
+		name   string
+		config string
+	}{
+		{name: "legacy nested path", config: "server:\n  notifications:\n    email:\n      smtp:\n        password: drop-in-secret\n"},
+		{name: "canonical path", config: "notify:\n  email:\n    smtp_password: drop-in-secret\n"},
+		{name: "legacy server email path", config: "server:\n  email:\n    smtp:\n      password: drop-in-secret\n"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "server.yml")
+			if err := os.WriteFile(path, []byte("server: {}\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			dropInDir := filepath.Join(dir, "server.d")
+			if err := os.Mkdir(dropInDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			dropInPath := filepath.Join(dropInDir, "mail.yml")
+			if err := os.WriteFile(dropInPath, []byte(test.config), 0600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if err != nil || cfg.Server.Notifications.Email.SMTP.Password != "drop-in-secret" {
+				t.Fatalf("drop-in SMTP password was not loaded: %+v, %v", cfg.Server.Notifications.Email.SMTP, err)
+			}
+			contents, err := os.ReadFile(dropInPath)
+			if err != nil || strings.Contains(string(contents), "drop-in-secret") || strings.Contains(string(contents), "password:") || strings.Contains(string(contents), "smtp_password:") {
+				t.Fatalf("inline SMTP password remained in drop-in: %s (%v)", contents, err)
+			}
+			secretContents, err := os.ReadFile(filepath.Join(dir, "secrets.yml"))
+			if err != nil || !strings.Contains(string(secretContents), "smtp_password: drop-in-secret") {
+				t.Fatalf("SMTP password was not stored at the canonical secret path: %s (%v)", secretContents, err)
+			}
+		})
+	}
+}
+
+func TestLoadSMTPSecretPrecedenceAcrossConfigurationLayers(t *testing.T) {
+	for _, key := range []string{"SMTP_HOST", "SMTP_PORT", "SMTP_USERNAME", "SMTP_PASSWORD", "SMTP_TLS", "SMTP_FROM_NAME", "SMTP_FROM_EMAIL"} {
+		t.Setenv(key, "")
+	}
+	for _, test := range []struct {
+		name   string
+		secret string
+		want   string
+	}{
+		{name: "highest drop-in wins over base", want: "drop-in-secret"},
+		{name: "existing secret wins over every file", secret: "operator-secret", want: "operator-secret"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			dir := t.TempDir()
+			path := filepath.Join(dir, "server.yml")
+			base := []byte("notify:\n  email:\n    smtp_password: base-secret\n")
+			if err := os.WriteFile(path, base, 0600); err != nil {
+				t.Fatal(err)
+			}
+			dropInDir := filepath.Join(dir, "server.d")
+			if err := os.Mkdir(dropInDir, 0700); err != nil {
+				t.Fatal(err)
+			}
+			dropInPath := filepath.Join(dropInDir, "20-mail.yml")
+			if err := os.WriteFile(dropInPath, []byte("notify:\n  email:\n    smtp_password: drop-in-secret\n"), 0600); err != nil {
+				t.Fatal(err)
+			}
+			if test.secret != "" {
+				if err := os.WriteFile(filepath.Join(dir, "secrets.yml"), []byte("notify:\n  email:\n    smtp_password: "+test.secret+"\n"), 0600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			cfg, err := Load(path)
+			if err != nil || cfg.Server.Notifications.Email.SMTP.Password != test.want {
+				t.Fatalf("effective SMTP password = %q, %v; want %q", cfg.Server.Notifications.Email.SMTP.Password, err, test.want)
+			}
+		})
+	}
+}
+
 func TestConfigValidationRejectsInvalidSettings(t *testing.T) {
 	invalid := map[string]func(*Config){
 		"HTTP port":                 func(cfg *Config) { cfg.Server.Port = -1 },
@@ -979,11 +1242,11 @@ func TestConfigValidationRejectsInvalidSettings(t *testing.T) {
 		"database mirror interval":  func(cfg *Config) { cfg.Database.Cache.SyncInterval = "0s" },
 		"database mirror max age":   func(cfg *Config) { cfg.Database.Cache.MaxAge = "invalid" },
 		"database mirror path":      func(cfg *Config) { cfg.Database.Cache.Path = " " },
-		"password reset TTL":        func(cfg *Config) { cfg.Auth.PasswordResetTTL = "0s" },
+		"password reset TTL":        func(cfg *Config) { cfg.Users.PasswordResetTTL = "0s" },
 		"partial-session TTL":       func(cfg *Config) { cfg.Auth.PartialSessionTTL = "invalid" },
-		"scheduler catch-up window": func(cfg *Config) { cfg.Server.Scheduler.CatchUpWindow = "bad" },
+		"scheduler catch-up window": func(cfg *Config) { cfg.Scheduler.CatchUpWindow = "bad" },
 		"scheduler retry delay": func(cfg *Config) {
-			cfg.Server.Scheduler.Tasks["blocklist_update"] = SchedulerTaskConfig{Schedule: "0 4 * * *", Enabled: true, RetryOnFail: true, RetryDelay: "0s"}
+			cfg.Scheduler.Tasks["blocklist_update"] = SchedulerTaskConfig{Schedule: "0 4 * * *", Enabled: true, RetryOnFail: true, RetryDelay: "0s"}
 		},
 	}
 	for name, change := range invalid {
@@ -1030,7 +1293,10 @@ func TestEnsureFileCreatesAndPreservesConfig(t *testing.T) {
 		t.Fatalf("generated privacy and branding defaults are missing: %+v", loaded.Server)
 	}
 	if !loaded.Server.Users.Enabled || !loaded.Users.Enabled {
-		t.Fatalf("generated nested user configuration is missing: server=%+v alias=%+v", loaded.Server.Users, loaded.Users)
+		t.Fatalf("generated root user configuration is missing: server=%+v alias=%+v", loaded.Server.Users, loaded.Users)
+	}
+	if loaded.Users.PasswordResetTTL != "1h" || loaded.Users.Registration.EmailVerifyTTL != "48h" {
+		t.Fatalf("generated user link lifetimes are missing: %+v", loaded.Users)
 	}
 	if loaded.Server.Database.Driver != "sqlite" || loaded.Database.Driver != "sqlite" {
 		t.Fatalf("generated nested database configuration is missing: server=%+v alias=%+v", loaded.Server.Database, loaded.Database)
@@ -1041,11 +1307,11 @@ func TestEnsureFileCreatesAndPreservesConfig(t *testing.T) {
 	if loaded.Server.Cache.Type != "memory" || loaded.Server.Cache.TLS != nil || loaded.Server.Cache.TLSSkipVerify != nil || loaded.Server.Cache.PoolSize != 10 || loaded.Server.Cache.MinIdle != 2 || loaded.Server.Cache.Timeout != "5s" || loaded.Server.Cache.Prefix != "usenexus:" || loaded.Server.Cache.TTL != "1h" || len(loaded.Server.Cache.ClusterNodes) != 0 {
 		t.Fatalf("generated cache configuration is incomplete: %+v", loaded.Server.Cache)
 	}
-	if loaded.Server.Scheduler.Tasks["cluster_heartbeat"].Schedule != "@every 30s" || loaded.Server.Scheduler.Tasks["backup_hourly"].Enabled || loaded.Server.HTTPSPort != 443 || loaded.Server.TrustedProxies.ClientIPHeader != "auto" {
-		t.Fatalf("generated scheduler defaults are missing: %+v", loaded.Server.Scheduler)
+	if loaded.Scheduler.Tasks["cluster_heartbeat"].Schedule != "@every 30s" || loaded.Scheduler.Tasks["backup_hourly"].Enabled || loaded.Server.HTTPSPort != 443 || loaded.Server.TrustedProxies.ClientIPHeader != "auto" {
+		t.Fatalf("generated scheduler defaults are missing: %+v", loaded.Scheduler)
 	}
-	if loaded.Server.Scheduler.Tasks["custom_domain_verification"].Schedule != "*/15 * * * *" {
-		t.Fatalf("generated custom-domain schedule is missing: %+v", loaded.Server.Scheduler.Tasks)
+	if loaded.Scheduler.Tasks["custom_domain_verification"].Schedule != "*/15 * * * *" {
+		t.Fatalf("generated custom-domain schedule is missing: %+v", loaded.Scheduler.Tasks)
 	}
 	if !loaded.Server.GeoIP.Enabled || len(loaded.Server.GeoIP.DenyCountries) != 0 || len(loaded.Server.GeoIP.AllowCountries) != 0 || len(loaded.Server.GeoIP.Presets) != 0 {
 		t.Fatalf("generated GeoIP configuration is missing: %+v", loaded.Server.GeoIP)
@@ -1053,7 +1319,7 @@ func TestEnsureFileCreatesAndPreservesConfig(t *testing.T) {
 	if len(loaded.Server.Security.Allowlist) != 0 {
 		t.Fatalf("generated IP allowlist must be empty: %+v", loaded.Server.Security.Allowlist)
 	}
-	if loaded.Server.Healthz.Root.Enabled {
+	if loaded.Healthz.Root.Enabled {
 		t.Fatal("the optional root health alias must be disabled by default")
 	}
 	if loaded.Server.Logs.Remote.Loki.Enabled || loaded.Server.Logs.Remote.Loki.Auth.Type != "none" || loaded.Server.Logs.Remote.Loki.QueueCapacity != 10000 || loaded.Server.Logs.Remote.Syslog.Enabled || loaded.Server.Logs.Remote.Syslog.Transport != "udp" || loaded.Server.Logs.Remote.Syslog.TLS.VerifyPeer == nil || !*loaded.Server.Logs.Remote.Syslog.TLS.VerifyPeer {
@@ -1063,18 +1329,18 @@ func TestEnsureFileCreatesAndPreservesConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(generatedConfig), "\nusers:\n") || !strings.Contains(string(generatedConfig), "\n  users:\n") {
-		t.Fatal("generated user settings must be nested under server.users")
+	if !strings.Contains(string(generatedConfig), "\nuser:\n") || !strings.Contains(string(generatedConfig), "\n  password_reset_ttl: 1h") || !strings.Contains(string(generatedConfig), "\n    email_verify_ttl: 48h") || strings.Contains(string(generatedConfig), "\n  users:\n") {
+		t.Fatal("generated user settings must use the canonical root user section")
 	}
-	if strings.Contains(string(generatedConfig), "\ndatabase:\n") || !strings.Contains(string(generatedConfig), "\n  database:\n") {
-		t.Fatal("generated database settings must be nested under server.database")
+	if strings.Contains(string(generatedConfig), "\n  database:\n") || !strings.Contains(string(generatedConfig), "\ndb:\n") {
+		t.Fatal("generated database settings must use the canonical root db section")
 	}
 	for _, expected := range []string{"ssl_ca: \"\"", "ssl_cert: \"\"", "ssl_key: \"\""} {
 		if !strings.Contains(string(generatedConfig), expected) {
 			t.Errorf("generated database settings are missing default %q", expected)
 		}
 	}
-	for _, expected := range []string{"rotate: weekly,50MB", "access: {format: apache, rotate: monthly}", "server: {format: text}", "error: {format: text}", "security: {format: fail2ban}", "debug: {enabled: false, format: text}"} {
+	for _, expected := range []string{"rotate: weekly,50MB", "type: apache", "type: fail2ban", "enabled: false"} {
 		if !strings.Contains(string(generatedConfig), expected) {
 			t.Errorf("generated logs area is missing default %q", expected)
 		}
@@ -1327,22 +1593,41 @@ func TestLoadMigratesLegacyRootUsersAndDatabaseKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	if cfg.Users.Enabled || cfg.Server.Users.Enabled || cfg.Users.Registration.Mode != "private" {
-		t.Fatalf("legacy users settings were not migrated: %+v", cfg.Server.Users)
+		t.Fatalf("legacy users settings were not migrated: %+v", cfg.Users)
 	}
 	if cfg.Database.Driver != "sqlite" || cfg.Server.Database.Driver != "sqlite" {
 		t.Fatalf("legacy database settings were not migrated: %+v", cfg.Server.Database)
 	}
-	for _, key := range []string{"users loaded as server.users"} {
-		found := false
-		for _, warning := range cfg.Warnings {
-			if strings.Contains(warning, key) {
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Errorf("missing legacy migration warning %q: %v", key, cfg.Warnings)
-		}
+	updated, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(updated), "\nuser:\n") || strings.Contains(string(updated), "\nusers:\n") {
+		t.Fatalf("legacy root users were not rewritten to user: %v", err)
+	}
+	backup, err := os.ReadFile(path + ".bak")
+	if err != nil || string(backup) != legacy {
+		t.Fatalf("legacy configuration backup differs from original: %v", err)
+	}
+}
+
+func TestLoadMigratesLegacyServerUsersToRootUser(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yml")
+	original := "server:\n  users:\n    enabled: false\n    registration:\n      mode: private\n"
+	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := Load(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Users.Enabled || cfg.Users.Registration.Mode != "private" {
+		t.Fatalf("legacy server.users settings were not migrated: %+v", cfg.Users)
+	}
+	updated, err := os.ReadFile(path)
+	if err != nil || !strings.Contains(string(updated), "\nuser:\n") || strings.Contains(string(updated), "\n  users:\n") {
+		t.Fatalf("legacy server.users section was not rewritten: %v", err)
+	}
+	backup, err := os.ReadFile(path + ".bak")
+	if err != nil || string(backup) != original {
+		t.Fatalf("legacy server.users backup differs from original: %v", err)
 	}
 }
 
@@ -1357,10 +1642,40 @@ func TestMarshalConfigUsesCanonicalNestedUserAndDatabasePaths(t *testing.T) {
 	}
 	root := document.Content[0]
 	server := yamlMapNode(root, "server")
-	for _, key := range []string{"users", "database"} {
-		if yamlMapNode(root, key) != nil || yamlMapNode(server, key) == nil {
-			t.Errorf("marshaled %s settings are not nested under server", key)
+	if yamlMapNode(root, "user") == nil || yamlMapNode(root, "users") != nil || yamlMapNode(server, "users") != nil {
+		t.Error("marshaled user settings are not under the canonical root user section")
+	}
+	if yamlMapNode(root, "db") == nil || yamlMapNode(server, "database") != nil || yamlMapNode(root, "database") != nil {
+		t.Error("marshaled database settings do not use the canonical root db section")
+	}
+	if yamlMapNode(yamlMapNode(root, "web"), "csrf") == nil || yamlMapNode(server, "csrf") != nil {
+		t.Error("marshaled CSRF settings do not use the canonical web.csrf path")
+	}
+	if yamlMapNode(yamlMapNode(root, "auth"), "partial_session_ttl") == nil || yamlMapNode(server, "auth") != nil {
+		t.Error("marshaled authentication settings do not use the canonical root auth section")
+	}
+	log := yamlMapNode(root, "log")
+	accessLog := yamlMapNode(log, "access")
+	if yamlMapValue(accessLog, "type") != "apache" || yamlMapNode(accessLog, "format") != nil || yamlMapNode(log, "syslog") == nil {
+		t.Error("marshaled log settings do not use canonical type and syslog paths")
+	}
+	notifyEmail := yamlMapNode(yamlMapNode(root, "notify"), "email")
+	if yamlMapNode(notifyEmail, "smtp_host") == nil || yamlMapNode(notifyEmail, "smtp") != nil {
+		t.Error("marshaled notification SMTP settings do not use the canonical flat keys")
+	}
+	for _, section := range []struct {
+		canonical string
+		legacy    string
+	}{
+		{"cache", "cache"}, {"log", "logs"}, {"ssl", "ssl"}, {"limit", "limits"},
+		{"scheduler", "scheduler"}, {"metrics", "metrics"}, {"security", "security"},
+	} {
+		if yamlMapNode(root, section.canonical) == nil || yamlMapNode(server, section.legacy) != nil {
+			t.Errorf("marshaled %s settings do not use the canonical root section", section.canonical)
 		}
+	}
+	if yamlMapNode(root, "tor") == nil || yamlMapNode(server, "tor") != nil || yamlMapNode(root, "i2p") == nil || yamlMapNode(server, "i2p") != nil {
+		t.Error("marshaled overlay settings are not under the canonical root sections")
 	}
 	var decoded Config
 	if err := yaml.Unmarshal(encoded, &decoded); err != nil {
@@ -1371,9 +1686,108 @@ func TestMarshalConfigUsesCanonicalNestedUserAndDatabasePaths(t *testing.T) {
 	}
 }
 
+func TestCanonicalAuthConfigSplitsLoginTTLFromProviders(t *testing.T) {
+	cfg := Default()
+	cfg.Auth.PartialSessionTTL = "10m"
+	cfg.Server.Auth.OIDC = OIDCConfig{Enabled: true, Providers: []OIDCProvider{{Name: "example", Enabled: true, ClientID: "client"}}}
+	encoded, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(encoded, &document); err != nil {
+		t.Fatal(err)
+	}
+	root := document.Content[0]
+	auth := yamlMapNode(root, "auth")
+	if yamlMapValue(auth, "partial_session_ttl") != "10m" || yamlMapNode(auth, "oidc") == nil || yamlMapNode(yamlMapNode(root, "server"), "auth") != nil {
+		t.Fatalf("authentication settings were not serialized under canonical auth: %s", encoded)
+	}
+	var decoded Config
+	if err := yaml.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Auth.PartialSessionTTL != "10m" || !decoded.Server.Auth.OIDC.Enabled || len(decoded.Server.Auth.OIDC.Providers) != 1 || decoded.Server.Auth.OIDC.Providers[0].Name != "example" {
+		t.Fatalf("canonical auth configuration did not round-trip: auth=%+v providers=%+v", decoded.Auth, decoded.Server.Auth)
+	}
+}
+
+func TestCanonicalMetricsAndLokiSettingsRoundTrip(t *testing.T) {
+	cfg := Default()
+	cfg.Server.Metrics.Auth.Tokens["prometheus"] = "scrape-token"
+	cfg.Server.Metrics.Auth.Tokens["grafana"] = "dashboard-token"
+	cfg.Server.Metrics.Auth.Tokens["loki"] = "pull-token"
+	cfg.Server.Logs.Remote.Loki = LokiLogConfig{
+		Enabled: true, PushURL: "https://logs.example.test/loki/api/v1/push", TenantID: "tenant",
+		ForwardDebug: true, Auth: LokiAuthConfig{Type: "bearer", BearerToken: "push-token"},
+		Labels: map[string]string{"service": "usenexus", "environment": "prod"},
+	}
+	encoded, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var document yaml.Node
+	if err := yaml.Unmarshal(encoded, &document); err != nil {
+		t.Fatal(err)
+	}
+	root := document.Content[0]
+	metrics := yamlMapNode(root, "metrics")
+	if yamlMapValue(yamlMapNode(metrics, "prometheus"), "token") != "scrape-token" || yamlMapValue(yamlMapNode(metrics, "grafana"), "token") != "dashboard-token" {
+		t.Fatal("metrics service tokens were not promoted to canonical service paths")
+	}
+	loki := yamlMapNode(metrics, "loki")
+	if yamlMapValue(loki, "url") != "https://logs.example.test/loki/api/v1/push" || yamlMapValue(yamlMapNode(loki, "token"), "push") != "push-token" || yamlMapValue(yamlMapNode(loki, "token"), "pull") != "pull-token" {
+		t.Fatal("outbound or pull-status Loki settings were not promoted to metrics.loki")
+	}
+	if yamlMapNode(yamlMapNode(yamlMapNode(root, "log"), "remote"), "loki") != nil {
+		t.Fatalf("Loki sink remained under the noncanonical log.remote path: %#v", yamlMapNode(yamlMapNode(yamlMapNode(root, "log"), "remote"), "loki"))
+	}
+	normalizeCanonicalSections(&document)
+	normalizedLoki := yamlMapNode(yamlMapNode(yamlMapNode(yamlMapNode(root, "server"), "logs"), "remote"), "loki")
+	if yamlMapValue(yamlMapNode(normalizedLoki, "auth"), "type") != "bearer" || yamlMapValue(yamlMapNode(normalizedLoki, "auth"), "bearer_token") != "push-token" {
+		t.Fatalf("canonical Loki credentials were not decoded to the internal log model: %#v", normalizedLoki)
+	}
+	var decoded Config
+	if err := yaml.Unmarshal(encoded, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded.Server.Metrics.Auth.Tokens["prometheus"] != "scrape-token" || decoded.Server.Metrics.Auth.Tokens["grafana"] != "dashboard-token" || decoded.Server.Metrics.Auth.Tokens["loki"] != "pull-token" || decoded.Server.Logs.Remote.Loki.PushURL != "https://logs.example.test/loki/api/v1/push" || decoded.Server.Logs.Remote.Loki.Auth.BearerToken != "push-token" {
+		t.Fatalf("canonical metrics settings did not round-trip: metrics=%+v loki=%+v", decoded.Server.Metrics, decoded.Server.Logs.Remote.Loki)
+	}
+}
+
+func TestSaveYAMLConfigPromotesCanonicalSections(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "server.yml")
+	original := "server:\n  cache:\n    type: memory\n    host: cache.internal\n  logs:\n    level: info\ncache:\n  type: redis\n"
+	var document yaml.Node
+	if err := yaml.Unmarshal([]byte(original), &document); err != nil {
+		t.Fatal(err)
+	}
+	if err := saveYAMLConfig(path, &document); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := yaml.Unmarshal(data, &document); err != nil {
+		t.Fatal(err)
+	}
+	root := document.Content[0]
+	server := yamlMapNode(root, "server")
+	cache := yamlMapNode(root, "cache")
+	if cache == nil || yamlMapValue(cache, "type") != "redis" || yamlMapValue(cache, "host") != "cache.internal" || yamlMapNode(server, "cache") != nil {
+		t.Fatalf("cache settings were not promoted with canonical precedence: %s", data)
+	}
+	logs := yamlMapNode(root, "log")
+	if logs == nil || yamlMapValue(logs, "level") != "info" || yamlMapNode(server, "logs") != nil {
+		t.Fatalf("log settings were not promoted to the canonical root: %s", data)
+	}
+}
+
 func TestSaveSchedulerTaskSettingsPreservesOtherConfiguration(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "server.yml")
-	original := "server:\n  address: 127.0.0.1\n  scheduler:\n    tasks:\n      session_cleanup:\n        schedule: '@every 15m'\n        enabled: true\n        retry_on_fail: false\n  geoip:\n    enabled: true\n    deny_countries: [US]\n"
+	original := "server:\n  address: 127.0.0.1\n  geoip:\n    enabled: true\n    deny_countries: [US]\nscheduler:\n  session_cleanup:\n    schedule: '@every 15m'\n    enabled: true\n    retry_on_fail: false\n"
 	if err := os.WriteFile(path, []byte(original), 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -1384,7 +1798,7 @@ func TestSaveSchedulerTaskSettingsPreservesOtherConfiguration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	settings := loaded.Server.Scheduler.Tasks["session_cleanup"]
+	settings := loaded.Scheduler.Tasks["session_cleanup"]
 	if settings.Schedule != "@every 10m" || settings.Enabled || settings.RetryOnFail {
 		t.Fatalf("unexpected saved task settings: %+v", settings)
 	}
@@ -1395,6 +1809,9 @@ func TestSaveSchedulerTaskSettingsPreservesOtherConfiguration(t *testing.T) {
 	contents, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
+	}
+	if strings.Contains(string(contents), "tasks:") || strings.Contains(string(contents), "server:\n  scheduler:") {
+		t.Fatalf("saved scheduler configuration used a noncanonical shape: %s", contents)
 	}
 	if !strings.Contains(string(contents), "address: 127.0.0.1") {
 		t.Fatalf("unrelated configuration was not preserved: %s", contents)
@@ -1518,7 +1935,7 @@ func TestLoadMigratesLegacyAdministratorSettingsInBaseAndDropIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		for _, legacy := range []string{"\n  admin:\n", "removed-password", "removed-token", "removed-user", "two_factor:"} {
+		for _, legacy := range []string{"server:\n  admin:\n", "removed-password", "removed-token", "removed-user", "two_factor:"} {
 			if strings.Contains(string(migrated), legacy) {
 				t.Errorf("legacy administrator value %q remained in the source: %s", legacy, migrated)
 			}
@@ -1559,7 +1976,7 @@ func TestLoadMigratesLegacyAdministratorSettingsInBaseAndDropIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(migrated), "\n  admin:\n") || strings.Contains(string(migrated), "legacy@example.test") || strings.Contains(string(migrated), "legacy-admin") {
+		if strings.Contains(string(migrated), "server:\n  admin:\n") || strings.Contains(string(migrated), "legacy@example.test") || strings.Contains(string(migrated), "legacy-admin") {
 			t.Fatalf("shadowed legacy administrator settings were not removed: %s", migrated)
 		}
 		backup, err := os.ReadFile(dropInPath + ".bak")
@@ -1587,7 +2004,7 @@ func TestLoadMigratesLegacyBrandingLabelsInBaseAndDropIn(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if strings.Contains(string(migrated), "\n  title:") || strings.Contains(string(migrated), "\n  description:") || !strings.Contains(string(migrated), "title: Legacy Title") || !strings.Contains(string(migrated), "description: Legacy description") || !strings.Contains(string(migrated), "# Legacy brand labels.") {
+		if strings.Contains(string(migrated), "server:\n  title:") || strings.Contains(string(migrated), "server:\n  description:") || !strings.Contains(string(migrated), "title: Legacy Title") || !strings.Contains(string(migrated), "description: Legacy description") || !strings.Contains(string(migrated), "# Legacy brand labels.") {
 			t.Fatalf("legacy branding labels were not migrated in place: %s", migrated)
 		}
 		backup, err := os.ReadFile(path + ".bak")
@@ -1667,7 +2084,7 @@ func TestSecretLoadersRejectInvalidPathsAndContent(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dir, "installation.secret"), []byte("invalid\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := EnsureInstallationKey(dir); err == nil {
+	if _, _, err := ReadLegacyInstallationSecret(dir); err == nil {
 		t.Fatal("malformed installation key was accepted")
 	}
 }

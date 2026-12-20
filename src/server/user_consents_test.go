@@ -45,7 +45,7 @@ func TestUserConsentHistoryPageAndAPIOwnership(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrfToken := "consent-owner-session", "consent-owner-csrf"
+	sessionToken, csrfToken := "consent-owner-session", signedTestCSRF(t, database)
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), CSRFHash: service.HashToken(csrfToken), UserID: owner.ID, ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +59,7 @@ func TestUserConsentHistoryPageAndAPIOwnership(t *testing.T) {
 	}
 	pageRequest := negotiatedTestRequest(http.MethodGet, "/users/consents", nil)
 	pageRequest.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	pageRequest.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	pageRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, pageRequest)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), "Consent history") || !strings.Contains(page.Body.String(), "policy 1") {
@@ -70,7 +70,7 @@ func TestUserConsentHistoryPageAndAPIOwnership(t *testing.T) {
 	post := negotiatedTestRequest(http.MethodPost, "/users/consents", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "user_session", Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_user_csrf", Value: csrfToken})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	updated := httptest.NewRecorder()
 	app.Handler().ServeHTTP(updated, post)
 	if updated.Code != http.StatusSeeOther || updated.Header().Get("Location") != "/users/consents?updated=1" {

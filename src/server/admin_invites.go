@@ -24,6 +24,8 @@ type adminInviteCreateInput struct {
 	MaxUses   *int       `json:"max_uses"`
 }
 
+var errAdminInviteURLUnavailable = errors.New("admin invite URL is unavailable")
+
 type adminInviteListItem struct {
 	ID        string     `json:"id"`
 	Status    string     `json:"status"`
@@ -51,9 +53,10 @@ func (a *App) createAdminInvite(r *http.Request, admin store.Admin, input adminI
 		}
 	}
 	path := "/server/auth/invite/server/"
-	publicURL := a.publicURL(r, path)
-	if publicURL == "" {
-		return store.AdminInvite{}, "", "", errors.New("public URL unavailable")
+	publicURL, absolute := a.BuildAbsoluteURL(r, path)
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "administrator invitation")
+		return store.AdminInvite{}, "", "", errAdminInviteURLUnavailable
 	}
 	raw, err := service.NewSecret(32)
 	if err != nil {
@@ -81,9 +84,12 @@ func (a *App) adminInviteCreateAPI(w http.ResponseWriter, r *http.Request) {
 	}
 	invite, link, _, err := a.createAdminInvite(r, admin, input)
 	if err != nil {
-		if strings.Contains(err.Error(), "invalid") {
+		switch {
+		case errors.Is(err, errAdminInviteURLUnavailable):
+			writeAPIError(w, http.StatusServiceUnavailable, "SERVICE_UNAVAILABLE", "A public server URL is required to create an administrator invite.")
+		case strings.Contains(err.Error(), "invalid"):
 			writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid administrator invite request.")
-		} else {
+		default:
 			a.internalError(w, r, err)
 		}
 		return
@@ -165,7 +171,7 @@ func (a *App) adminInviteTokenAPI(w http.ResponseWriter, r *http.Request) {
 	var input struct {
 		Username string `json:"username"`
 		Email    string `json:"email"`
-		Password string `json:"password"`
+		Password string `json:"password" secret:"true"`
 	}
 	if err := decodeUserAuthJSON(w, r, &input, 8192); err != nil || strings.TrimSpace(input.Username) == "" || !validUserEmail(strings.ToLower(strings.TrimSpace(input.Email))) || len(input.Password) < 12 || len(input.Password) > 1024 {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid administrator account details.")
@@ -295,7 +301,7 @@ func (a *App) adminInviteAcceptancePage(w http.ResponseWriter, r *http.Request) 
 		a.newUserForm(w, r, "Accept administrator invitation", action, fields, "", http.StatusOK)
 		return
 	}
-	if err := parseLimitedForm(w, r, 8192); err != nil || !a.validUserCSRF(r) {
+	if err := parseLimitedForm(w, r, 8192, "password", "password_confirm"); err != nil || !a.validUserCSRF(r) {
 		a.newUserForm(w, r, "Accept administrator invitation", action, fields, "The form expired.", http.StatusForbidden)
 		return
 	}

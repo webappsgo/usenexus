@@ -3,6 +3,7 @@ package server
 import (
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 )
 
@@ -15,7 +16,7 @@ func (a *App) HTTPRedirectHandler(next http.Handler) http.Handler {
 		}
 		host := a.httpsRedirectHost(r)
 		if host == "" {
-			http.Error(w, "HTTPS redirect is unavailable because the server FQDN is not configured.", http.StatusServiceUnavailable)
+			http.Error(w, "HTTPS redirect is unavailable because no public host could be resolved.", http.StatusServiceUnavailable)
 			return
 		}
 		target := *r.URL
@@ -27,23 +28,15 @@ func (a *App) HTTPRedirectHandler(next http.Handler) http.Handler {
 
 func (a *App) httpsRedirectHost(r *http.Request) string {
 	settings := a.configSnapshot().Server
-	fqdn := strings.ToLower(strings.TrimSuffix(strings.TrimSpace(settings.FQDN), "."))
-	if fqdn == "" {
+	requestURL, ok := a.BuildAbsoluteURL(r, "")
+	if !ok {
 		return ""
 	}
-	requestHost, _ := requestHostValue(r.Host)
-	requestHost = strings.ToLower(strings.TrimSuffix(requestHost, "."))
-	trusted := requestHost == fqdn
-	for _, domain := range serverCertificateDomains(settings) {
-		if requestHost == domain {
-			trusted = true
-			break
-		}
+	parsed, err := url.Parse(requestURL)
+	if err != nil || parsed.Hostname() == "" {
+		return ""
 	}
-	if !trusted {
-		requestHost = fqdn
-	}
-	return httpsRedirectHost(requestHost, settings.HTTPSPort)
+	return httpsRedirectHost(parsed.Hostname(), settings.HTTPSPort)
 }
 
 func loopbackPeer(remoteAddress string) bool {

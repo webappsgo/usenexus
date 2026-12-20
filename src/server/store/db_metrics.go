@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-type DBMetricObserver func(string, time.Duration, error)
+type DBMetricObserver func(string, time.Duration, error, *int64)
 
 type dbMetricObserver struct {
 	mu sync.RWMutex
@@ -21,12 +21,12 @@ func (o *dbMetricObserver) set(observer DBMetricObserver) {
 	o.mu.Unlock()
 }
 
-func (o *dbMetricObserver) observe(query string, started time.Time, err error) {
+func (o *dbMetricObserver) observe(query string, started time.Time, err error, rowsAffected *int64) {
 	o.mu.RLock()
 	observer := o.f
 	o.mu.RUnlock()
 	if observer != nil && !errors.Is(err, driver.ErrSkip) {
-		observer(query, time.Since(started), err)
+		observer(query, time.Since(started), err, rowsAffected)
 	}
 }
 
@@ -71,7 +71,7 @@ func (c metricsConn) Prepare(query string) (driver.Stmt, error) {
 	started := time.Now()
 	statement, err := c.Conn.Prepare(query)
 	if err != nil {
-		c.observer.observe(query, started, err)
+		c.observer.observe(query, started, err, nil)
 		return nil, err
 	}
 	return metricsStmt{Stmt: statement, query: query, observer: c.observer}, nil
@@ -87,7 +87,7 @@ func (c metricsConn) PrepareContext(ctx context.Context, query string) (driver.S
 		statement, err = c.Conn.Prepare(query)
 	}
 	if err != nil {
-		c.observer.observe(query, started, err)
+		c.observer.observe(query, started, err, nil)
 		return nil, err
 	}
 	return metricsStmt{Stmt: statement, query: query, observer: c.observer}, nil
@@ -112,7 +112,7 @@ func (c metricsConn) ExecContext(ctx context.Context, query string, args []drive
 		return nil, driver.ErrSkip
 	}
 	result, err := execer.ExecContext(ctx, query, args)
-	c.observer.observe(query, started, err)
+	c.observer.observe(query, started, err, rowsAffected(result))
 	return result, err
 }
 
@@ -123,7 +123,7 @@ func (c metricsConn) QueryContext(ctx context.Context, query string, args []driv
 		return nil, driver.ErrSkip
 	}
 	rows, err := queryer.QueryContext(ctx, query, args)
-	c.observer.observe(query, started, err)
+	c.observer.observe(query, started, err, nil)
 	return rows, err
 }
 
@@ -166,7 +166,7 @@ func (s metricsStmt) Exec(args []driver.Value) (driver.Result, error) {
 	//lint:ignore SA1019 driver.Stmt requires Exec as its compatibility method.
 	//nolint:staticcheck // This legacy method is required by the database/sql driver interface.
 	result, err := s.Stmt.Exec(args)
-	s.observer.observe(s.query, started, err)
+	s.observer.observe(s.query, started, err, rowsAffected(result))
 	return result, err
 }
 
@@ -175,7 +175,7 @@ func (s metricsStmt) Query(args []driver.Value) (driver.Rows, error) {
 	//lint:ignore SA1019 driver.Stmt requires Query as its compatibility method.
 	//nolint:staticcheck // This legacy method is required by the database/sql driver interface.
 	rows, err := s.Stmt.Query(args)
-	s.observer.observe(s.query, started, err)
+	s.observer.observe(s.query, started, err, nil)
 	return rows, err
 }
 
@@ -186,7 +186,7 @@ func (s metricsStmt) ExecContext(ctx context.Context, args []driver.NamedValue) 
 	}
 	started := time.Now()
 	result, err := execer.ExecContext(ctx, args)
-	s.observer.observe(s.query, started, err)
+	s.observer.observe(s.query, started, err, rowsAffected(result))
 	return result, err
 }
 
@@ -197,6 +197,17 @@ func (s metricsStmt) QueryContext(ctx context.Context, args []driver.NamedValue)
 	}
 	started := time.Now()
 	rows, err := queryer.QueryContext(ctx, args)
-	s.observer.observe(s.query, started, err)
+	s.observer.observe(s.query, started, err, nil)
 	return rows, err
+}
+
+func rowsAffected(result driver.Result) *int64 {
+	if result == nil {
+		return nil
+	}
+	count, err := result.RowsAffected()
+	if err != nil {
+		return nil
+	}
+	return &count
 }

@@ -255,7 +255,7 @@ func apiJSONRequest(r *http.Request, payload any) *http.Request {
 }
 
 func adminCSRFCookieValue(r *http.Request) string {
-	cookie, err := r.Cookie("usenexus_csrf")
+	cookie, err := r.Cookie(csrfCookieName)
 	if err != nil {
 		return ""
 	}

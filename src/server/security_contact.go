@@ -72,13 +72,13 @@ var securityContactTemplate = template.Must(template.New("security-contact").Fun
 <body>
   
   <a class="skip-link" href="#main-content">{{t .Lang "Skip to main content"}}</a>
-  <a class="skip-link" href="#main-navigation">{{t .Lang "Skip to navigation"}}</a>
+  <a class="skip-link" href="#navigation">{{t .Lang "Skip to navigation"}}</a>
   {{.ConsentBanner}}
   {{.AnnouncementBanners}}
   <input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .Lang "Toggle navigation"}}">
   <header class="site-header">
     <a href="/" class="site-brand">usenexus</a>
-    <nav id="main-navigation" class="nav-links" aria-label="{{t .Lang "Main navigation"}}">
+    <nav id="navigation" class="nav-links" aria-label="{{t .Lang "Main navigation"}}">
       <a class="nav-link" href="/">{{t .Lang "Home"}}</a>
       <a class="nav-link" href="/groups">{{t .Lang "Groups"}}</a>
     </nav>
@@ -271,7 +271,7 @@ func (a *App) securityContactPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderSecurityContact(w http.ResponseWriter, r *http.Request, data securityContactView) {
 	lang := requestLanguage(r)
 	theme := preferenceTheme(r)
-	csrf := ensurePreferenceCSRF(w, r)
+	csrf := ensurePreferenceCSRF(w, r, a)
 	data.Lang, data.Dir, data.Theme = lang, i18n.Direction(lang), theme
 	data.NextTheme, data.ThemeIcon, data.CSRFToken = nextPreferenceTheme(theme), themeIcon(theme), csrf
 	data.Tracking, data.TrackingNoscript = a.trackingScriptMarkup(r), a.trackingNoscriptMarkup(r)
@@ -345,7 +345,7 @@ func (a *App) securityContactAPI(w http.ResponseWriter, r *http.Request) {
 func (a *App) handleSecurityContact(w http.ResponseWriter, r *http.Request, api bool) {
 	var request securityContactEnvelope
 	if api {
-		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
+		decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 256<<10))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&request); err != nil {
 			writeAPIError(w, 400, "BAD_REQUEST", "The security report form is invalid.")
@@ -536,7 +536,12 @@ func (a *App) notifySecurityReport(r *http.Request, trackingID, token, email str
 	if !a.emailConfigured() {
 		return false
 	}
-	statusURL := a.BuildURL(r, "/server/security/report/"+trackingID) + "?token=" + url.QueryEscape(token)
+	statusURL, absolute := a.BuildAbsoluteURL(r, "/server/security/report/"+trackingID)
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "security report acknowledgment email")
+		return false
+	}
+	statusURL += "?token=" + url.QueryEscape(token)
 	msg := service.EmailMessage{To: email, Subject: "Security report received", Text: "We received your security report. Tracking ID: " + trackingID + "\nStatus: " + statusURL + "\nThis message contains no vulnerability details."}
 	if err := a.sendEmail(r.Context(), msg); err != nil {
 		if a.Logger != nil {

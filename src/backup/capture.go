@@ -98,9 +98,9 @@ func CaptureConfigWithSettings(configDir string, includeSSL bool, settings confi
 		files = append(files, captured...)
 	}
 	for _, item := range []struct{ setting, name string }{
-		{"server.database.ssl_ca", settings.Database.SSLCA},
-		{"server.database.ssl_cert", settings.Database.SSLCert},
-		{"server.database.ssl_key", settings.Database.SSLKey},
+		{"db.ssl_ca", settings.Database.SSLCA},
+		{"db.ssl_cert", settings.Database.SSLCert},
+		{"db.ssl_key", settings.Database.SSLKey},
 		{"server.cache.tls_ca", settings.Server.Cache.TLSCA},
 		{"server.cache.tls_cert", settings.Server.Cache.TLSCert},
 		{"server.cache.tls_key", settings.Server.Cache.TLSKey},

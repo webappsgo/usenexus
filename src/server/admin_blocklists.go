@@ -13,7 +13,6 @@ import (
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/server/blocklist"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type blocklistsPageData struct {
@@ -195,9 +194,7 @@ func (a *App) adminBlocklistsPage(w http.ResponseWriter, r *http.Request, manage
 func (a *App) renderBlocklistsPage(w http.ResponseWriter, r *http.Request, settings config.BlocklistsConfig, manager *blocklist.Manager, problem string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var rows []string
 	sourcesList := append([]config.BlocklistSource(nil), settings.ExtraSources...)

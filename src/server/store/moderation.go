@@ -13,6 +13,69 @@ import (
 )
 
 var ErrModerationItemNotFound = errors.New("moderation item not found")
+var ErrModerationLinkInvalid = errors.New("moderation link is invalid")
+
+type ModerationLink struct {
+	QueueID  string
+	GroupID  string
+	UserID   string
+	Decision string
+	Expires  time.Time
+}
+
+func (s *Store) CreateModerationLink(ctx context.Context, tokenHash string, link ModerationLink) error {
+	if tokenHash == "" || link.QueueID == "" || link.GroupID == "" || link.UserID == "" || link.Decision != "approved" && link.Decision != "rejected" || !link.Expires.After(time.Now()) {
+		return errors.New("moderation link is invalid")
+	}
+	tx, err := s.beginWrite(ctx, ServerOwner)
+	if err != nil {
+		return fmt.Errorf("begin moderation link creation: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if _, err := tx.ExecContext(ctx, s.Bind(`DELETE FROM moderation_link_tokens WHERE expires_at <= ? OR consumed_at IS NOT NULL`), time.Now().UTC()); err != nil {
+		return fmt.Errorf("prune moderation links: %w", err)
+	}
+	if _, err := tx.ExecContext(ctx, s.Bind(`INSERT INTO moderation_link_tokens (token_hash, queue_id, group_id, user_id, decision, expires_at) VALUES (?, ?, ?, ?, ?, ?)`), tokenHash, link.QueueID, link.GroupID, link.UserID, link.Decision, link.Expires.UTC()); err != nil {
+		return fmt.Errorf("store moderation link: %w", err)
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("commit moderation link: %w", err)
+	}
+	return nil
+}
+
+func (s *Store) ConsumeModerationLink(ctx context.Context, tokenHash string, now time.Time) (ModerationLink, error) {
+	var link ModerationLink
+	if tokenHash == "" {
+		return link, ErrModerationLinkInvalid
+	}
+	tx, err := s.beginWrite(ctx, ServerOwner)
+	if err != nil {
+		return link, fmt.Errorf("begin moderation link consumption: %w", err)
+	}
+	defer func() { _ = tx.Rollback() }()
+	if err := tx.QueryRowContext(ctx, s.Bind(`SELECT queue_id, group_id, user_id, decision, expires_at FROM moderation_link_tokens WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?`), tokenHash, now.UTC()).Scan(&link.QueueID, &link.GroupID, &link.UserID, &link.Decision, &link.Expires); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return ModerationLink{}, ErrModerationLinkInvalid
+		}
+		return ModerationLink{}, fmt.Errorf("read moderation link: %w", err)
+	}
+	result, err := tx.ExecContext(ctx, s.Bind(`UPDATE moderation_link_tokens SET consumed_at = ? WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > ?`), now.UTC(), tokenHash, now.UTC())
+	if err != nil {
+		return ModerationLink{}, fmt.Errorf("consume moderation link: %w", err)
+	}
+	changed, err := result.RowsAffected()
+	if err != nil {
+		return ModerationLink{}, err
+	}
+	if changed != 1 {
+		return ModerationLink{}, ErrModerationLinkInvalid
+	}
+	if err := tx.Commit(); err != nil {
+		return ModerationLink{}, fmt.Errorf("commit moderation link consumption: %w", err)
+	}
+	return link, nil
+}
 
 type ModerationItem struct {
 	ID        string

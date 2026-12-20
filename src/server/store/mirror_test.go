@@ -375,6 +375,16 @@ func TestOpenDegradedStoreStartsFromCompletedLocalMirror(t *testing.T) {
 	if _, err := remote.ExecContext(ctx, `INSERT INTO srv_app_secrets(name, value, version, updated_at) VALUES (?, ?, ?, ?)`, "session", "enc:v1:offline-start", 1, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
+	for _, statement := range []string{
+		`INSERT INTO srv_config ("key", value, revision, updated_by, updated_at) VALUES ('branding.title', '"Offline title"', 1, 'node:node-1', CURRENT_TIMESTAMP)`,
+		`INSERT INTO srv_config_meta (id, version, updated_at) VALUES (1, 1, CURRENT_TIMESTAMP)`,
+		`INSERT INTO srv_secrets ("key", value_enc, version, updated_at, updated_by) VALUES ('notify.email.smtp_password', 'enc:v1:offline-smtp', 1, CURRENT_TIMESTAMP, 'node-1')`,
+		`INSERT INTO srv_secrets_meta (id, version, updated_at) VALUES (1, 1, CURRENT_TIMESTAMP)`,
+	} {
+		if _, err := remote.ExecContext(ctx, statement); err != nil {
+			t.Fatal(err)
+		}
+	}
 	path := filepath.Join(dir, "db", "cache.db")
 	if err := seed.configureMirror(ctx, path, time.Hour, time.Hour); err != nil {
 		t.Fatal(err)
@@ -400,6 +410,34 @@ func TestOpenDegradedStoreStartsFromCompletedLocalMirror(t *testing.T) {
 	}
 	if value != "enc:v1:offline-start" {
 		t.Fatalf("degraded startup secret = %q", value)
+	}
+	configSnapshot, err := degraded.LoadConfigSnapshot(ctx)
+	if err != nil {
+		t.Fatalf("load shared configuration from degraded mirror: %v", err)
+	}
+	if configSnapshot.Values["branding.title"].Value != `"Offline title"` {
+		t.Fatalf("degraded shared configuration snapshot = %#v", configSnapshot.Values)
+	}
+	secretSnapshot, err := degraded.LoadSharedSecretSnapshot(ctx)
+	if err != nil {
+		t.Fatalf("load shared secrets from degraded mirror: %v", err)
+	}
+	if secretSnapshot.Values["notify.email.smtp_password"].Value != "enc:v1:offline-smtp" {
+		t.Fatalf("degraded shared secret snapshot = %#v", secretSnapshot.Values)
+	}
+	if err := degraded.WriteConfigChanges(ctx, configSnapshot, map[string]string{"branding.title": `"Changed offline"`}, "node:node-1"); err == nil {
+		t.Fatal("degraded shared configuration write unexpectedly succeeded")
+	}
+	if err := degraded.WriteSharedSecretChanges(ctx, secretSnapshot, map[string]string{"notify.email.smtp_password": "enc:v1:changed-offline"}, nil, "node-1"); err == nil {
+		t.Fatal("degraded shared secret write unexpectedly succeeded")
+	}
+	configSnapshot, err = degraded.LoadConfigSnapshot(ctx)
+	if err != nil || configSnapshot.Values["branding.title"].Value != `"Offline title"` {
+		t.Fatalf("degraded shared configuration changed after rejected write: %#v, %v", configSnapshot.Values, err)
+	}
+	secretSnapshot, err = degraded.LoadSharedSecretSnapshot(ctx)
+	if err != nil || secretSnapshot.Values["notify.email.smtp_password"].Value != "enc:v1:offline-smtp" {
+		t.Fatalf("degraded shared secrets changed after rejected write: %#v, %v", secretSnapshot.Values, err)
 	}
 }
 

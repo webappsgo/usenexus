@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -61,7 +60,7 @@ func (a *App) importAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxImportRequestBytes)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	var request importRequest
 	if err := decoder.Decode(&request); err != nil {
@@ -147,6 +146,6 @@ func (a *App) importAPI(w http.ResponseWriter, r *http.Request) {
 		"format": string(format), "dry_run": plan.DryRun,
 		"planned":    map[string]int{"groups": len(plan.Groups), "members": len(plan.Members), "articles": len(plan.Articles), "peers": len(plan.Peers)},
 		"imported":   map[string]int{"groups": plan.ImportedGroups, "members": plan.ImportedMembers, "articles": plan.ImportedArticles, "peers": plan.ImportedPeers},
-		"duplicates": plan.Duplicates, "skipped": plan.Skipped, "errors": plan.Errors,
+		"duplicates": plan.Duplicates, "skipped": plan.Skipped, "errors": plan.Errors, "warnings": plan.Warnings,
 	}})
 }

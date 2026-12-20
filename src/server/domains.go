@@ -452,7 +452,7 @@ func (a *App) customDomainsAPI(w http.ResponseWriter, r *http.Request, ownerType
 		Domain string `json:"domain"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A domain name is required.")
@@ -615,7 +615,7 @@ func (a *App) customDomainSSLAPI(w http.ResponseWriter, r *http.Request, ownerTy
 		} `json:"credentials"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 2048)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil && !errors.Is(err, io.EOF) {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid SSL configuration request.")
@@ -721,7 +721,7 @@ func (a *App) configureCustomDomainDNS01(ctx context.Context, domain store.Custo
 	if err != nil {
 		return err
 	}
-	ciphertext, err := service.EncryptSecret(a.installationKey, credentials)
+	ciphertext, err := service.EncryptSecret(a.installationSecret(), credentials)
 	if err != nil {
 		return fmt.Errorf("encrypt DNS provider credentials: %w", err)
 	}

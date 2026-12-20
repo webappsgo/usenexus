@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shirou/gopsutil/v4/disk"
+	appmode "github.com/webappsgo/usenexus/src/mode"
 	"github.com/webappsgo/usenexus/src/server/overlay"
 )
 
@@ -214,7 +215,7 @@ func (a *App) buildHealthResponse() healthResponse {
 		},
 		Status: status, DegradedReasons: degradedReasons, Version: nonempty(a.version, "devel"), GoVersion: goruntime.Version(),
 		Build:  healthBuild{Commit: nonempty(a.commitID, "N/A"), Date: nonempty(a.buildDate, "N/A")},
-		Uptime: formatHealthUptime(time.Since(a.started)), Mode: a.configSnapshot().Server.Mode, Timestamp: now,
+		Uptime: formatHealthUptime(time.Since(a.started)), Mode: appmode.FormatAppModeLabel(currentConfig.Server.Mode, currentConfig.Server.DebugEnabled), Timestamp: now,
 		PendingRestart: pendingRestart, RestartReason: restartReason,
 		Cluster: healthCluster{Enabled: false}, Features: features,
 		Checks: a.healthRegistry.ordered(checks), Stats: healthStats{RequestsTotal: total, Requests24h: lastDay, ActiveConns: active},

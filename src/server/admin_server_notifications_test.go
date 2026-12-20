@@ -24,6 +24,7 @@ func TestAdminServerNotificationsPageAndPost(t *testing.T) {
 	app, admin, sessionToken, csrf, _ := newServerNotificationsTestApp(t)
 	get := httptest.NewRequest(http.MethodGet, "/server/administration/notifications", nil)
 	get.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
+	get.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	page := httptest.NewRecorder()
 	app.adminServerNotificationsPage(page, get)
 	for _, expected := range []string{`name="notifications.backup_success"`, `name="notifications.ssl_expiring_days"`, `name="server.notifications.database_error.enabled"`, `name="server.notifications.disk_low.threshold_percent"`, `name="notifications.email.events.backup_failed"`, `<form method="post"`} {
@@ -46,7 +47,7 @@ func TestAdminServerNotificationsPageAndPost(t *testing.T) {
 	post := httptest.NewRequest(http.MethodPost, "/server/administration/notifications", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	response := httptest.NewRecorder()
 	app.adminServerNotificationsPage(response, post)
 	if response.Code != http.StatusSeeOther || !strings.Contains(response.Header().Get("Location"), "status=") {
@@ -70,7 +71,7 @@ func TestAdminServerNotificationsRejectsInvalidCSRFAndPolicy(t *testing.T) {
 	post := httptest.NewRequest(http.MethodPost, "/server/administration/notifications", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: "wrong"})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: "wrong"})
 	denied := httptest.NewRecorder()
 	app.adminServerNotificationsPage(denied, post)
 	if denied.Code != http.StatusForbidden {
@@ -80,7 +81,7 @@ func TestAdminServerNotificationsRejectsInvalidCSRFAndPolicy(t *testing.T) {
 	post = httptest.NewRequest(http.MethodPost, "/server/administration/notifications", strings.NewReader(form.Encode()))
 	post.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	post.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 	invalid := httptest.NewRecorder()
 	app.adminServerNotificationsPage(invalid, post)
 	if invalid.Code != http.StatusUnprocessableEntity || !strings.Contains(invalid.Body.String(), "ssl_expiring_days") {
@@ -202,7 +203,7 @@ func newServerNotificationsTestApp(t *testing.T) (*App, store.Admin, string, str
 	if err := database.CreateAdminAPIToken(ctx, store.AdminAPIToken{AdminID: admin.ID, Name: "notification policy", TokenHash: service.HashToken(apiToken), TokenPrefix: apiToken[:12], Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
-	csrf, sessionToken := "notifications-csrf-token", "notifications-session-token"
+	csrf, sessionToken := signedTestCSRF(t, database), "notifications-session-token"
 	if err := database.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrf), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}

@@ -2,6 +2,7 @@ package terminal
 
 import (
 	"os"
+	"sync/atomic"
 
 	"golang.org/x/term"
 )
@@ -24,15 +25,29 @@ type TerminalSize struct {
 	Mode SizeMode
 }
 
+var currentSize atomic.Pointer[TerminalSize]
+
 func GetTerminalSize() TerminalSize {
-	cols, rows, _ := term.GetSize(int(os.Stdout.Fd()))
-	if cols == 0 {
-		cols = 80
+	if size, err := refreshTerminalSize(os.Stdout); err == nil {
+		return size
 	}
-	if rows == 0 {
-		rows = 24
+	if size := currentSize.Load(); size != nil {
+		return *size
 	}
-	return TerminalSize{Cols: cols, Rows: rows, Mode: calculateMode(cols, rows)}
+	return TerminalSize{Cols: 80, Rows: 24, Mode: calculateMode(80, 24)}
+}
+
+func refreshTerminalSize(output *os.File) (TerminalSize, error) {
+	cols, rows, err := term.GetSize(int(output.Fd()))
+	if err != nil {
+		return TerminalSize{}, err
+	}
+	if cols < 1 || rows < 1 {
+		return TerminalSize{}, os.ErrInvalid
+	}
+	size := &TerminalSize{Cols: cols, Rows: rows, Mode: calculateMode(cols, rows)}
+	currentSize.Store(size)
+	return *size, nil
 }
 
 func calculateMode(cols, rows int) SizeMode {

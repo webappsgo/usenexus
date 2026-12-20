@@ -261,6 +261,20 @@ func TestHandlerRedactsAndQueueDropsNewest(t *testing.T) {
 	}
 }
 
+func TestDeliveryDebugForwardingIsIndependentPerSink(t *testing.T) {
+	defaultQueue := &sinkQueue{name: "default", queue: make(chan event, 2), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	debugQueue := &sinkQueue{name: "debug", forwardDebug: true, queue: make(chan event, 2), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
+	delivery := &Delivery{queues: []*sinkQueue{defaultQueue, debugQueue}}
+	delivery.Send(event{Level: "DEBUG", Message: "debug", Fields: map[string]any{"category": "debug"}})
+	if len(defaultQueue.queue) != 0 || len(debugQueue.queue) != 1 {
+		t.Fatalf("debug queue depths = default %d, enabled %d; want 0, 1", len(defaultQueue.queue), len(debugQueue.queue))
+	}
+	delivery.Send(event{Level: "INFO", Message: "ordinary", Fields: map[string]any{"category": "server"}})
+	if len(defaultQueue.queue) != 1 || len(debugQueue.queue) != 2 {
+		t.Fatalf("ordinary queue depths = default %d, enabled %d; want 1, 2", len(defaultQueue.queue), len(debugQueue.queue))
+	}
+}
+
 func TestHandlerPreservesWithAttrsAndWithGroupScope(t *testing.T) {
 	queue := &sinkQueue{name: "loki", queue: make(chan event, 1), logger: slog.New(slog.NewTextHandler(io.Discard, nil))}
 	delivery := &Delivery{queues: []*sinkQueue{queue}}

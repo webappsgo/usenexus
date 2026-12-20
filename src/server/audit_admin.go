@@ -14,6 +14,7 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/common/i18n"
+	"github.com/webappsgo/usenexus/src/config"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -141,14 +142,14 @@ func (a *App) adminAuditLogPage(w http.ResponseWriter, r *http.Request) {
 	}
 	auditConfig := a.configSnapshot().Server.Logs.Audit
 	retention := "keep " + auditConfig.Keep + " · rotate " + auditConfig.Rotate
-	if auditConfig.Compress {
+	if config.EffectiveAuditLogCompression(a.configSnapshot().Server.Logs.Defaults.Compress, auditConfig.Compress) {
 		retention += " · compression enabled"
 	} else {
 		retention += " · compression disabled"
 	}
 	data := auditAdminData{
 		AdminPath: a.configSnapshot().Server.AdminPath, Username: admin.Username,
-		CSRF: ensurePreferenceCSRF(w, r), Theme: a.adminPreferenceTheme(r),
+		CSRF: ensurePreferenceCSRF(w, r, a), Theme: a.adminPreferenceTheme(r),
 		Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)),
 		NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)), ThemeIcon: themeIcon(a.adminPreferenceTheme(r)),
 		Entries: make([]auditViewEntry, 0, end-start), Categories: []string{"authentication", "configuration", "security", "tokens", "users", "backup", "server", "cluster"},

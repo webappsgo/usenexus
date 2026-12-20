@@ -41,7 +41,7 @@ func TestAdminBackupRestoreAPIRequiresRuntimeSupervisor(t *testing.T) {
 			request.Header.Set("Content-Type", "application/json")
 			request.Header.Set("X-CSRF-Token", csrfToken)
 			request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-			request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+			request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 			response := httptest.NewRecorder()
 			app.Handler().ServeHTTP(response, request)
 			if supervised {
@@ -95,7 +95,7 @@ func TestAdminBackupRestorePageRequiresSupervisorAndAcceptsMaintenance(t *testin
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/backup/restore", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusAccepted || !strings.Contains(response.Body.String(), "Restore accepted") || !strings.Contains(response.Body.String(), `http-equiv="refresh"`) {

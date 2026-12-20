@@ -144,6 +144,8 @@ func saveCacheSettings(configPath string, settings CacheConfig, clearURL, clearP
 	if err != nil {
 		return fmt.Errorf("load current cache settings: %w", err)
 	}
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
 	if settings.URL == "" && !clearURL {
 		settings.URL = current.Server.Cache.URL
 	}
@@ -287,6 +289,8 @@ func ClearCacheCredentials(configPath string, clearURL, clearPassword bool) erro
 	if !clearURL && !clearPassword {
 		return nil
 	}
+	EncryptionKeyMu.Lock()
+	defer EncryptionKeyMu.Unlock()
 	secretPath := filepath.Join(filepath.Dir(configPath), "secrets.yml")
 	if err := secureExistingSecretsFile(secretPath); err != nil {
 		return err

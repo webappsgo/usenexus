@@ -47,7 +47,7 @@ func prepareRuntimePrivileges(cfg config.Config, options Options, logger *slog.L
 	if err != nil {
 		return options, err
 	}
-	if err := preparePlatformDirectories(options, identity); err != nil {
+	if err := preparePlatformDirectories(options, identity, cfg.Server.Logs.Audit); err != nil {
 		return options, err
 	}
 	if created {
@@ -59,16 +59,18 @@ func prepareRuntimePrivileges(cfg config.Config, options Options, logger *slog.L
 		address string
 		port    int
 	}{
-		&options.HTTPListener:  {cfg.Server.Address, cfg.Server.Port},
-		&options.HTTPSListener: {cfg.Server.Address, cfg.Server.HTTPSPort},
-		&options.NNTPListener:  {cfg.NNTP.Address, cfg.NNTP.Port},
-		&options.NNTPSListener: {cfg.NNTP.Address, cfg.NNTP.TLSPort},
-		&options.SMTPListener:  {cfg.SMTPIn.Address, cfg.SMTPIn.Port},
+		&options.HTTPListener:           {cfg.Server.Address, cfg.Server.Port},
+		&options.HTTPSListener:          {cfg.Server.Address, cfg.Server.HTTPSPort},
+		&options.NNTPListener:           {cfg.NNTP.Address, cfg.NNTP.Port},
+		&options.NNTPSListener:          {cfg.NNTP.Address, cfg.NNTP.TLSPort},
+		&options.SMTPListener:           {cfg.SMTPIn.Address, cfg.SMTPIn.Port},
+		&options.SMTPSubmissionListener: {cfg.SMTPSubmission.Address, cfg.SMTPSubmission.Port},
+		&options.SMTPSListener:          {cfg.SMTPS.Address, cfg.SMTPS.Port},
 	} {
 		if listener.port <= 0 || listener.port >= 1024 || *field != nil {
 			continue
 		}
-		if field == &options.HTTPSListener && !cfg.Server.SSL.Enabled || field == &options.NNTPSListener && !cfg.Server.SSL.Enabled || field == &options.SMTPListener && cfg.NNTP.Mode == "feeder" {
+		if field == &options.HTTPSListener && !cfg.Server.SSL.Enabled || field == &options.NNTPSListener && !cfg.Server.SSL.Enabled || field == &options.SMTPListener && !cfg.SMTPIn.Enabled || field == &options.SMTPSubmissionListener && (!cfg.SMTPSubmission.Enabled || !cfg.Server.SSL.Enabled) || field == &options.SMTPSListener && (!cfg.SMTPS.Enabled || !cfg.Server.SSL.Enabled) {
 			continue
 		}
 		ip, parseErr := netip.ParseAddr(strings.Trim(listener.address, "[]"))
@@ -189,7 +191,7 @@ func ensurePlatformServiceAccount(options Options) (platformServiceIdentity, boo
 	return platformServiceIdentity{id, id}, true, nil
 }
 
-func preparePlatformDirectories(options Options, identity platformServiceIdentity) error {
+func preparePlatformDirectories(options Options, identity platformServiceIdentity, audit config.AuditLogConfig) error {
 	privateDirs := []string{filepath.Join(options.ConfigDir, "ssl"), filepath.Join(options.ConfigDir, "server.d"), filepath.Join(options.DataDir, "security")}
 	ownedDirs := []string{options.ConfigDir, options.DataDir, options.DatabasePath, options.SpoolDir, options.CacheDir, options.LogDir}
 	for _, dir := range append(append([]string{}, ownedDirs...), privateDirs...) {
@@ -221,6 +223,61 @@ func preparePlatformDirectories(options Options, identity platformServiceIdentit
 		}
 		if err := os.Chown(dir, identity.uid, identity.gid); err != nil {
 			return err
+		}
+	}
+	if options.LogDir != "" {
+		if err := os.Chmod(options.LogDir, 0755); err != nil {
+			return fmt.Errorf("set audit log directory mode: %w", err)
+		}
+		auditFilename := audit.Filename
+		if auditFilename == "" {
+			auditFilename = "audit.log"
+		}
+		auditPath := filepath.Join(options.LogDir, auditFilename)
+		if info, statErr := os.Lstat(auditPath); statErr == nil {
+			if !info.Mode().IsRegular() {
+				return errors.New("audit log path is not a regular file")
+			}
+			if err := os.Chown(auditPath, identity.uid, identity.gid); err != nil {
+				return fmt.Errorf("set audit log file ownership: %w", err)
+			}
+			if err := os.Chmod(auditPath, 0600); err != nil {
+				return fmt.Errorf("set audit log file mode: %w", err)
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return fmt.Errorf("inspect audit log path: %w", statErr)
+		}
+	}
+	if groupName := strings.TrimSpace(audit.Group); groupName != "" && options.LogDir != "" {
+		if group, err := user.LookupGroup(groupName); err == nil {
+			groupID, parseErr := strconv.Atoi(group.Gid)
+			if parseErr != nil {
+				return fmt.Errorf("parse audit log group ID: %w", parseErr)
+			}
+			if err := os.Chown(options.LogDir, identity.uid, groupID); err != nil {
+				return fmt.Errorf("set audit log directory group: %w", err)
+			}
+			if err := os.Chmod(options.LogDir, 02750); err != nil {
+				return fmt.Errorf("set audit log directory mode: %w", err)
+			}
+			auditFilename := audit.Filename
+			if auditFilename == "" {
+				auditFilename = "audit.log"
+			}
+			auditPath := filepath.Join(options.LogDir, auditFilename)
+			if info, statErr := os.Lstat(auditPath); statErr == nil {
+				if !info.Mode().IsRegular() {
+					return errors.New("audit log path is not a regular file")
+				}
+				if err := os.Chown(auditPath, identity.uid, groupID); err != nil {
+					return fmt.Errorf("set audit log file group: %w", err)
+				}
+				if err := os.Chmod(auditPath, 0640); err != nil {
+					return fmt.Errorf("set audit log file mode: %w", err)
+				}
+			} else if !errors.Is(statErr, os.ErrNotExist) {
+				return fmt.Errorf("inspect audit log path: %w", statErr)
+			}
 		}
 	}
 	if options.BackupDir != "" {
@@ -289,7 +346,20 @@ func PrepareServiceInstall(options Options) (bool, error) {
 	if err != nil {
 		return false, err
 	}
-	if err := preparePlatformDirectories(options, identity); err != nil {
+	auditConfig := config.DefaultAuditLogConfig()
+	if options.ConfigDir != "" {
+		configPath := filepath.Join(options.ConfigDir, "server.yml")
+		if _, statErr := os.Stat(configPath); statErr == nil {
+			loaded, loadErr := config.Load(configPath)
+			if loadErr != nil {
+				return false, fmt.Errorf("load audit log permissions for service installation: %w", loadErr)
+			}
+			auditConfig = loaded.Server.Logs.Audit
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return false, fmt.Errorf("inspect server configuration for service installation: %w", statErr)
+		}
+	}
+	if err := preparePlatformDirectories(options, identity, auditConfig); err != nil {
 		return false, err
 	}
 	if created {
@@ -345,8 +415,14 @@ func nonLinuxPrivilegedPort(cfg config.Config) int {
 	if cfg.Server.SSL.Enabled {
 		ports = append(ports, cfg.NNTP.TLSPort)
 	}
-	if cfg.NNTP.Mode != "feeder" {
+	if cfg.SMTPIn.Enabled {
 		ports = append(ports, cfg.SMTPIn.Port)
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPSubmission.Enabled {
+		ports = append(ports, cfg.SMTPSubmission.Port)
+	}
+	if cfg.Server.SSL.Enabled && cfg.SMTPS.Enabled {
+		ports = append(ports, cfg.SMTPS.Port)
 	}
 	for _, port := range ports {
 		if port > 0 && port < 1024 {

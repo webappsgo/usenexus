@@ -78,7 +78,7 @@ func (a *App) prepareClusterPage(w http.ResponseWriter, r *http.Request, data *c
 	}
 	data.AdminPath = a.configSnapshot().Server.AdminPath
 	data.Username = admin.Username
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil {
 		data.CSRF = cookie.Value
 	}
 	return true

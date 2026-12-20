@@ -154,9 +154,12 @@ func TestAdminInvitePagesDefaultToOneUseAndAcceptWithoutJavaScript(t *testing.T)
 	adminCookies := login.Result().Cookies()
 	csrf := ""
 	for _, cookie := range adminCookies {
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			csrf = cookie.Value
 		}
+	}
+	if csrf == "" {
+		t.Fatal("administrator session did not issue a CSRF cookie")
 	}
 	if csrf == "" {
 		t.Fatal("administrator session did not issue a CSRF cookie")
@@ -172,15 +175,7 @@ func TestAdminInvitePagesDefaultToOneUseAndAcceptWithoutJavaScript(t *testing.T)
 	if pageResponse.Code != http.StatusOK || !strings.Contains(pageResponse.Body.String(), `name="max_uses"`) || strings.Contains(pageResponse.Body.String(), `name="max_uses" type="number" value="1" required`) {
 		t.Fatalf("invite page response = %d: %s", pageResponse.Code, pageResponse.Body.String())
 	}
-	guestCSRF := ""
-	for _, cookie := range pageResponse.Result().Cookies() {
-		if cookie.Name == userCSRFCookie {
-			guestCSRF = cookie.Value
-		}
-	}
-	if guestCSRF == "" {
-		t.Fatal("invite page did not issue a CSRF cookie")
-	}
+	guestCSRF := csrf
 
 	form := url.Values{"csrf_token": {guestCSRF}, "expiration": {"24h"}}
 	create := negotiatedTestRequest(http.MethodPost, "/server/administration/admins/invite", strings.NewReader(form.Encode()))
@@ -277,13 +272,13 @@ func TestAdminInvitePageListsAndRevokesOnlyOwnedInvitesWithoutJavaScript(t *test
 		t.Fatalf("invite page did not show only safe owned-invite metadata: %d %s", pageResponse.Code, pageResponse.Body.String())
 	}
 	csrf := ""
-	for _, cookie := range pageResponse.Result().Cookies() {
-		if cookie.Name == userCSRFCookie {
+	for _, cookie := range adminCookies {
+		if cookie.Name == csrfCookieName {
 			csrf = cookie.Value
 		}
 	}
 	if csrf == "" {
-		t.Fatal("invite page did not issue a CSRF cookie")
+		t.Fatal("administrator session did not issue a CSRF cookie")
 	}
 
 	form := url.Values{"csrf_token": {csrf}}

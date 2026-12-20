@@ -16,7 +16,8 @@ func TestSaveTorSettingsPreservesUnexposedConfig(t *testing.T) {
 	if err := os.Mkdir(filepath.Join(directory, "server.d"), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(directory, "server.d", "tor.yml"), []byte("server:\n  tor:\n    binary: /usr/bin/tor\n    contact_email: operator@example.test\n    max_circuits: 32\n"), 0600); err != nil {
+	legacy := []byte("server:\n  tor:\n    binary: /usr/bin/tor\n    contact_email: operator@example.test\n    max_circuits: 32\n")
+	if err := os.WriteFile(filepath.Join(directory, "server.d", "tor.yml"), legacy, 0600); err != nil {
 		t.Fatal(err)
 	}
 	settings := Default().Server.Tor
@@ -33,9 +34,43 @@ func TestSaveTorSettingsPreservesUnexposedConfig(t *testing.T) {
 			t.Fatalf("saved Tor area is missing %q: %s", expected, saved)
 		}
 	}
+	if strings.Contains(string(saved), "server:\n  tor:") || !strings.Contains(string(saved), "\ntor:\n") {
+		t.Fatalf("saved Tor area is not in the canonical root section: %s", saved)
+	}
+	backup, err := os.ReadFile(filepath.Join(directory, "server.d", "tor.yml.bak"))
+	if err != nil || string(backup) != string(legacy) {
+		t.Fatalf("legacy Tor migration backup differs from the original: %s, %v", backup, err)
+	}
 	nodeConfig, err := os.ReadFile(configPath)
 	if err != nil || !strings.Contains(string(nodeConfig), "mode: production") {
 		t.Fatalf("node-local config was not preserved: %s, %v", nodeConfig, err)
+	}
+}
+
+func TestLoadMigratesLegacyOverlaySectionsInPlaceWithBackup(t *testing.T) {
+	directory := t.TempDir()
+	configPath := filepath.Join(directory, "server.yml")
+	legacy := []byte("server:\n  mode: production\n  tor:\n    use_network: true\n  i2p:\n    enabled: true\n")
+	if err := os.WriteFile(configPath, legacy, 0600); err != nil {
+		t.Fatal(err)
+	}
+	loaded, err := Load(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !loaded.Server.Tor.UseNetwork || !loaded.Server.I2P.Enabled {
+		t.Fatalf("legacy overlay values were not applied: tor=%+v i2p=%+v", loaded.Server.Tor, loaded.Server.I2P)
+	}
+	migrated, err := os.ReadFile(configPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(migrated), "server:\n  mode: production\n  tor:") || strings.Contains(string(migrated), "  i2p:") || !strings.Contains(string(migrated), "\ntor:\n") || !strings.Contains(string(migrated), "\ni2p:\n") {
+		t.Fatalf("legacy overlay sections were not moved to the root: %s", migrated)
+	}
+	backup, err := os.ReadFile(configPath + ".bak")
+	if err != nil || string(backup) != string(legacy) {
+		t.Fatalf("legacy overlay backup differs from the original: %s, %v", backup, err)
 	}
 }
 

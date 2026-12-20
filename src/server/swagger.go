@@ -74,10 +74,10 @@ var swaggerPageTemplate = template.Must(template.New("swagger").Funcs(serverPage
 <body>
   
   <a class="skip-link" href="#main-content">{{t .Lang "Skip to main content"}}</a>
-  <a class="skip-link" href="#main-navigation">{{t .Lang "Skip to navigation"}}</a>
+  <a class="skip-link" href="#navigation">{{t .Lang "Skip to navigation"}}</a>
   {{.ConsentBanner}}{{.AnnouncementBanners}}
   <input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="{{t .Lang "Toggle navigation"}}">
-  <header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="main-navigation" class="nav-links" aria-label="{{t .Lang "Main navigation"}}"><a class="nav-link" href="/">{{t .Lang "Home"}}</a><a class="nav-link" href="/groups">{{t .Lang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .Lang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link" aria-label="{{t .Lang "common.preferences"}}">{{t .Lang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header>
+  <header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="navigation" class="nav-links" aria-label="{{t .Lang "Main navigation"}}"><a class="nav-link" href="/">{{t .Lang "Home"}}</a><a class="nav-link" href="/groups">{{t .Lang "Groups"}}</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="{{t .Lang "Toggle navigation"}}">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link" aria-label="{{t .Lang "common.preferences"}}">{{t .Lang "common.preferences"}}</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme (currently {{.Theme}})" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header>
   <div class="nav-panel" id="nav-panel"><label for="nav-toggle" class="nav-close" aria-label="{{t .Lang "Close menu"}}">{{t .Lang "Close menu"}}</label><a class="nav-link" href="/">{{t .Lang "Home"}}</a><a class="nav-link" href="/groups">{{t .Lang "Groups"}}</a></div><label for="nav-toggle" class="nav-overlay"></label>
   <main id="main-content" class="site-main"><div class="container container-lg">
     <header class="page-header"><h1 class="page-title">{{t .Lang "REST API documentation"}}</h1><p class="page-lead">{{t .Lang "Explore the usenexus HTTP API and inspect its request and response formats."}}</p></header>
@@ -113,10 +113,10 @@ func (a *App) swaggerUI(w http.ResponseWriter, r *http.Request) {
 		Tracking, TrackingNoscript, ConsentBanner                  template.HTML
 		AnnouncementBanners, HeaderHTML, FooterHTML                template.HTML
 	}{
-		SpecURL: endpoint, Theme: theme, NextTheme: nextPreferenceTheme(theme), ThemeIcon: themeIcon(theme), CSRFToken: ensurePreferenceCSRF(w, r),
+		SpecURL: endpoint, Theme: theme, NextTheme: nextPreferenceTheme(theme), ThemeIcon: themeIcon(theme), CSRFToken: ensurePreferenceCSRF(w, r, a),
 		Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)), TextBrowser: isTextBrowser(r.UserAgent()), Operations: swaggerOperations(document),
 		Tracking: a.trackingScriptMarkup(r), TrackingNoscript: a.trackingNoscriptMarkup(r),
-		ConsentBanner: consentBannerHTML([]*App{a}, r, ensurePreferenceCSRF(w, r)), AnnouncementBanners: announcementBannersHTML([]*App{a}, r, ensurePreferenceCSRF(w, r)),
+		ConsentBanner: consentBannerHTML([]*App{a}, r, ensurePreferenceCSRF(w, r, a)), AnnouncementBanners: announcementBannersHTML([]*App{a}, r, ensurePreferenceCSRF(w, r, a)),
 		HeaderHTML: infoOperatorHTML([]*App{a}, r, "header"), FooterHTML: infoOperatorHTML([]*App{a}, r, "footer"),
 	}
 	if err := swaggerPageTemplate.Execute(w, data); err != nil {

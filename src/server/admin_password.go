@@ -15,8 +15,8 @@ import (
 )
 
 type adminPasswordRequest struct {
-	CurrentPassword string `json:"current_password"`
-	NewPassword     string `json:"new_password"`
+	CurrentPassword string `json:"current_password" secret:"true"`
+	NewPassword     string `json:"new_password" secret:"true"`
 }
 
 type adminPasswordPageData struct {
@@ -77,9 +77,7 @@ func (a *App) adminPasswordPage(w http.ResponseWriter, r *http.Request) {
 	}
 	base := "/server/" + a.configSnapshot().Server.AdminPath + "/" + admin.Username + "/profile"
 	data := adminPasswordPageData{ProfileAction: base, PasswordAction: base + "/password", TokenAction: base + "/token", ExistingTokenAction: base + "/token/existing", Username: admin.Username, Email: admin.Email, EmailVerified: admin.EmailVerified, NotificationEmail: admin.NotificationEmail, NotificationVerified: admin.NotificationEmailVerified}
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		data.CSRF = cookie.Value
-	}
+	data.CSRF = a.adminCSRFCookie(w, r, session)
 	data.Token, data.ProfileTokenExists = a.consumeAdminProfileTokenFlash(session.TokenHash)
 	tokens, err := a.Store.ListAdminAPITokensForAdmin(r.Context(), admin.ID)
 	if err != nil {
@@ -138,7 +136,7 @@ func (a *App) adminPasswordPageAction(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096) != nil || !a.validSessionCSRF(r, session) {
+	if r.Method != http.MethodPost || parseLimitedForm(w, r, 4096, "current_password", "new_password", "new_password_confirm") != nil || !a.validSessionCSRF(r, session) {
 		http.Error(w, "request verification failed", http.StatusForbidden)
 		return
 	}

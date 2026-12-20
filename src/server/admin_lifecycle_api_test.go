@@ -44,7 +44,7 @@ func TestAdminLifecycleAPIDisablesEnablesAndDeletesKnownAdmins(t *testing.T) {
 	call := func(method, suffix, body string) *httptest.ResponseRecorder {
 		request := negotiatedTestRequest(method, "/api/v1/server/administration/admins/lifecycle-secondary"+suffix, strings.NewReader(body))
 		request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		request.Header.Set("X-CSRF-Token", csrf)
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
@@ -105,7 +105,7 @@ func TestAdminLifecycleAPIValidatesReasonAndStoreProtectsFinalAdmin(t *testing.T
 	call := func(body string) *httptest.ResponseRecorder {
 		req := negotiatedTestRequest(http.MethodPost, "/api/v1/server/administration/admins/target-admin/disable", strings.NewReader(body))
 		req.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: token})
-		req.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrf})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrf})
 		req.Header.Set("X-CSRF-Token", csrf)
 		res := httptest.NewRecorder()
 		app.Handler().ServeHTTP(res, req)
@@ -162,7 +162,7 @@ func TestAdminDisableCleanupFailureIsExplicitAndRetryable(t *testing.T) {
 	call := func() *httptest.ResponseRecorder {
 		req := negotiatedTestRequest(http.MethodPost, "/api/v1/server/administration/admins/cleanup-target/disable", strings.NewReader(`{"reason":"Credential compromise confirmed"}`))
 		req.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: actorToken})
-		req.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: actorCSRF})
+		req.AddCookie(&http.Cookie{Name: csrfCookieName, Value: actorCSRF})
 		req.Header.Set("X-CSRF-Token", actorCSRF)
 		res := httptest.NewRecorder()
 		app.Handler().ServeHTTP(res, req)

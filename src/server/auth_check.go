@@ -12,7 +12,7 @@ import (
 func (a *App) authCheckAPI(w http.ResponseWriter, r *http.Request) {
 	fields := strings.Fields(r.Header.Get("Authorization"))
 	if len(fields) != 2 || !strings.EqualFold(fields[0], "Bearer") || len(fields[1]) > 128 {
-		a.rejectAuthCheck(w)
+		a.rejectAuthCheck(w, r)
 		return
 	}
 	token := fields[1]
@@ -22,7 +22,7 @@ func (a *App) authCheckAPI(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.Store == nil {
-		a.rejectAuthCheck(w)
+		a.rejectAuthCheck(w, r)
 		return
 	}
 	now := time.Now()
@@ -55,10 +55,9 @@ func (a *App) authCheckAPI(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	a.rejectAuthCheck(w)
+	a.rejectAuthCheck(w, r)
 }
 
-func (a *App) rejectAuthCheck(w http.ResponseWriter) {
-	w.Header().Set("WWW-Authenticate", "Bearer")
-	writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A valid bearer token is required.")
+func (a *App) rejectAuthCheck(w http.ResponseWriter, r *http.Request) {
+	writeBearerUnauthorized(w, r, "A valid bearer token is required.")
 }

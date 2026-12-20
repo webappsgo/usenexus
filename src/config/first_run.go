@@ -31,7 +31,7 @@ func seedFirstRunEnvironment(configDir string, document *yaml.Node) error {
 			setYAMLScalar(settings, "enabled", strconv.FormatBool(enabled), "!!bool")
 		}
 	}
-	seedSMTPEnvironment(server)
+	seedSMTPEnvironment(root)
 
 	secretsPath := filepath.Join(configDir, "secrets.yml")
 	secretDocument, secretErr := readFirstRunSecrets(secretsPath)
@@ -40,13 +40,13 @@ func seedFirstRunEnvironment(configDir string, document *yaml.Node) error {
 	}
 	hasSecretChanges := false
 	if password := os.Getenv("SMTP_PASSWORD"); password != "" {
-		if yamlPathValue(secretDocument, "server", "notifications", "email", "smtp", "password") == "" {
-			secretSMTP := ensureYAMLMapValue(ensureYAMLMapValue(ensureYAMLMapValue(ensureYAMLMapValue(secretDocument.Content[0], "server"), "notifications"), "email"), "smtp")
-			setYAMLScalar(secretSMTP, "password", password, "!!str")
+		if yamlPathValue(secretDocument, "notify", "email", "smtp_password") == "" && yamlPathValue(secretDocument, "server", "notifications", "email", "smtp", "password") == "" {
+			secretEmail := ensureYAMLMapValue(ensureYAMLMapValue(secretDocument.Content[0], "notify"), "email")
+			setYAMLScalar(secretEmail, "smtp_password", password, "!!str")
 			hasSecretChanges = true
 		}
 	}
-	if err := seedDatabaseEnvironment(document, server, secretDocument, &hasSecretChanges); err != nil {
+	if err := seedDatabaseEnvironment(document, secretDocument, &hasSecretChanges); err != nil {
 		return err
 	}
 	if err := seedCacheEnvironment(document, server, secretDocument, &hasSecretChanges); err != nil {
@@ -63,18 +63,18 @@ func seedFirstRunEnvironment(configDir string, document *yaml.Node) error {
 	return nil
 }
 
-func seedDatabaseEnvironment(document, server, secrets *yaml.Node, hasSecretChanges *bool) error {
+func seedDatabaseEnvironment(document, secrets *yaml.Node, hasSecretChanges *bool) error {
 	databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL"))
-	database := ensureYAMLMapValue(server, "database")
+	database := firstRunDatabaseNode(document, true)
+	secretDatabase := firstRunDatabaseNode(secrets, false)
 	if databaseURL != "" {
-		if yamlPathValue(secrets, "server", "database", "url") == "" && yamlPathValue(document, "server", "database", "url") == "" {
+		if yamlMapNode(secretDatabase, "url") == nil && yamlMapNode(database, "url") == nil {
 			databaseURL, driver := normalizeInitDatabaseURL(databaseURL, secrets, hasSecretChanges)
 			if driver != "" {
 				setYAMLScalar(database, "driver", driver, "!!str")
 			}
 			if connectionStringHasCredential(databaseURL) {
-				secretDatabase := ensureYAMLMapValue(ensureYAMLMapValue(secrets.Content[0], "server"), "database")
-				setYAMLScalar(secretDatabase, "url", databaseURL, "!!str")
+				setYAMLScalar(firstRunDatabaseNode(secrets, true), "url", databaseURL, "!!str")
 				*hasSecretChanges = true
 			} else {
 				setYAMLScalar(database, "url", databaseURL, "!!str")
@@ -82,7 +82,7 @@ func seedDatabaseEnvironment(document, server, secrets *yaml.Node, hasSecretChan
 		}
 		return nil
 	}
-	if yamlPathValue(secrets, "server", "database", "url") != "" || yamlPathValue(document, "server", "database", "url") != "" {
+	if yamlMapNode(secretDatabase, "url") != nil || yamlMapNode(database, "url") != nil {
 		return nil
 	}
 
@@ -124,7 +124,7 @@ func seedDatabaseEnvironment(document, server, secrets *yaml.Node, hasSecretChan
 		key  string
 	}{{"DB_PASSWORD", "password"}, {"DB_TOKEN", "token"}} {
 		if value := os.Getenv(setting.name); value != "" {
-			secretDatabase := ensureYAMLMapValue(ensureYAMLMapValue(secrets.Content[0], "server"), "database")
+			secretDatabase := firstRunDatabaseNode(secrets, true)
 			if yamlMapNode(secretDatabase, setting.key) == nil {
 				setYAMLScalar(secretDatabase, setting.key, value, "!!str")
 				*hasSecretChanges = true
@@ -138,6 +138,23 @@ func seedDatabaseEnvironment(document, server, secrets *yaml.Node, hasSecretChan
 		slog.Warn("DB_TYPE differs from deprecated DATABASE_DRIVER; using DB_TYPE")
 	}
 	return nil
+}
+
+func firstRunDatabaseNode(document *yaml.Node, create bool) *yaml.Node {
+	if document == nil || document.Kind != yaml.DocumentNode || len(document.Content) == 0 {
+		return nil
+	}
+	root := document.Content[0]
+	if database := yamlMapNode(root, "db"); database != nil {
+		return database
+	}
+	if database := yamlMapNode(yamlMapNode(root, "server"), "database"); database != nil {
+		return database
+	}
+	if !create {
+		return nil
+	}
+	return ensureYAMLMapValue(root, "db")
 }
 
 func seedCacheEnvironment(document, server, secrets *yaml.Node, hasSecretChanges *bool) error {
@@ -271,12 +288,12 @@ func normalizeInitDatabaseURL(value string, secrets *yaml.Node, hasSecretChanges
 		}
 	}
 	if token != "" {
-		secretDatabase := ensureYAMLMapValue(ensureYAMLMapValue(secrets.Content[0], "server"), "database")
+		secretDatabase := firstRunDatabaseNode(secrets, true)
 		if yamlMapNode(secretDatabase, "token") == nil {
 			setYAMLScalar(secretDatabase, "token", token, "!!str")
 			*hasSecretChanges = true
 		} else {
-			slog.Warn("libSQL URL token ignored because server.database.token is already set")
+			slog.Warn("libSQL URL token ignored because db.token is already set")
 		}
 	}
 	if len(ignored) > 0 {
@@ -316,13 +333,13 @@ func connectionEnvironmentWarnings(cfg Config) []string {
 	databaseVariables := nonEmptyEnvironmentNames("DB_TYPE", "DATABASE_DRIVER", "DB_HOST", "DB_PORT", "DB_NAME", "DB_USER", "DB_PASSWORD", "DB_TOKEN")
 	if databaseURL := strings.TrimSpace(os.Getenv("DATABASE_URL")); databaseURL != "" {
 		if databaseURL != database.URL {
-			warnings = append(warnings, "DATABASE_URL differs from the saved connection; using server.database")
+			warnings = append(warnings, "DATABASE_URL differs from the saved connection; using db")
 		}
 		if len(databaseVariables) > 0 {
 			warnings = append(warnings, "database environment variables ignored because DATABASE_URL is set: "+strings.Join(databaseVariables, ", "))
 		}
 	} else if len(databaseVariables) > 0 && database.URL != "" {
-		warnings = append(warnings, "database environment variables ignored because server.database.url is set: "+strings.Join(databaseVariables, ", "))
+		warnings = append(warnings, "database environment variables ignored because db.url is set: "+strings.Join(databaseVariables, ", "))
 	} else {
 		var changed []string
 		for _, setting := range []struct {
@@ -355,7 +372,7 @@ func connectionEnvironmentWarnings(cfg Config) []string {
 			changed = append(changed, "DB_TYPE/DATABASE_DRIVER")
 		}
 		if len(changed) > 0 {
-			warnings = append(warnings, "database init-only environment values differ from server.database and were ignored: "+strings.Join(uniqueStrings(changed), ", "))
+			warnings = append(warnings, "database init-only environment values differ from db and were ignored: "+strings.Join(uniqueStrings(changed), ", "))
 		}
 	}
 
@@ -363,13 +380,13 @@ func connectionEnvironmentWarnings(cfg Config) []string {
 	cacheVariables := nonEmptyEnvironmentNames("CACHE_TYPE", "CACHE_HOST", "CACHE_PORT", "CACHE_DB", "CACHE_USER", "CACHE_PASSWORD")
 	if cacheURL := strings.TrimSpace(os.Getenv("CACHE_URL")); cacheURL != "" {
 		if cacheURL != cache.URL {
-			warnings = append(warnings, "CACHE_URL differs from the saved connection; using server.cache")
+			warnings = append(warnings, "CACHE_URL differs from the saved connection; using cache")
 		}
 		if len(cacheVariables) > 0 {
 			warnings = append(warnings, "cache environment variables ignored because CACHE_URL is set: "+strings.Join(cacheVariables, ", "))
 		}
 	} else if len(cacheVariables) > 0 && cache.URL != "" {
-		warnings = append(warnings, "cache environment variables ignored because server.cache.url is set: "+strings.Join(cacheVariables, ", "))
+		warnings = append(warnings, "cache environment variables ignored because cache.url is set: "+strings.Join(cacheVariables, ", "))
 	} else {
 		var changed []string
 		for _, setting := range []struct {
@@ -395,7 +412,7 @@ func connectionEnvironmentWarnings(cfg Config) []string {
 			}
 		}
 		if len(changed) > 0 {
-			warnings = append(warnings, "cache init-only environment values differ from server.cache and were ignored: "+strings.Join(uniqueStrings(changed), ", "))
+			warnings = append(warnings, "cache init-only environment values differ from cache and were ignored: "+strings.Join(uniqueStrings(changed), ", "))
 		}
 	}
 	return warnings
@@ -439,30 +456,28 @@ func databaseTypeURLConflict(primary, deprecated string) bool {
 	return primary != "" && deprecated != "" && normalizeDatabaseDriver(primary) != normalizeDatabaseDriver(deprecated)
 }
 
-func seedSMTPEnvironment(server *yaml.Node) {
-	smtp := ensureYAMLMapValue(ensureYAMLMapValue(ensureYAMLMapValue(server, "notifications"), "email"), "smtp")
+func seedSMTPEnvironment(root *yaml.Node) {
+	email := ensureYAMLMapValue(ensureYAMLMapValue(root, "notify"), "email")
 	if value := os.Getenv("SMTP_HOST"); value != "" {
-		setYAMLScalar(smtp, "host", value, "!!str")
+		setYAMLScalar(email, "smtp_host", value, "!!str")
 	}
 	if value := os.Getenv("SMTP_PORT"); value != "" {
 		if port, err := strconv.Atoi(value); err == nil && port >= 1 && port <= 65535 {
-			setYAMLScalar(smtp, "port", strconv.Itoa(port), "!!int")
+			setYAMLScalar(email, "smtp_port", strconv.Itoa(port), "!!int")
 		}
 	}
 	if value := os.Getenv("SMTP_USERNAME"); value != "" {
-		setYAMLScalar(smtp, "username", value, "!!str")
+		setYAMLScalar(email, "smtp_username", value, "!!str")
 	}
 	if value := strings.ToLower(os.Getenv("SMTP_TLS")); value == "auto" || value == "starttls" || value == "tls" || value == "none" {
-		setYAMLScalar(smtp, "tls", value, "!!str")
+		setYAMLScalar(email, "smtp_tls", value, "!!str")
 	}
-	from := ensureYAMLMapValue(ensureYAMLMapValue(ensureYAMLMapValue(server, "notifications"), "email"), "from")
 	if value := os.Getenv("SMTP_FROM_NAME"); value != "" {
-		setYAMLScalar(from, "name", value, "!!str")
+		setYAMLScalar(email, "from_name", value, "!!str")
 	}
 	if value := os.Getenv("SMTP_FROM_EMAIL"); value != "" {
-		setYAMLScalar(from, "email", value, "!!str")
+		setYAMLScalar(email, "from_email", value, "!!str")
 	}
-	removeYAMLMapValue(smtp, "password")
 }
 
 func readFirstRunSecrets(path string) (*yaml.Node, error) {
@@ -510,10 +525,14 @@ func loadFirstRunConnectionSecrets(configPath string) (firstRunConnectionSecrets
 	if err := yaml.Unmarshal(data, &document); err != nil {
 		return firstRunConnectionSecrets{}, err
 	}
+	databasePath := []string{"db"}
+	if yamlMapNode(document.Content[0], "db") == nil {
+		databasePath = []string{"server", "database"}
+	}
 	return firstRunConnectionSecrets{
-		DatabaseURL:      yamlPathValue(&document, "server", "database", "url"),
-		DatabasePassword: yamlPathValue(&document, "server", "database", "password"),
-		DatabaseToken:    yamlPathValue(&document, "server", "database", "token"),
+		DatabaseURL:      yamlPathValue(&document, append(databasePath, "url")...),
+		DatabasePassword: yamlPathValue(&document, append(databasePath, "password")...),
+		DatabaseToken:    yamlPathValue(&document, append(databasePath, "token")...),
 		CacheURL:         yamlPathValue(&document, "server", "cache", "url"),
 		CachePassword:    yamlPathValue(&document, "server", "cache", "password"),
 	}, nil

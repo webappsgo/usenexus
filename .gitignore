@@ -1,5 +1,4 @@
 # gitignore created on 07/05/26 at 19:10
-# Disable reminder in prompt
 ignoredirmessage
 
 # ignore .build_failed files
@@ -113,11 +112,16 @@ Session.vim
 # Claude Code
 .claude/settings.local.json
 .claude/*.lock
+.claude/backups/
+.claude/cache/
+.claude/history.jsonl
 
-# Cursor
-.cursor/
-.cursorignore
-.cursorindexingignore
+# Personal project configuration
+CLAUDE.local.md
+.windsurf/settings.json
+
+# Cursor: keep shared rules and project guidance under version control.
+.cursor/settings.json
 
 # GitHub Copilot
 .copilot/
@@ -128,14 +132,7 @@ Session.vim
 # Tabnine
 .tabnine/
 
-# Aider
-.aider/
-.aider.conf.yml
-.aider.model.settings.yml
-.aiderignore
-
 # General AI assistant local state
-.ai/
 .ai.local/
 
 ### Environment and secrets ###

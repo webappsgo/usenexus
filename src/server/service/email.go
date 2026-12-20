@@ -3,6 +3,7 @@ package service
 import (
 	"bytes"
 	"context"
+	"crypto"
 	"crypto/rand"
 	"crypto/tls"
 	"encoding/base64"
@@ -16,9 +17,12 @@ import (
 	"net/mail"
 	"net/netip"
 	"net/smtp"
+	"net/url"
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/webappsgo/usenexus/src/mailauth"
 )
 
 type SMTPConfig struct {
@@ -38,9 +42,16 @@ type DigestArticle struct {
 	Raw []byte
 }
 
+type DKIMSigningKey struct {
+	Domain, Selector string
+	Signer           crypto.Signer
+	Enabled          bool
+}
+
 type EmailSender struct {
-	Config  SMTPConfig
-	Timeout time.Duration
+	Config   SMTPConfig
+	Timeout  time.Duration
+	DKIMKeys []DKIMSigningKey
 }
 
 func DetectSMTP(ctx context.Context, base SMTPConfig, hosts []string, ports []int) (SMTPConfig, bool) {
@@ -64,6 +75,36 @@ func (s EmailSender) Configured() bool {
 	return strings.TrimSpace(s.Config.Host) != "" && s.Config.Port > 0 && strings.TrimSpace(s.Config.FromEmail) != ""
 }
 
+func (s EmailSender) CanSignConfiguredFrom() bool {
+	from, err := parseMailbox(s.Config.FromEmail)
+	if err != nil {
+		return false
+	}
+	return s.canSignFromAddress(from)
+}
+
+func (s EmailSender) canSignFromAddress(from string) bool {
+	_, fromDomain, found := strings.Cut(from, "@")
+	if !found {
+		return false
+	}
+	fromDomain, err := mailauth.NormalizeSigningDomain(fromDomain)
+	if err != nil {
+		return false
+	}
+	matching := 0
+	for _, key := range s.DKIMKeys {
+		if !key.Enabled {
+			continue
+		}
+		domain, normalizeErr := mailauth.NormalizeSigningDomain(key.Domain)
+		if normalizeErr == nil && domain == fromDomain && key.Selector != "" && key.Signer != nil {
+			matching++
+		}
+	}
+	return matching == 1
+}
+
 func (s EmailSender) Test(ctx context.Context) error {
 	if !s.Configured() {
 		return errors.New("SMTP is not configured")
@@ -85,6 +126,10 @@ func (s EmailSender) Send(ctx context.Context, message EmailMessage) (resultErr 
 	from, err := parseMailbox(s.Config.FromEmail)
 	if err != nil {
 		return fmt.Errorf("invalid SMTP from email: %w", err)
+	}
+	if message.Headers["List-Unsubscribe-Post"] != "" && !s.canSignFromAddress(from) {
+		delete(message.Headers, "List-Unsubscribe-Post")
+		message.Headers["List-Unsubscribe"] = withoutHTTPSListUnsubscribeURI(message.Headers["List-Unsubscribe"])
 	}
 	to, err := parseMailbox(message.To)
 	if err != nil {
@@ -112,6 +157,10 @@ func (s EmailSender) Send(ctx context.Context, message EmailMessage) (resultErr 
 	if err != nil {
 		return err
 	}
+	data, err = s.signMessage(data)
+	if err != nil {
+		return err
+	}
 	client, err := s.connect(ctx)
 	if err != nil {
 		return err
@@ -136,6 +185,20 @@ func (s EmailSender) Send(ctx context.Context, message EmailMessage) (resultErr 
 		return err
 	}
 	return w.Close()
+}
+
+func withoutHTTPSListUnsubscribeURI(value string) string {
+	parts := strings.Split(value, ",")
+	kept := parts[:0]
+	for _, part := range parts {
+		uri := strings.Trim(strings.TrimSpace(part), "<>")
+		parsed, err := url.Parse(uri)
+		if err == nil && parsed.Scheme == "https" {
+			continue
+		}
+		kept = append(kept, strings.TrimSpace(part))
+	}
+	return strings.Join(kept, ", ")
 }
 
 func validEmailHeaderName(name string) bool {
@@ -214,6 +277,50 @@ func (s EmailSender) connect(ctx context.Context) (*smtp.Client, error) {
 		}
 	}
 	return client, nil
+}
+
+func (s EmailSender) signMessage(raw []byte) ([]byte, error) {
+	if len(s.DKIMKeys) == 0 {
+		return raw, nil
+	}
+	message, err := mail.ReadMessage(bytes.NewReader(raw))
+	if err != nil {
+		return nil, fmt.Errorf("read generated email before DKIM signing: %w", err)
+	}
+	from, err := mail.ParseAddress(message.Header.Get("From"))
+	if err != nil {
+		return nil, errors.New("generated email From header is invalid")
+	}
+	_, fromDomain, found := strings.Cut(from.Address, "@")
+	if !found {
+		return nil, errors.New("generated email From address has no domain")
+	}
+	fromDomain, err = mailauth.NormalizeSigningDomain(fromDomain)
+	if err != nil {
+		return nil, errors.New("generated email From domain is invalid")
+	}
+	var selected *DKIMSigningKey
+	for index := range s.DKIMKeys {
+		key := &s.DKIMKeys[index]
+		if !key.Enabled {
+			continue
+		}
+		domain, normalizeErr := mailauth.NormalizeSigningDomain(key.Domain)
+		if normalizeErr != nil {
+			return nil, fmt.Errorf("invalid configured DKIM domain: %w", normalizeErr)
+		}
+		if domain != fromDomain {
+			continue
+		}
+		if selected != nil {
+			return nil, errors.New("multiple active DKIM signing keys match the generated email domain")
+		}
+		selected = key
+	}
+	if selected == nil {
+		return raw, nil
+	}
+	return mailauth.SignMessage(raw, selected.Domain, selected.Selector, selected.Signer)
 }
 
 func (s EmailSender) message(from, to string, msg EmailMessage) ([]byte, error) {

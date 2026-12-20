@@ -117,6 +117,24 @@ func TestCustomDomainTLSAndHostnameHelpers(t *testing.T) {
 	}
 }
 
+func TestCustomDomainMiddlewareRecognizesResolvedPrimaryHost(t *testing.T) {
+	t.Setenv("DOMAIN", "public.example.com")
+	cfg := config.Default()
+	cfg.Server.FQDN = "stale.example.test"
+	app := &App{Config: cfg}
+	request := httptest.NewRequest(http.MethodGet, "http://public.example.com/groups", nil)
+	request.RemoteAddr = "198.51.100.25:49152"
+	called := false
+	response := httptest.NewRecorder()
+	app.customDomainMiddleware(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		called = true
+		w.WriteHeader(http.StatusNoContent)
+	})).ServeHTTP(response, request)
+	if !called || response.Code != http.StatusNoContent {
+		t.Fatalf("primary public host was treated as a custom domain: called=%t status=%d body=%q", called, response.Code, response.Body.String())
+	}
+}
+
 func TestTrustedProxyHeaderGate(t *testing.T) {
 	cfg := config.Default()
 	cfg.Server.TrustedProxies.Additional = []string{"203.0.113.8", "198.51.100.0/24"}
@@ -230,7 +248,7 @@ func TestCloudflareTokenZoneAndTXTRecordLifecycle(t *testing.T) {
 
 func TestCustomDomainCertificateRejectsMalformedStoredPEM(t *testing.T) {
 	app := &App{installationKey: make([]byte, 32)}
-	if _, err := app.customDomainCertificate(store.CustomDomain{SSLCertPEM: "not-base64", SSLKeyPEM: "not-base64"}); err == nil {
+	if _, err := app.customDomainCertificate(context.Background(), store.CustomDomain{SSLCertPEM: "not-base64", SSLKeyPEM: "not-base64"}); err == nil {
 		t.Fatal("malformed encrypted certificate was accepted")
 	}
 }
@@ -265,7 +283,8 @@ func TestCustomDomainDNS01APIEncryptsProviderCredentials(t *testing.T) {
 		t.Fatal(err)
 	}
 	sessionToken := "dns01-session-token"
-	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), UserID: owner.ID, CSRFHash: service.HashToken("dns01-csrf-token-123456789"), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
+	csrfToken := signedTestCSRF(t, database)
+	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), UserID: owner.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	provider := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -359,6 +378,7 @@ func TestVerifyCustomDomainRecordsDNSResults(t *testing.T) {
 }
 
 func TestCustomDomainMiddlewareRoutesPublicOwnerAndShowsPendingStatus(t *testing.T) {
+	t.Setenv("DOMAIN", "service.example.net")
 	ctx := context.Background()
 	database, err := store.Open(ctx, "sqlite", "", filepath.Join(t.TempDir(), "domain-routing.db"))
 	if err != nil {
@@ -453,7 +473,7 @@ func TestCustomDomainUserAPIListCreateDNSAndDelete(t *testing.T) {
 	if err := database.CreateUserAPIToken(ctx, store.UserAPIToken{UserID: owner.ID, Name: "domain test", TokenHash: service.HashToken(token), TokenPrefix: "usr_", Scope: "global"}); err != nil {
 		t.Fatal(err)
 	}
-	sessionToken, csrfToken := "domain-session-token", "domain-csrf-token-123456789012345678901234"
+	sessionToken, csrfToken := "domain-session-token", signedTestCSRF(t, database)
 	if err := database.CreateUserSession(ctx, store.UserSession{TokenHash: service.HashToken(sessionToken), UserID: owner.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -500,10 +520,11 @@ func TestCustomDomainUserAPIListCreateDNSAndDelete(t *testing.T) {
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), `name="confirm"`) || !strings.Contains(response.Body.String(), "blog.example.org") {
 		t.Fatalf("domain delete confirmation status=%d body=%s", response.Code, response.Body.String())
 	}
-	request = negotiatedTestRequest(http.MethodPost, "/users/domains/blog.example.org/delete?confirm=blog.example.org", strings.NewReader("csrf_token="+csrfToken))
+	deleteCSRF := cookieNamed(t, response.Result().Cookies(), userCSRFCookie).Value
+	request = negotiatedTestRequest(http.MethodPost, "/users/domains/blog.example.org/delete?confirm=blog.example.org", strings.NewReader("csrf_token="+deleteCSRF))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: userSessionCookie, Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: deleteCSRF})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusBadRequest {
@@ -512,10 +533,10 @@ func TestCustomDomainUserAPIListCreateDNSAndDelete(t *testing.T) {
 	if _, err := database.CustomDomainByOwner(context.Background(), "user", owner.ID, "blog.example.org"); err != nil {
 		t.Fatalf("domain was deleted with query-only confirmation: %v", err)
 	}
-	request = negotiatedTestRequest(http.MethodPost, "/users/domains/blog.example.org/delete", strings.NewReader("csrf_token="+csrfToken+"&confirm=blog.example.org"))
+	request = negotiatedTestRequest(http.MethodPost, "/users/domains/blog.example.org/delete", strings.NewReader("csrf_token="+deleteCSRF+"&confirm=blog.example.org"))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: userSessionCookie, Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: userCSRFCookie, Value: deleteCSRF})
 	response = httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther || response.Header().Get("Location") != "/users/domains" {

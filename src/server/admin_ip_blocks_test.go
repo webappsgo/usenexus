@@ -154,7 +154,7 @@ func TestAdminExpiredIPBlockPurgeRequiresSessionAndCSRF(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrfToken = "block-purge-session", "block-purge-csrf"
+	sessionToken, csrfToken := "block-purge-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(ctx, store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
@@ -171,7 +171,7 @@ func TestAdminExpiredIPBlockPurgeRequiresSessionAndCSRF(t *testing.T) {
 		request := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
 		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 		request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-		request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+		request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 		response := httptest.NewRecorder()
 		app.Handler().ServeHTTP(response, request)
 		return response
@@ -205,7 +205,7 @@ func TestAdminIPBlockExportsDetailsAndBulkActions(t *testing.T) {
 	cookies := login.Result().Cookies()
 	csrf := ""
 	for _, cookie := range cookies {
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			csrf = cookie.Value
 		}
 	}

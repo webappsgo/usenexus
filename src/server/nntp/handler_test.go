@@ -246,6 +246,26 @@ func TestReaderSessionListsReadsAndPostsArticles(t *testing.T) {
 	}
 }
 
+func TestReceiveArticleRequiresRFC3977CRLFTerminatorAndLines(t *testing.T) {
+	article := "From: person@example.test\r\nSubject: strict line endings\r\n\r\n.body\r\n.\r\n"
+	got, err := receiveArticle(bufio.NewReader(strings.NewReader(article)))
+	if err != nil {
+		t.Fatalf("receive valid CRLF article: %v", err)
+	}
+	if want := "From: person@example.test\r\nSubject: strict line endings\r\n\r\n.body\r\n"; string(got) != want {
+		t.Fatalf("received article = %q, want %q", got, want)
+	}
+	for _, invalid := range []string{
+		"From: person@example.test\nSubject: LF article\n\nbody\n.\n",
+		"From: person@example.test\r\nSubject: bare CR\rX\r\n.\r\n",
+		"From: person@example.test\r\nSubject: NUL\x00octet\r\n.\r\n",
+	} {
+		if _, err := receiveArticle(bufio.NewReader(strings.NewReader(invalid))); err == nil {
+			t.Errorf("accepted non-conforming article %q", invalid)
+		}
+	}
+}
+
 func TestPeerAuthenticationRequiresEnabledInboundPeerCredentials(t *testing.T) {
 	ctx := context.Background()
 	database, err := store.Open(ctx, "sqlite", "", filepath.Join(t.TempDir(), "db"))

@@ -15,6 +15,7 @@ import (
 	"mime/quotedprintable"
 	"net"
 	"net/mail"
+	"net/netip"
 	"net/textproto"
 	"sort"
 	"strconv"
@@ -22,6 +23,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/webappsgo/usenexus/src/mailauth"
 	"github.com/webappsgo/usenexus/src/server/service"
 )
 
@@ -45,10 +47,13 @@ type EmailCommandHandler func(context.Context, string, string, string) error
 
 type Server struct {
 	Articles        *service.ArticleService
+	InboundAuth     *mailauth.Checker
 	FQDN            string
 	TLSConfig       *tls.Config
 	RequireSTARTTLS bool
 	RequireAuth     bool
+	TrustedNetworks []string
+	TrustedOnly     bool
 	Authenticate    Authenticator
 	HandleCommand   EmailCommandHandler
 	OnArticle       func(context.Context, string, string, []string)
@@ -130,8 +135,18 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 	reader := bufio.NewReaderSize(connection, 4096)
 	writer := bufio.NewWriterSize(connection, 4096)
 	secure := isTLS(connection)
+	trustedPeer := s.isTrustedPeer(connection.RemoteAddr())
+	if trustedPeer && len(s.TrustedNetworks) > 0 {
+		slog.Info("SMTP trusted ingress peer matched", "profile", "mx", "remote", connection.RemoteAddr().String(), "recipient_scope", "hosted_lists_only")
+	}
+	if s.TrustedOnly && !trustedPeer {
+		_ = connection.SetWriteDeadline(time.Now().Add(writeTimeout))
+		_, _ = io.WriteString(connection, "550 5.7.1 Source is not permitted to submit mail to hosted lists\r\n")
+		return
+	}
 	seenEHLO := false
 	greeted := false
+	heloIdentity := ""
 	transaction := smtpTransaction{}
 	userAuthenticated := false
 	authenticatedUserID := ""
@@ -181,6 +196,7 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 			seenEHLO = true
 			greeted = true
 			transaction.reset()
+			heloIdentity = argument
 			if !s.writeEHLO(writer, connection, writeTimeout) {
 				return
 			}
@@ -194,6 +210,7 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 			seenEHLO = false
 			greeted = true
 			transaction.reset()
+			heloIdentity = argument
 			if !write("250 %s", s.hostname()) {
 				return
 			}
@@ -265,6 +282,7 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 			secure = true
 			seenEHLO = false
 			greeted = false
+			heloIdentity = ""
 			userAuthenticated = false
 			authenticatedUserID = ""
 			transaction.reset()
@@ -318,7 +336,7 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 				}
 				continue
 			}
-			if s.RequireAuth && !userAuthenticated {
+			if s.RequireAuth && !userAuthenticated && !trustedPeer {
 				if !write("530 5.7.0 Authentication required") {
 					return
 				}
@@ -427,7 +445,20 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 				continue
 			}
 			groups := uniqueGroups(transaction.recipients)
-			article, err := makeArticle(message, groups, s.hostname(), connection.RemoteAddr().String())
+			var authResults *mailauth.Result
+			if s.InboundAuth != nil {
+				remoteIP := remoteAddress(connection.RemoteAddr())
+				result := s.InboundAuth.Check(ctx, remoteIP, heloIdentity, transaction.sender, message)
+				if result.Temporary {
+					transaction.reset()
+					if !write("451 4.7.0 Sender authentication DNS lookup temporarily failed") {
+						return
+					}
+					continue
+				}
+				authResults = &result
+			}
+			article, err := makeArticle(message, groups, s.hostname(), connection.RemoteAddr().String(), authResults)
 			if err != nil {
 				transaction.reset()
 				if !write("554 5.6.0 Invalid message content") {
@@ -452,7 +483,13 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 					}
 					continue
 				}
-				if !write("554 5.6.0 Message rejected") {
+				if errors.Is(err, service.ErrRejectedArticle) {
+					if !write("554 5.6.0 Message rejected") {
+						return
+					}
+					continue
+				}
+				if !write("451 4.3.0 Message could not be stored; try again later") {
 					return
 				}
 				continue
@@ -475,6 +512,49 @@ func (s *Server) ServeConn(ctx context.Context, connection net.Conn) {
 			}
 		}
 	}
+}
+
+func remoteAddress(remote net.Addr) netip.Addr {
+	if remote == nil {
+		return netip.Addr{}
+	}
+	host, _, err := net.SplitHostPort(remote.String())
+	if err != nil {
+		return netip.Addr{}
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return netip.Addr{}
+	}
+	return address.WithZone("").Unmap()
+}
+
+func (s *Server) isTrustedPeer(remote net.Addr) bool {
+	if remote == nil {
+		return false
+	}
+	host, _, err := net.SplitHostPort(remote.String())
+	if err != nil {
+		return false
+	}
+	address, err := netip.ParseAddr(host)
+	if err != nil {
+		return false
+	}
+	address = address.WithZone("").Unmap()
+	for _, configured := range s.TrustedNetworks {
+		configured = strings.TrimSpace(configured)
+		if prefix, err := netip.ParsePrefix(configured); err == nil {
+			if prefix.Contains(address) {
+				return true
+			}
+			continue
+		}
+		if trustedAddress, err := netip.ParseAddr(configured); err == nil && trustedAddress.Unmap() == address {
+			return true
+		}
+	}
+	return false
 }
 
 func autoResponseSuppressed(raw []byte) bool {
@@ -825,7 +905,7 @@ func uniqueGroups(recipients []acceptedRecipient) []string {
 	return groups
 }
 
-func makeArticle(raw []byte, groups []string, hostname, remote string) ([]byte, error) {
+func makeArticle(raw []byte, groups []string, hostname, remote string, authResults *mailauth.Result) ([]byte, error) {
 	message, err := mail.ReadMessage(bytes.NewReader(raw))
 	if err != nil {
 		return nil, err
@@ -843,6 +923,10 @@ func makeArticle(raw []byte, groups []string, hostname, remote string) ([]byte, 
 		return nil, errors.New("message requires between one and twenty list recipients")
 	}
 	headers := textproto.MIMEHeader(message.Header)
+	headers.Del("Authentication-Results")
+	if authResults != nil {
+		headers.Set("Authentication-Results", fmt.Sprintf("%s; spf=%s; dkim=%s; dmarc=%s", hostname, safeAuthResult(authResults.SPF), safeAuthResult(authResults.DKIM), safeAuthResult(authResults.DMARC)))
+	}
 	headers.Set("Newsgroups", strings.Join(groups, ","))
 	if strings.TrimSpace(message.Header.Get("Message-ID")) == "" {
 		var identifier [16]byte
@@ -876,6 +960,15 @@ func makeArticle(raw []byte, groups []string, hostname, remote string) ([]byte, 
 		return nil, fmt.Errorf("copy SMTP message body: %w", err)
 	}
 	return article.Bytes(), nil
+}
+
+func safeAuthResult(result string) string {
+	switch result {
+	case "pass", "fail", "softfail", "neutral", "none", "temperror", "permerror":
+		return result
+	default:
+		return "permerror"
+	}
 }
 
 func safeRemote(remote string) string {

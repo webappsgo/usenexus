@@ -40,13 +40,13 @@ func TestSAMLProviderCertificatePageUsesMultipartFiles(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const sessionToken, csrfToken = "saml-admin-session", "saml-admin-csrf"
+	sessionToken, csrfToken := "saml-admin-session", signedTestCSRF(t, app.Store)
 	if err := app.Store.CreateSession(t.Context(), store.Session{TokenHash: service.HashToken(sessionToken), AdminID: admin.ID, CSRFHash: service.HashToken(csrfToken), ExpiresAt: time.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	request := negotiatedTestRequest(http.MethodGet, "/server/administration/security/auth/saml/corp", nil)
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	page := httptest.NewRecorder()
 	app.Handler().ServeHTTP(page, request)
 	if page.Code != http.StatusOK || !strings.Contains(page.Body.String(), `enctype="multipart/form-data"`) || !strings.Contains(page.Body.String(), `name="certificate"`) {
@@ -76,7 +76,7 @@ func TestSAMLProviderCertificatePageUsesMultipartFiles(t *testing.T) {
 	post := negotiatedTestRequest(http.MethodPost, "/server/administration/security/auth/saml/corp/certificate", &body)
 	post.Header.Set("Content-Type", writer.FormDataContentType())
 	post.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	post.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	post.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, post)
 	if response.Code != http.StatusOK || !strings.Contains(response.Body.String(), "SAML service-provider certificate updated.") {

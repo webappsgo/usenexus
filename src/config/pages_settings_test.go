@@ -23,7 +23,7 @@ func TestSaveHelpPageSettingsWritesPagesAreaFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, expected := range []string{"server:", "pages:", "help:", "en: '# usenexus help'", "fr: '# Aide usenexus'", "mcp:", "groups_list"} {
+	for _, expected := range []string{"page:", "help:", "en: '# usenexus help'", "fr: '# Aide usenexus'", "mcp:", "groups_list"} {
 		if !strings.Contains(string(saved), expected) {
 			t.Errorf("pages area file missing %q: %s", expected, saved)
 		}

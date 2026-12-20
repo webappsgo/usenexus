@@ -10,7 +10,6 @@ import (
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
 
@@ -73,9 +72,7 @@ func (a *App) adminTrackingTest(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) renderAdminTracking(w http.ResponseWriter, r *http.Request, session store.Session, settings config.TrackingConfig, message string, status int) {
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-		csrf = cookie.Value
-	}
+	csrf = a.adminCSRFCookie(w, r, session)
 	types := []struct{ Value, Label string }{{"google", "Google Analytics"}, {"matomo", "Matomo"}, {"piwik", "Piwik"}, {"owa", "Open Web Analytics"}, {"fathom", "Fathom"}, {"plausible", "Plausible"}, {"umami", "Umami"}, {"simple", "Simple Analytics"}, {"cloudflare", "Cloudflare Web Analytics"}}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")

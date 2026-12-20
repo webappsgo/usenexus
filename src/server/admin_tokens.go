@@ -209,9 +209,7 @@ func (a *App) renderAdminTokensPage(w http.ResponseWriter, r *http.Request, toke
 	}
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	tokenSettings := a.configSnapshot().Server.Security.Tokens
 	maxDays := int(tokenSettings.MaxExpiryDuration() / (24 * time.Hour))

@@ -3,7 +3,6 @@ package server
 import (
 	"context"
 	"database/sql"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"html/template"
@@ -106,8 +105,9 @@ func (a *App) sendModerationPasswordReset(r *http.Request, userID string) error 
 		return errModerationEmailUnavailable
 	}
 	fqdn := a.requestFQDN(r)
-	linkHostURL := a.publicURL(r, "/")
-	if fqdn == "" || linkHostURL == "" {
+	linkHostURL, absolute := a.BuildAbsoluteURL(r, "/")
+	if fqdn == "" || !absolute {
+		a.warnMissingPublicOrigin(r, "administrator-issued password reset email")
 		return errors.New("password reset URL could not be determined")
 	}
 	raw, err := service.NewSecret(32)
@@ -119,7 +119,12 @@ func (a *App) sendModerationPasswordReset(r *http.Request, userID string) error 
 	if err := a.Store.CreateAdminUserPasswordReset(r.Context(), store.UserPasswordReset{TokenHash: tokenHash, UserID: user.ID, ExpiresAt: expiresAt}); err != nil {
 		return err
 	}
-	link := a.publicURL(r, "/server/auth/password/reset/"+raw)
+	link, absolute := a.BuildAbsoluteURL(r, "/server/auth/password/reset/"+raw)
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "administrator-issued password reset email")
+		_ = a.Store.DeleteUserPasswordReset(r.Context(), tokenHash)
+		return errors.New("password reset URL could not be determined")
+	}
 	message, err := (emailTemplates{directory: a.EmailTemplateDir, logger: a.Logger}).message("password_reset_admin", link, user.Email, user.Username, "usenexus", linkHostURL, fqdn, "1 hour", "")
 	if err != nil {
 		_ = a.Store.DeleteUserPasswordReset(r.Context(), tokenHash)
@@ -382,7 +387,7 @@ func (a *App) adminModerationUserPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	csrf := ""
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil {
 		if current, _, ok := a.currentAdmin(r); ok && service.CSRFMatches(cookie.Value, current.CSRFHash) {
 			csrf = cookie.Value
 		}
@@ -527,7 +532,7 @@ func (a *App) adminModerationUserPasswordResetAPI(w http.ResponseWriter, r *http
 	var input struct {
 		Reason string `json:"reason"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid password reset request is required.")
@@ -590,7 +595,7 @@ func (a *App) deleteModerationUserAPI(w http.ResponseWriter, r *http.Request, ad
 		Username string `json:"username"`
 		Reason   string `json:"reason"`
 	}
-	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 8192))
+	decoder := newRequestJSONDecoder(http.MaxBytesReader(w, r.Body, 8192))
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "A valid deletion request is required.")

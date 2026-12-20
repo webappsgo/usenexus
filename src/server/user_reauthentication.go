@@ -32,7 +32,7 @@ func (a *App) userReauthenticate(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var input struct {
-		Password     string `json:"password"`
+		Password     string `json:"password" secret:"true"`
 		SecondFactor *struct {
 			Type      string          `json:"type"`
 			Proof     json.RawMessage `json:"proof"`
@@ -77,7 +77,7 @@ func (a *App) userReauthenticate(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			if input.SecondFactor.Type == "totp" {
-				secret, err := service.DecryptSecret(a.installationKey, encryptedTOTP)
+				secret, _, err := a.decryptInstallationSecret(r.Context(), encryptedTOTP)
 				validFactor = err == nil && service.VerifyTOTP(string(secret), strings.ToUpper(strings.TrimSpace(proof)), time.Now())
 			} else {
 				validFactor, err = a.Store.ConsumeUserRecoveryKey(r.Context(), user.ID, service.HashToken(strings.ToUpper(strings.TrimSpace(proof))))

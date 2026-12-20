@@ -31,6 +31,9 @@ func (line Line) fancy() string {
 type Banner struct {
 	Groups          [][]Line
 	Micro           string
+	MicroName       string
+	MicroURL        string
+	MicroToken      string
 	After           []string
 	ForcePlain      bool
 	ConfiguredEmoji *bool
@@ -84,7 +87,24 @@ func renderAtWidth(b Banner, width int, plain bool) string {
 	case plain:
 		writeLines(false)
 	case width < 40:
-		writeWrapped(&output, b.Micro, width)
+		if b.MicroName != "" || b.MicroURL != "" {
+			combined := strings.TrimSpace(b.MicroName + " " + b.MicroURL)
+			if width > 0 && lipgloss.Width(combined) <= width {
+				writeWrapped(&output, combined, width)
+			} else {
+				if b.MicroName != "" {
+					writeWrapped(&output, b.MicroName, width)
+				}
+				if b.MicroURL != "" {
+					writeWrapped(&output, b.MicroURL, width)
+				}
+			}
+		} else {
+			writeWrapped(&output, b.Micro, width)
+		}
+		if b.MicroToken != "" {
+			writeWrapped(&output, b.MicroToken, width)
+		}
 	case width < 60:
 		writeLines(false)
 	case width < 80:
@@ -97,8 +117,7 @@ func renderAtWidth(b Banner, width int, plain bool) string {
 		}
 	}
 	for _, line := range b.After {
-		output.WriteString(line)
-		output.WriteByte('\n')
+		writeWrapped(&output, line, width)
 	}
 	return output.String()
 }
@@ -116,10 +135,7 @@ func renderBox(groups [][]Line, width int) (string, bool) {
 	bar := strings.Repeat("─", innerWidth+4)
 	var output strings.Builder
 	output.WriteString("╭" + bar + "╮\n")
-	for groupIndex, group := range groups {
-		if groupIndex > 0 {
-			output.WriteString("├" + bar + "┤\n")
-		}
+	for _, group := range groups {
 		for _, line := range group {
 			value := line.fancy()
 			output.WriteString("│  " + value + strings.Repeat(" ", innerWidth-lipgloss.Width(value)) + "  │\n")

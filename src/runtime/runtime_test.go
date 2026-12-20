@@ -21,6 +21,7 @@ import (
 
 	"github.com/webappsgo/usenexus/src/backup"
 	"github.com/webappsgo/usenexus/src/config"
+	"github.com/webappsgo/usenexus/src/server"
 	"github.com/webappsgo/usenexus/src/server/service"
 	"github.com/webappsgo/usenexus/src/server/store"
 )
@@ -28,6 +29,60 @@ import (
 type startupEmailCapture struct {
 	messages []service.EmailMessage
 	err      error
+}
+
+func TestStartupURLUsesConfiguredOriginAndListenerScheme(t *testing.T) {
+	t.Setenv("DOMAIN", "news.example.com")
+	cfg := config.Default()
+	cfg.Server.FQDN = "stale.example.test"
+	app := server.New(cfg, nil, slog.New(slog.NewTextHandler(io.Discard, nil)), "", "", make([]byte, 32))
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = listener.Close() })
+	port := listener.Addr().(*net.TCPAddr).Port
+	for _, scheme := range []string{"http", "https"} {
+		got := startupURL(app, listener, scheme)
+		want := scheme + "://news.example.com:" + strconv.Itoa(port)
+		if got != want {
+			t.Errorf("startupURL(%q) = %q, want %q", scheme, got, want)
+		}
+	}
+}
+
+func TestLogUnresolvedStartupURLWarnsOnceOnlyWhenUnresolved(t *testing.T) {
+	var logs bytes.Buffer
+	logger := slog.New(slog.NewTextHandler(&logs, nil))
+	logUnresolvedStartupURL(logger, false)
+	logUnresolvedStartupURL(logger, true)
+	if got := strings.Count(logs.String(), "public FQDN could not be resolved"); got != 1 {
+		t.Fatalf("unresolved URL warning count = %d, want 1: %s", got, logs.String())
+	}
+}
+
+func TestSMTPListenerDoesNotFallBackWhenConfiguredPortIsUnavailable(t *testing.T) {
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := occupied.Close(); err != nil {
+			t.Errorf("close occupied listener: %v", err)
+		}
+	})
+	port := occupied.Addr().(*net.TCPAddr).Port
+	listener, err := listenSMTPListener("127.0.0.1", port)
+	if err == nil {
+		if listener != nil {
+			_ = listener.Close()
+		}
+		t.Fatal("SMTP listener unexpectedly bound while the configured port was occupied")
+	}
+	if listener != nil {
+		_ = listener.Close()
+		t.Fatal("SMTP listener returned a fallback listener after the configured port failed")
+	}
 }
 
 func (sender *startupEmailCapture) Configured() bool { return true }
@@ -73,10 +128,12 @@ func TestNotifySelfHealingExhaustedSkipsWhenEmailIsNotConfigured(t *testing.T) {
 }
 
 func TestStartupMaintenanceEmailSenderDoesNotInventLocalhostAddress(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	t.Setenv("HOSTNAME", "")
 	cfg := config.Default()
 	cfg.Server.Notifications.Email.SMTP.Host = "smtp.example.test"
 	cfg.Server.Notifications.Email.SMTP.Port = 587
-	cfg.Server.FQDN = ""
+	cfg.Server.FQDN = "internal.example.test"
 	cfg.Server.PublicOrigin = ""
 	if sender := startupMaintenanceEmailSender(cfg); sender.Configured() {
 		t.Fatalf("startup maintenance email sender invented a From address: %+v", sender.Config)
@@ -84,9 +141,11 @@ func TestStartupMaintenanceEmailSenderDoesNotInventLocalhostAddress(t *testing.T
 }
 
 func TestNotifyMaintenanceRecoveredUsesConfiguredTemplate(t *testing.T) {
+	t.Setenv("DOMAIN", "")
 	cfg := config.Default()
 	cfg.Server.Contact.Admin.Email = "admin@example.test"
-	cfg.Server.FQDN = "usenexus.example.test"
+	cfg.Server.FQDN = "internal.example.test"
+	cfg.Server.PublicOrigin = "https://usenexus.example.com"
 	configDir := t.TempDir()
 	sender := &startupEmailCapture{}
 	if err := notifyMaintenanceRecovered(context.Background(), cfg, configDir, 90*time.Second, "self_healing", "healthy", sender, nil); err != nil {
@@ -96,13 +155,27 @@ func TestNotifyMaintenanceRecoveredUsesConfiguredTemplate(t *testing.T) {
 		t.Fatalf("sent %d recovery notices, want one", len(sender.messages))
 	}
 	message := sender.messages[0]
-	for _, want := range []string{"Maintenance Recovered", "self_healing", "1m30s", "https://usenexus.example.test", "healthy"} {
+	for _, want := range []string{"Maintenance Recovered", "self_healing", "1m30s", "https://usenexus.example.com", "healthy"} {
 		if !strings.Contains(message.Subject+"\n"+message.Text, want) {
 			t.Errorf("maintenance recovery email missing %q: %+v", want, message)
 		}
 	}
 	if message.To != "admin@example.test" {
 		t.Fatalf("unexpected recovery notice: %+v", message)
+	}
+}
+
+func TestNotifyMaintenanceRecoveredSkipsEmailWithoutPublicOrigin(t *testing.T) {
+	t.Setenv("DOMAIN", "")
+	cfg := config.Default()
+	cfg.Server.Contact.Admin.Email = "admin@example.test"
+	cfg.Server.FQDN = "internal.example.test"
+	sender := &startupEmailCapture{}
+	if err := notifyMaintenanceRecovered(context.Background(), cfg, t.TempDir(), time.Minute, "self_healing", "healthy", sender, nil); err != nil {
+		t.Fatal(err)
+	}
+	if len(sender.messages) != 0 {
+		t.Fatalf("sent recovery email without a public origin: %+v", sender.messages)
 	}
 }
 
@@ -140,6 +213,8 @@ func TestMaintenanceIncidentPersistsPrivatelyAndClassifiesRecoveryCause(t *testi
 }
 
 func TestRunServesHealthAndShutsDownOnCancellation(t *testing.T) {
+	t.Setenv("NO_COLOR", "1")
+	t.Setenv("TERM", "dumb")
 	httpListener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -167,6 +242,9 @@ func TestRunServesHealthAndShutsDownOnCancellation(t *testing.T) {
 	cfg.Server.HTTPSPort = 0
 	cfg.Server.OperatorToken = "adm_0123456789abcdef0123456789abcdef"
 	cfg.Server.OperatorTokenGenerated = true
+	outputEnabled := true
+	cfg.Output.Color = &outputEnabled
+	cfg.Output.Emoji = &outputEnabled
 	cfg.NNTP.Address = "127.0.0.1"
 	cfg.NNTP.Port = nntpPort
 	cfg.NNTP.TLSPort = 0
@@ -215,17 +293,24 @@ func TestRunServesHealthAndShutsDownOnCancellation(t *testing.T) {
 		t.Errorf("close health response: %v", err)
 	}
 	startupOutput := setupTokenOutput.String()
-	if !strings.Contains(startupOutput, "usenexus ·") || !strings.Contains(startupOutput, "Admin token (shown once): "+cfg.Server.OperatorToken) {
+	if !strings.Contains(startupOutput, "usenexus: ") || !strings.Contains(startupOutput, "token: "+cfg.Server.OperatorToken+" (shown once)") {
 		t.Fatalf("startup banner or first-run admin token missing: %q", startupOutput)
 	}
-	if strings.Index(startupOutput, "Admin token (shown once):") < strings.Index(startupOutput, "Server started on") {
+	tokenIndex := strings.Index(startupOutput, "token: "+cfg.Server.OperatorToken)
+	startedIndex := strings.Index(startupOutput, "started on ")
+	if tokenIndex < 0 || startedIndex < 0 || tokenIndex > startedIndex {
 		t.Fatalf("startup disclosures are out of order: %q", startupOutput)
 	}
-	if strings.Contains(startupOutput, "Listening on ") || strings.Contains(startupOutput, "Setup URL: ") {
+	if strings.Contains(startupOutput, "listening on: ") || strings.Contains(startupOutput, "Setup URL: ") {
 		t.Fatalf("startup output included a URL without a resolved public origin: %q", startupOutput)
 	}
 	if strings.Contains(startupOutput, "Initial usenexus setup token:") {
 		t.Fatal("server disclosed the setup token without an interactive operator TTY")
+	}
+	for _, decoration := range []string{"\x1b[", "🚀", "🔒", "👤", "📡", "🌐", "🔑", "✅", "╭", "╮", "╰", "╯"} {
+		if strings.Contains(startupOutput, decoration) {
+			t.Errorf("TERM=dumb/NO_COLOR startup output contains %q: %q", decoration, startupOutput)
+		}
 	}
 	nntpConnection, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(nntpPort)), time.Second)
 	if err != nil {
@@ -260,6 +345,8 @@ func TestRunServesHealthAndShutsDownOnCancellation(t *testing.T) {
 
 func TestDatabaseStartupMaintenanceHandlerExposesHealthAndGatesApplication(t *testing.T) {
 	cfg := config.Default()
+	cfg.Server.Mode = "debug"
+	cfg.Server.DebugEnabled = true
 	cfg.Server.I18N.DefaultLanguage = "es"
 	status := &databaseRecoveryStatus{}
 	if err := status.recordFailure(2, false, 30*time.Second); err != nil {
@@ -290,7 +377,7 @@ func TestDatabaseStartupMaintenanceHandlerExposesHealthAndGatesApplication(t *te
 	if err := json.NewDecoder(response.Body).Decode(&health); err != nil {
 		t.Fatal(err)
 	}
-	if health["status"] != "maintenance" || health["mode"] != cfg.Server.Mode || health["version"] != "test-version" {
+	if health["status"] != "maintenance" || health["mode"] != "debug [debugging]" || health["version"] != "test-version" {
 		t.Fatalf("maintenance health payload = %#v", health)
 	}
 	stats, ok := health["stats"].(map[string]any)

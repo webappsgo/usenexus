@@ -40,19 +40,7 @@ func (a *App) forcedAdminPasswordChange(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	if r.Method == http.MethodGet {
-		csrf := ""
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
-		if csrf == "" {
-			var err error
-			csrf, err = service.NewSecret(32)
-			if err != nil {
-				a.internalError(w, r, err)
-				return
-			}
-			a.setCSRFCookie(w, r, csrf, session.ExpiresAt)
-		}
+		csrf := a.adminCSRFCookie(w, r, session)
 		a.renderForcedAdminPasswordPage(w, r, csrf, "", http.StatusOK)
 		return
 	}
@@ -61,7 +49,7 @@ func (a *App) forcedAdminPasswordChange(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if parseLimitedForm(w, r, 4096) != nil || !a.validSessionCSRF(r, session) {
+	if parseLimitedForm(w, r, 4096, "new_password") != nil || !a.validSessionCSRF(r, session) {
 		http.Error(w, "request verification failed", http.StatusForbidden)
 		return
 	}
@@ -73,7 +61,7 @@ func (a *App) forcedAdminPasswordChange(w http.ResponseWriter, r *http.Request) 
 			a.Logger.Error("complete forced administrator password change", "error", err)
 			status = http.StatusInternalServerError
 		}
-		a.renderForcedAdminPasswordPage(w, r, r.FormValue("csrf_token"), message, status)
+		a.renderForcedAdminPasswordPage(w, r, r.PostFormValue("csrf_token"), message, status)
 		return
 	}
 	adminDashboard := "/server/" + a.configSnapshot().Server.AdminPath
@@ -101,9 +89,13 @@ func (a *App) forcedAdminPasswordChangeAPI(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var payload struct {
-		NewPassword string `json:"new_password"`
+		NewPassword string `json:"new_password" secret:"true"`
 	}
 	if err := decodeUserAuthJSON(w, r, &payload, 4096); err != nil {
+		if errors.Is(err, service.ErrPasswordSurroundingWhitespace) {
+			writeAPIError(w, http.StatusUnprocessableEntity, "PASSWORD_POLICY_FAILED", passwordChangeErrorMessage(err))
+			return
+		}
 		writeAPIError(w, http.StatusBadRequest, "VALIDATION_FAILED", "A new password is required.")
 		return
 	}
@@ -129,17 +121,11 @@ func (a *App) forcedUserPasswordChange(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.Method == http.MethodGet {
 		csrf := ""
-		if cookie, err := r.Cookie(userCSRFCookie); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
-		if csrf == "" {
-			var err error
-			csrf, err = service.NewSecret(32)
-			if err != nil {
-				a.internalError(w, r, err)
-				return
-			}
-			a.setUserCSRFCookie(w, r, csrf, session.ExpiresAt)
+		var err error
+		csrf, err = a.userFormCSRFToken(w, r)
+		if err != nil {
+			a.internalError(w, r, err)
+			return
 		}
 		a.renderForcedAdminPasswordPage(w, r, csrf, "", http.StatusOK)
 		return
@@ -149,7 +135,7 @@ func (a *App) forcedUserPasswordChange(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if parseLimitedForm(w, r, 4096) != nil || !validUserSessionCSRF(r, session) {
+	if parseLimitedForm(w, r, 4096, "new_password") != nil || !a.validUserSessionCSRF(r, session) {
 		http.Error(w, "request verification failed", http.StatusForbidden)
 		return
 	}
@@ -159,7 +145,7 @@ func (a *App) forcedUserPasswordChange(w http.ResponseWriter, r *http.Request) {
 			a.Logger.Error("complete forced regular user password change", "error", err)
 			status = http.StatusInternalServerError
 		}
-		a.renderForcedAdminPasswordPage(w, r, r.FormValue("csrf_token"), passwordChangeErrorMessage(err), status)
+		a.renderForcedAdminPasswordPage(w, r, r.PostFormValue("csrf_token"), passwordChangeErrorMessage(err), status)
 		return
 	}
 	http.Redirect(w, r, "/users", http.StatusSeeOther)
@@ -175,14 +161,18 @@ func (a *App) forcedUserPasswordChangeAPI(w http.ResponseWriter, r *http.Request
 		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "A restricted regular user session is required.")
 		return
 	}
-	if !validUserSessionCSRF(r, session) {
+	if !a.validUserSessionCSRF(r, session) {
 		writeAPIError(w, http.StatusForbidden, "CSRF_FAILED", "The CSRF token is invalid.")
 		return
 	}
 	var payload struct {
-		NewPassword string `json:"new_password"`
+		NewPassword string `json:"new_password" secret:"true"`
 	}
 	if err := decodeUserAuthJSON(w, r, &payload, 4096); err != nil {
+		if errors.Is(err, service.ErrPasswordSurroundingWhitespace) {
+			writeAPIError(w, http.StatusUnprocessableEntity, "PASSWORD_POLICY_FAILED", passwordChangeErrorMessage(err))
+			return
+		}
 		writeAPIError(w, http.StatusBadRequest, "VALIDATION_FAILED", "A new password is required.")
 		return
 	}
@@ -207,7 +197,7 @@ func (a *App) completeForcedUserPasswordChange(w http.ResponseWriter, r *http.Re
 	}
 	hash, err := service.HashPassword(password)
 	if err != nil {
-		return fmt.Errorf("password could not be secured")
+		return err
 	}
 	oldCookie, err := r.Cookie(a.userSessionCookieName())
 	if err != nil {
@@ -218,7 +208,7 @@ func (a *App) completeForcedUserPasswordChange(w http.ResponseWriter, r *http.Re
 	if err != nil {
 		return err
 	}
-	csrf, err := service.NewSecret(32)
+	csrf, err := a.newCSRFToken(r.Context())
 	if err != nil {
 		return err
 	}
@@ -231,16 +221,21 @@ func (a *App) completeForcedUserPasswordChange(w http.ResponseWriter, r *http.Re
 	return nil
 }
 
-func validUserSessionCSRF(r *http.Request, session store.UserSession) bool {
+func (a *App) validUserSessionCSRF(r *http.Request, session store.UserSession) bool {
 	cookie, err := r.Cookie(userCSRFCookie)
-	if err != nil || !service.CSRFMatches(cookie.Value, session.CSRFHash) {
+	if err != nil || !service.CSRFMatches(cookie.Value, session.CSRFHash) || !a.validSignedCSRF(r.Context(), cookie.Value) {
+		a.logCSRFValidationFailure(r, "invalid_session_token")
 		return false
 	}
 	value := r.Header.Get("X-CSRF-Token")
 	if value == "" {
-		value = r.FormValue("csrf_token")
+		value = r.PostFormValue("csrf_token")
 	}
-	return subtleCompare(cookie.Value, value) == 1
+	if subtleCompare(cookie.Value, value) != 1 {
+		a.logCSRFValidationFailure(r, "token_mismatch")
+		return false
+	}
+	return true
 }
 
 func (a *App) completeForcedAdminPasswordChange(w http.ResponseWriter, r *http.Request, session store.Session, admin store.Admin, password string) error {
@@ -250,7 +245,7 @@ func (a *App) completeForcedAdminPasswordChange(w http.ResponseWriter, r *http.R
 	}
 	hash, err := service.HashPassword(password)
 	if err != nil {
-		return fmt.Errorf("password could not be secured")
+		return err
 	}
 	now := time.Now().UTC()
 	if err := a.Store.CompleteAdminForcedPasswordChange(r.Context(), admin.ID, admin.PasswordHash, hash, policy.HistoryCount, now); err != nil {
@@ -264,7 +259,7 @@ func (a *App) completeForcedAdminPasswordChange(w http.ResponseWriter, r *http.R
 	if err != nil {
 		return err
 	}
-	csrf, err := service.NewSecret(32)
+	csrf, err := a.newCSRFToken(r.Context())
 	if err != nil {
 		return err
 	}
@@ -279,6 +274,9 @@ func (a *App) completeForcedAdminPasswordChange(w http.ResponseWriter, r *http.R
 }
 
 func (a *App) validatePasswordCandidate(ctx context.Context, kind, id, currentHash, password string) error {
+	if strings.TrimSpace(password) != password {
+		return service.ErrPasswordSurroundingWhitespace
+	}
 	policy := a.configSnapshot().Server.Security.Password
 	minLength := policy.MinLength
 	if minLength < 12 {
@@ -309,6 +307,9 @@ func (a *App) validatePasswordCandidate(ctx context.Context, kind, id, currentHa
 }
 
 func passwordChangeErrorMessage(err error) string {
+	if errors.Is(err, service.ErrPasswordSurroundingWhitespace) {
+		return "Passwords must not begin or end with whitespace."
+	}
 	if errors.Is(err, errPasswordRecentlyUsed) {
 		return "Password was used recently"
 	}
@@ -319,7 +320,7 @@ func passwordChangeErrorMessage(err error) string {
 }
 
 func isPasswordChangeValidationError(err error) bool {
-	return errors.Is(err, errPasswordRecentlyUsed) || strings.Contains(err.Error(), "password policy")
+	return errors.Is(err, errPasswordRecentlyUsed) || errors.Is(err, service.ErrPasswordSurroundingWhitespace) || strings.Contains(err.Error(), "password policy")
 }
 
 func passwordMeetsPolicy(value string, minLength int, uppercase, lowercase, number, special bool) bool {

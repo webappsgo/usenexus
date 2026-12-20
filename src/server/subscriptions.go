@@ -189,7 +189,7 @@ func (a *App) groupSubscriptionRequestDecisionAPI(w http.ResponseWriter, r *http
 		Decision string `json:"decision"`
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 4096)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&input); err != nil {
 		writeAPIError(w, http.StatusBadRequest, "BAD_REQUEST", "Invalid membership decision.")
@@ -339,8 +339,9 @@ func (a *App) sendSubscriptionConfirmation(r *http.Request, user store.User, gro
 	if !a.emailConfigured() {
 		return store.Subscription{}, time.Time{}, errSubscriptionEmailUnavailable
 	}
-	publicURL := a.publicURL(r, "/server/auth/subscriptions/confirm/")
-	if publicURL == "" || a.requestFQDN(r) == "" {
+	publicURL, absolute := a.BuildAbsoluteURL(r, "/server/auth/subscriptions/confirm/")
+	if !absolute || a.requestFQDN(r) == "" {
+		a.warnMissingPublicOrigin(r, "subscription confirmation email")
 		return store.Subscription{}, time.Time{}, errSubscriptionPublicURL
 	}
 	token, err := service.NewSecret(32)
@@ -461,7 +462,7 @@ func (a *App) deleteGroupSubscriptionAPI(w http.ResponseWriter, r *http.Request,
 
 func decodeSubscriptionRequest(w http.ResponseWriter, r *http.Request, target any) error {
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	decoder := json.NewDecoder(r.Body)
+	decoder := newRequestJSONDecoder(r.Body)
 	decoder.DisallowUnknownFields()
 	return decoder.Decode(target)
 }
@@ -644,14 +645,20 @@ func (a *App) notifySubscriptionJoined(ctx context.Context, r *http.Request, gro
 	if !a.emailConfigured() {
 		return
 	}
+	_, absolute := a.BuildAbsoluteURL(r, "/")
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "subscription welcome email")
+		return
+	}
 	user, err := a.Store.UserByID(ctx, userID)
 	if err != nil {
 		a.Logger.Warn("load subscriber for welcome email", "request_id", RequestIDFromContext(ctx), "error", err)
 		return
 	}
-	text := i18n.TranslateFormat(language, serverPageTranslationKey("Your subscription to {group} is confirmed.\n\nTo change delivery preferences, sign in at {url}.\n"), map[string]string{"group": group.Name, "url": a.publicURL(r, "/users/subscriptions")})
+	preferencesURL, _ := a.BuildAbsoluteURL(r, "/users/subscriptions")
+	text := i18n.TranslateFormat(language, serverPageTranslationKey("Your subscription to {group} is confirmed.\n\nTo change delivery preferences, sign in at {url}.\n"), map[string]string{"group": group.Name, "url": preferencesURL})
 	if group.WelcomeTemplate != nil {
-		text = a.renderGroupMailTemplate(r, *group.WelcomeTemplate, group, user, a.publicURL(r, "/users/subscriptions"))
+		text = a.renderGroupMailTemplate(r, *group.WelcomeTemplate, group, user, preferencesURL)
 	}
 	message := service.EmailMessage{
 		To:      user.Email,
@@ -667,6 +674,11 @@ func (a *App) notifySubscriptionLeft(ctx context.Context, r *http.Request, group
 	if !a.emailConfigured() || group.GoodbyeTemplate == nil {
 		return
 	}
+	groupURL, absolute := a.BuildAbsoluteURL(r, "/groups/"+url.PathEscape(group.Name))
+	if !absolute {
+		a.warnMissingPublicOrigin(r, "subscription goodbye email")
+		return
+	}
 	user, err := a.Store.UserByID(ctx, userID)
 	if err != nil {
 		a.Logger.Warn("load subscriber for goodbye email", "request_id", RequestIDFromContext(ctx), "error", err)
@@ -674,7 +686,7 @@ func (a *App) notifySubscriptionLeft(ctx context.Context, r *http.Request, group
 	}
 	message := service.EmailMessage{
 		To: user.Email, Subject: "Goodbye from " + group.Name,
-		Text: a.renderGroupMailTemplate(r, *group.GoodbyeTemplate, group, user, a.publicURL(r, "/groups/"+url.PathEscape(group.Name))),
+		Text: a.renderGroupMailTemplate(r, *group.GoodbyeTemplate, group, user, groupURL),
 	}
 	if err := a.sendEmail(ctx, message); err != nil {
 		a.Logger.Warn("subscription goodbye email failed", "request_id", RequestIDFromContext(ctx), "error", err)
@@ -693,7 +705,7 @@ func (a *App) renderGroupMailTemplate(r *http.Request, content string, group sto
 	if fqdn := a.requestFQDN(r); fqdn != "" {
 		listAddress = "list+" + group.Name + "@" + fqdn
 	}
-	unsubscribeURL := a.publicURL(r, "/users/subscriptions?group="+url.QueryEscape(group.Name))
+	unsubscribeURL := a.BuildURL(r, "/users/subscriptions?group="+url.QueryEscape(group.Name))
 	replacer := strings.NewReplacer(
 		"{group}", group.Name, "{group_name}", group.Name,
 		"{display_name}", displayName, "{list_address}", listAddress,
@@ -706,6 +718,16 @@ func (a *App) renderGroupMailTemplate(r *http.Request, content string, group sto
 
 func (a *App) SendGroupAutoresponses(ctx context.Context, sender, messageID string, groupNames []string) {
 	if !a.emailConfigured() || a.Store == nil {
+		return
+	}
+	appURL, absolute := a.BuildAbsoluteURL(nil, "/")
+	if !absolute {
+		a.reportMissingPublicOrigin(ctx, "group autoresponse email")
+		return
+	}
+	preferencesURL, absolute := a.BuildAbsoluteURL(nil, "/users/subscriptions")
+	if !absolute {
+		a.reportMissingPublicOrigin(ctx, "group autoresponse email")
 		return
 	}
 	address, err := mail.ParseAddress(strings.TrimSpace(sender))
@@ -734,7 +756,7 @@ func (a *App) SendGroupAutoresponses(ctx context.Context, sender, messageID stri
 				continue
 			}
 		}
-		text := strings.NewReplacer("{message_id}", messageID, "{app_url}", a.BuildURL(nil, "/")).Replace(a.renderGroupMailTemplate(nil, *group.AutoresponseTemplate, group, user, a.BuildURL(nil, "/users/subscriptions")))
+		text := strings.NewReplacer("{message_id}", messageID, "{app_url}", appURL).Replace(a.renderGroupMailTemplate(nil, *group.AutoresponseTemplate, group, user, preferencesURL))
 		prefix := strings.Map(func(character rune) rune {
 			if character == '\r' || character == '\n' || character == 0 {
 				return -1
@@ -754,18 +776,10 @@ func (a *App) confirmSubscriptionPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		csrf := ""
-		session, _, authenticated := a.currentUser(r)
-		if cookie, cookieErr := r.Cookie(userCSRFCookie); authenticated && cookieErr == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		} else {
-			var err error
-			csrf, err = service.NewSecret(32)
-			if err != nil {
-				a.internalError(w, r, err)
-				return
-			}
-			a.setUserCSRFCookie(w, r, csrf, time.Now().Add(15*time.Minute))
+		csrf, err := a.userFormCSRFToken(w, r)
+		if err != nil {
+			a.internalError(w, r, err)
+			return
 		}
 		body := template.HTML(`<p>Confirm subscription or the requested email command. No subscription or delivery change is made until you submit this form.</p>`)
 		a.userForm(w, r, userPageData{Title: "Confirm subscription or email command", Action: r.URL.Path, CSRF: csrf, Form: true, Submit: "Confirm", Body: body}, http.StatusOK)
@@ -794,32 +808,37 @@ func (a *App) confirmSubscriptionPage(w http.ResponseWriter, r *http.Request) {
 	}
 	if subscription.MembershipStatus == "pending_review" {
 		if a.emailConfigured() {
-			if user, userErr := a.Store.UserByID(r.Context(), subscription.UserID); userErr == nil {
-				message, messageErr := a.membershipRequestEmail("subscription_request_confirm", user.Email, user.Username, group.Name, a.publicURL(r, "/"))
-				if messageErr != nil {
-					a.Logger.Warn("render membership request confirmation email", "request_id", RequestIDFromContext(r.Context()), "error", messageErr)
-				} else if sendErr := a.sendEmail(r.Context(), message); sendErr != nil {
-					a.Logger.Warn("membership request confirmation email failed", "request_id", RequestIDFromContext(r.Context()), "error", sendErr)
-				}
+			appURL, absolute := a.BuildAbsoluteURL(r, "/")
+			if !absolute {
+				a.warnMissingPublicOrigin(r, "membership request email")
 			} else {
-				a.Logger.Warn("load membership requester for confirmation email", "request_id", RequestIDFromContext(r.Context()), "error", userErr)
-			}
-			moderators, moderatorErr := a.Store.ListGroupModerators(r.Context(), group.ID)
-			if moderatorErr == nil {
-				for _, moderator := range moderators {
-					moderatorUser, userErr := a.Store.UserByID(r.Context(), moderator.UserID)
-					if userErr != nil || moderatorUser.Email == "" {
-						continue
-					}
-					message, messageErr := a.membershipRequestEmail("subscription_request", moderatorUser.Email, moderatorUser.Username, group.Name, a.publicURL(r, "/"))
+				if user, userErr := a.Store.UserByID(r.Context(), subscription.UserID); userErr == nil {
+					message, messageErr := a.membershipRequestEmail("subscription_request_confirm", user.Email, user.Username, group.Name, appURL)
 					if messageErr != nil {
-						a.Logger.Warn("render membership request moderator email", "request_id", RequestIDFromContext(r.Context()), "error", messageErr)
+						a.Logger.Warn("render membership request confirmation email", "request_id", RequestIDFromContext(r.Context()), "error", messageErr)
 					} else if sendErr := a.sendEmail(r.Context(), message); sendErr != nil {
-						a.Logger.Warn("membership request moderator email failed", "request_id", RequestIDFromContext(r.Context()), "error", sendErr)
+						a.Logger.Warn("membership request confirmation email failed", "request_id", RequestIDFromContext(r.Context()), "error", sendErr)
 					}
+				} else {
+					a.Logger.Warn("load membership requester for confirmation email", "request_id", RequestIDFromContext(r.Context()), "error", userErr)
 				}
-			} else {
-				a.Logger.Warn("load moderators for membership request notification", "request_id", RequestIDFromContext(r.Context()), "error", moderatorErr)
+				moderators, moderatorErr := a.Store.ListGroupModerators(r.Context(), group.ID)
+				if moderatorErr == nil {
+					for _, moderator := range moderators {
+						moderatorUser, userErr := a.Store.UserByID(r.Context(), moderator.UserID)
+						if userErr != nil || moderatorUser.Email == "" {
+							continue
+						}
+						message, messageErr := a.membershipRequestEmail("subscription_request", moderatorUser.Email, moderatorUser.Username, group.Name, appURL)
+						if messageErr != nil {
+							a.Logger.Warn("render membership request moderator email", "request_id", RequestIDFromContext(r.Context()), "error", messageErr)
+						} else if sendErr := a.sendEmail(r.Context(), message); sendErr != nil {
+							a.Logger.Warn("membership request moderator email failed", "request_id", RequestIDFromContext(r.Context()), "error", sendErr)
+						}
+					}
+				} else {
+					a.Logger.Warn("load moderators for membership request notification", "request_id", RequestIDFromContext(r.Context()), "error", moderatorErr)
+				}
 			}
 		} else {
 			a.Logger.Warn("membership request moderator notification unavailable", "group", group.Name)

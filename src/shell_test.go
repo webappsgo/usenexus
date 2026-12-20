@@ -95,3 +95,28 @@ func TestShellHelpUsesCurrentBinaryName(t *testing.T) {
 		t.Fatalf("update help did not use the renamed binary: %s", help)
 	}
 }
+
+func TestMaintenanceHelpUsesRequestedLanguage(t *testing.T) {
+	previous := maintenanceHelpLanguage
+	t.Cleanup(func() { maintenanceHelpLanguage = previous })
+	maintenanceHelpLanguage = "es"
+	help := maintenanceHelp("usenexus")
+	if !strings.Contains(help, "Inicializa la configuración") {
+		t.Fatalf("maintenance help was not translated: %s", help)
+	}
+}
+
+func TestRequestedMaintenanceLanguage(t *testing.T) {
+	for _, test := range []struct {
+		arguments []string
+		want      string
+	}{
+		{arguments: []string{"--lang", "fr", "--maintenance", "--help"}, want: "fr"},
+		{arguments: []string{"--maintenance", "--help", "--lang=de"}, want: "de"},
+		{arguments: []string{"--lang", "unsupported"}, want: "en"},
+	} {
+		if got := requestedMaintenanceLanguage(test.arguments); got != test.want {
+			t.Errorf("requestedMaintenanceLanguage(%q) = %q, want %q", test.arguments, got, test.want)
+		}
+	}
+}

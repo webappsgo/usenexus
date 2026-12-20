@@ -8,7 +8,6 @@ import (
 
 	"github.com/webappsgo/usenexus/src/audit"
 	"github.com/webappsgo/usenexus/src/config"
-	"github.com/webappsgo/usenexus/src/server/service"
 )
 
 type adminSettingsPageData struct {
@@ -133,9 +132,7 @@ func (a *App) adminServerSettingsPage(w http.ResponseWriter, r *http.Request) {
 func (a *App) renderAdminServerSettings(w http.ResponseWriter, r *http.Request, settings config.ServerAdminSettings, message string, status int) {
 	csrf := ""
 	if session, _, ok := a.currentAdmin(r); ok {
-		if cookie, err := r.Cookie("usenexus_csrf"); err == nil && service.CSRFMatches(cookie.Value, session.CSRFHash) {
-			csrf = cookie.Value
-		}
+		csrf = a.adminCSRFCookie(w, r, session)
 	}
 	var body strings.Builder
 	data := adminSettingsPageData{Settings: settings, CSRF: csrf, Action: "/server/" + a.configSnapshot().Server.AdminPath + "/settings", Message: message}

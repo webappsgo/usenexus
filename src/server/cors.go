@@ -18,6 +18,12 @@ type corsOrigins struct {
 	disabled bool
 }
 
+type originSample struct {
+	count     int
+	firstSeen time.Time
+	reached   bool
+}
+
 func (a *App) resolvedCORSOrigins(r *http.Request) corsOrigins {
 	result := corsOrigins{allowed: make(map[string]struct{}), explicit: make(map[string]struct{})}
 	configuration := strings.TrimSpace(a.configSnapshot().Web.CORS)
@@ -69,27 +75,25 @@ func (a *App) trustedProxyLearnedOrigin(r *http.Request) string {
 	}
 	serverSettings := a.configSnapshot().Server
 	domains := domainListForMode(os.Getenv("DOMAIN"), serverSettings.Mode)
-	learnable := serverSettings.URLDetection.Learning && (len(domains) == 0 || len(domains) == 1 && trustedProxyCanLearnDomain(host, domains))
-	if !domainAllowed(host, domains) && !learnable {
+	hostname, _ := requestHostValue(host)
+	learnable := serverSettings.URLDetection.Learning && (len(domains) == 0 || len(domains) == 1 && trustedProxyCanLearnDomain(hostname, domains))
+	if !domainAllowed(hostname, domains) && !learnable {
 		return ""
 	}
 	if a.Store != nil && learnable {
 		scheme := forwardedScheme(r)
-		known := true
-		if serverSettings.URLDetection.LogChanges {
-			known = false
-			if hosts, readErr := a.Store.LearnedOrigins(r.Context(), time.Now()); readErr == nil {
-				for _, learned := range hosts {
-					if learned == host {
-						known = true
-						break
-					}
-				}
-			} else {
+		known := false
+		for _, learned := range a.learnedOriginHosts(r.Context()) {
+			if learned == host {
 				known = true
+				break
 			}
 		}
-		if err := a.Store.LearnTrustedOriginWithScheme(r.Context(), host, scheme, time.Now()); err == nil {
+		explicitlyAllowed := len(domains) > 0 && domainAllowed(hostname, domains)
+		if known || explicitlyAllowed || learnable && a.recordTrustedOriginSample(host, time.Now()) {
+			if err := a.Store.LearnTrustedOriginWithScheme(r.Context(), host, scheme, time.Now()); err != nil {
+				return forwardedScheme(r) + "://" + host
+			}
 			a.learnedOriginsMu.Lock()
 			a.learnedOriginsAt = time.Time{}
 			a.learnedOriginsMu.Unlock()
@@ -99,6 +103,54 @@ func (a *App) trustedProxyLearnedOrigin(r *http.Request) string {
 		}
 	}
 	return forwardedScheme(r) + "://" + host
+}
+
+func (a *App) recordTrustedOriginSample(host string, now time.Time) bool {
+	settings := a.configSnapshot().Server.URLDetection
+	window, err := time.ParseDuration(settings.SampleWindow)
+	if err != nil || window <= 0 {
+		window = 5 * time.Minute
+	}
+	a.originSamplesMu.Lock()
+	defer a.originSamplesMu.Unlock()
+	if a.originSamples == nil {
+		a.originSamples = make(map[string]originSample)
+	}
+	for candidate, sample := range a.originSamples {
+		if now.Sub(sample.firstSeen) > window {
+			delete(a.originSamples, candidate)
+		}
+	}
+	sample := a.originSamples[host]
+	if sample.firstSeen.IsZero() || now.Sub(sample.firstSeen) > window {
+		sample = originSample{firstSeen: now}
+	}
+	if sample.count < settings.MinSamples {
+		sample.count++
+	}
+	if sample.count >= settings.MinSamples {
+		sample.reached = true
+	}
+	if len(a.originSamples) >= 1000 {
+		oldestHost := ""
+		var oldest time.Time
+		for candidate, value := range a.originSamples {
+			if oldestHost == "" || value.firstSeen.Before(oldest) {
+				oldestHost, oldest = candidate, value.firstSeen
+			}
+		}
+		if oldestHost != "" && oldestHost != host {
+			delete(a.originSamples, oldestHost)
+		}
+	}
+	a.originSamples[host] = sample
+	return sample.reached
+}
+
+func (a *App) resetTrustedOriginSamples() {
+	a.originSamplesMu.Lock()
+	a.originSamples = nil
+	a.originSamplesMu.Unlock()
 }
 
 func (a *App) trustedProxyLearnedHost(r *http.Request) string {
@@ -116,10 +168,11 @@ func (a *App) trustedProxyLearnedHost(r *http.Request) string {
 	if host == "" {
 		return ""
 	}
-	if forwardedPort := firstHeaderValue(r.Header.Values("X-Forwarded-Port")); validPort(forwardedPort) {
+	if forwardedPort := trustedForwardedPort(r.Header); forwardedPort != "" {
 		port = forwardedPort
 	}
-	if port == "443" {
+	scheme := forwardedScheme(r)
+	if scheme == "http" && port == "80" || scheme == "https" && port == "443" {
 		port = ""
 	}
 	if port != "" {

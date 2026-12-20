@@ -60,7 +60,8 @@ func SaveTorSettings(configPath string, settings TorConfig) error {
 	if err != nil {
 		return err
 	}
-	tor := ensureYAMLMapValue(ensureYAMLMapValue(document.Content[0], "server"), "tor")
+	normalizeLegacyOverlaySections(document)
+	tor := ensureYAMLMapValue(document.Content[0], "tor")
 	setYAMLScalar(tor, "use_network", strconv.FormatBool(settings.UseNetwork), "!!bool")
 	setYAMLScalar(tor, "allow_user_preference", strconv.FormatBool(settings.AllowUserPreference), "!!bool")
 	setYAMLScalar(tor, "max_circuits", strconv.Itoa(settings.MaxCircuits), "!!int")

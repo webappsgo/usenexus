@@ -183,7 +183,7 @@ func TestAdminBackupPageRendersWithoutJavaScript(t *testing.T) {
 	app.SetBackupOptions(configPath, backupDir, filepath.Join(tempDir, "data"))
 	request := negotiatedTestRequest(http.MethodGet, "/server/administration/backup", nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	body := response.Body.String()
@@ -223,7 +223,7 @@ func TestAdminBackupPasswordPageActionStoresEncryptedPasswordAndReloads(t *testi
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/backup/password", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther || strings.Contains(response.Body.String(), "scheduled-backup-password") {
@@ -242,7 +242,7 @@ func TestAdminBackupPasswordPageActionStoresEncryptedPasswordAndReloads(t *testi
 	removeRequest := httptest.NewRequest(http.MethodPost, "/server/administration/backup/password/remove", strings.NewReader(removeForm.Encode()))
 	removeRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	removeRequest.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	removeRequest.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	removeRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	removed := httptest.NewRecorder()
 	app.Handler().ServeHTTP(removed, removeRequest)
 	if removed.Code != http.StatusSeeOther || !strings.Contains(removed.Header().Get("Location"), "Backup+encryption+disabled") {
@@ -270,7 +270,7 @@ func TestAdminBackupPasswordPageActionStoresEncryptedPasswordAndReloads(t *testi
 	complianceRequest := httptest.NewRequest(http.MethodPost, "/server/administration/backup/password/remove", strings.NewReader(removeForm.Encode()))
 	complianceRequest.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	complianceRequest.AddCookie(&http.Cookie{Name: app.adminSessionCookieName(), Value: sessionToken})
-	complianceRequest.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	complianceRequest.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	blocked := httptest.NewRecorder()
 	app.Handler().ServeHTTP(blocked, complianceRequest)
 	if blocked.Code != http.StatusUnprocessableEntity || !strings.Contains(blocked.Body.String(), "cannot be removed") {
@@ -296,7 +296,7 @@ func TestAdminBackupSettingsPageActionSavesRetentionAndHourlyToggle(t *testing.T
 	t.Cleanup(func() { _ = os.RemoveAll(tempDir) })
 	app.SetBackupOptions(configPath, filepath.Join(tempDir, "backups"), filepath.Join(tempDir, "data"))
 	taskSettings := config.SchedulerTaskConfig{Schedule: "0 * * * *", Enabled: false}
-	app.updateConfig(func(cfg *appConfig) { cfg.Server.Scheduler.Tasks["backup_hourly"] = taskSettings })
+	app.updateConfig(func(cfg *appConfig) { cfg.Scheduler.Tasks["backup_hourly"] = taskSettings })
 	app.schedulerMu.Lock()
 	app.schedulerTasks = map[string]scheduledTask{
 		"backup_daily":  {name: "Daily backup", typeID: "backup_daily", run: func(context.Context) error { return nil }},
@@ -322,7 +322,7 @@ func TestAdminBackupSettingsPageActionSavesRetentionAndHourlyToggle(t *testing.T
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/backup/settings", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther || !strings.Contains(response.Header().Get("Location"), "status=Backup+settings+saved") {
@@ -338,10 +338,10 @@ func TestAdminBackupSettingsPageActionSavesRetentionAndHourlyToggle(t *testing.T
 	if saved.Server.Import != (config.ImportConfig{MaxArchiveSize: "2G", MaxExpandedSize: "6G", MaxFiles: 5000, MaxFileSize: "128M", MaxRatio: 80}) {
 		t.Fatalf("import settings were not saved: %+v", saved.Server.Import)
 	}
-	if !app.configSnapshot().Server.Scheduler.Tasks["backup_hourly"].Enabled {
+	if !app.configSnapshot().Scheduler.Tasks["backup_hourly"].Enabled {
 		t.Fatal("hourly backup task was not enabled")
 	}
-	daily := app.configSnapshot().Server.Scheduler.Tasks["backup_daily"]
+	daily := app.configSnapshot().Scheduler.Tasks["backup_daily"]
 	if !daily.Enabled || daily.Schedule != "15 3 * * *" {
 		t.Fatalf("daily backup task was not updated: %+v", daily)
 	}
@@ -405,7 +405,7 @@ func TestAdminBackupDeletePageActionDeletesOneBackupWithSessionCSRF(t *testing.T
 	request := httptest.NewRequest(http.MethodPost, "/server/administration/backup/"+name+"/delete", strings.NewReader(form.Encode()))
 	request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	response := httptest.NewRecorder()
 	app.Handler().ServeHTTP(response, request)
 	if response.Code != http.StatusSeeOther || !strings.Contains(response.Header().Get("Location"), "status=Backup+deleted") {
@@ -420,7 +420,7 @@ func TestAuthenticatorPagesRenderSecretAndRecoveryCodes(t *testing.T) {
 	app, _, _, sessionToken, csrfToken := newPeerAdminTestApp(t)
 	request := httptest.NewRequest(http.MethodGet, "/server/administration/peer-admin/profile/security", nil)
 	request.AddCookie(&http.Cookie{Name: "admin_session", Value: sessionToken})
-	request.AddCookie(&http.Cookie{Name: "usenexus_csrf", Value: csrfToken})
+	request.AddCookie(&http.Cookie{Name: csrfCookieName, Value: csrfToken})
 	setup := httptest.NewRecorder()
 	writeTOTPSetupPage(app, setup, request, csrfToken, "JBSWY3DPEHPK3PXP", "cXJkYXRh", "Enrollment pending")
 	for _, expected := range []string{"Set up an authenticator", "JBSWY3DPEHPK3PXP", "Enrollment pending", "Verify authenticator", "admin-navigation", "admin-footer", "Skip to main content"} {

@@ -62,11 +62,11 @@ func DatabaseConnection(ctx context.Context, database config.DatabaseConfig, con
 	if driver == "libsql" {
 		if database.SSLCA != "" {
 			libSQLDatabaseCAWarning.Do(func() {
-				slog.Warn("ignoring unsupported database setting", "key", "server.database.ssl_ca")
+				slog.Warn("ignoring unsupported database setting", "key", "db.ssl_ca")
 			})
 		}
 		if database.SSLCert != "" || database.SSLKey != "" {
-			return driver, "", errors.New("server.database.ssl_cert and server.database.ssl_key are not supported by libSQL")
+			return driver, "", errors.New("db.ssl_cert and db.ssl_key are not supported by libSQL")
 		}
 		return driver, dsn, nil
 	}
@@ -85,20 +85,20 @@ func hasDatabaseTLSFiles(database config.DatabaseConfig) bool {
 }
 
 func postgresTLSFileOptions(dsn string, database config.DatabaseConfig, configDir string) (string, error) {
-	ca, err := resolveDatabaseTLSFile(configDir, database.SSLCA, "server.database.ssl_ca")
+	ca, err := resolveDatabaseTLSFile(configDir, database.SSLCA, "db.ssl_ca")
 	if err != nil {
 		return "", err
 	}
-	cert, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "server.database.ssl_cert")
+	cert, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "db.ssl_cert")
 	if err != nil {
 		return "", err
 	}
-	key, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "server.database.ssl_key")
+	key, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "db.ssl_key")
 	if err != nil {
 		return "", err
 	}
 	if (cert == "") != (key == "") {
-		return "", errors.New("server.database.ssl_cert and server.database.ssl_key must be configured together")
+		return "", errors.New("db.ssl_cert and db.ssl_key must be configured together")
 	}
 	mode := strings.ToLower(strings.TrimSpace(database.SSLMode))
 	if mode != "" {
@@ -108,7 +108,7 @@ func postgresTLSFileOptions(dsn string, database config.DatabaseConfig, configDi
 		}
 	}
 	if mode == "disable" && ca != "" {
-		return "", errors.New("server.database.ssl_ca cannot be used with sslmode disable")
+		return "", errors.New("db.ssl_ca cannot be used with sslmode disable")
 	}
 	if mode == "" && ca != "" {
 		mode = "verify-full"
@@ -128,20 +128,20 @@ func mysqlTLSFileOptions(dsn string, database config.DatabaseConfig, configDir s
 	if !hasDatabaseTLSFiles(database) {
 		return dsn, nil
 	}
-	ca, err := resolveDatabaseTLSFile(configDir, database.SSLCA, "server.database.ssl_ca")
+	ca, err := resolveDatabaseTLSFile(configDir, database.SSLCA, "db.ssl_ca")
 	if err != nil {
 		return "", err
 	}
-	cert, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "server.database.ssl_cert")
+	cert, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "db.ssl_cert")
 	if err != nil {
 		return "", err
 	}
-	key, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "server.database.ssl_key")
+	key, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "db.ssl_key")
 	if err != nil {
 		return "", err
 	}
 	if (cert == "") != (key == "") {
-		return "", errors.New("server.database.ssl_cert and server.database.ssl_key must be configured together")
+		return "", errors.New("db.ssl_cert and db.ssl_key must be configured together")
 	}
 	mode := strings.ToLower(strings.TrimSpace(database.SSLMode))
 	if mode != "" {
@@ -165,18 +165,18 @@ func mysqlTLSFileOptions(dsn string, database config.DatabaseConfig, configDir s
 	if ca != "" {
 		certificate, err := os.ReadFile(ca)
 		if err != nil {
-			return "", fmt.Errorf("read server.database.ssl_ca: %w", err)
+			return "", fmt.Errorf("read db.ssl_ca: %w", err)
 		}
 		roots := x509.NewCertPool()
 		if !roots.AppendCertsFromPEM(certificate) {
-			return "", errors.New("server.database.ssl_ca contains no valid PEM certificates")
+			return "", errors.New("db.ssl_ca contains no valid PEM certificates")
 		}
 		tlsConfig.RootCAs = roots
 	}
 	if cert != "" {
 		clientCertificate, err := tls.LoadX509KeyPair(cert, key)
 		if err != nil {
-			return "", errors.New("server.database.ssl_cert and server.database.ssl_key are invalid")
+			return "", errors.New("db.ssl_cert and db.ssl_key are invalid")
 		}
 		tlsConfig.Certificates = []tls.Certificate{clientCertificate}
 	}
@@ -198,20 +198,20 @@ func sqlServerTLSFileOptions(dsn string, database config.DatabaseConfig, configD
 	if !hasDatabaseTLSFiles(database) {
 		return dsn, nil
 	}
-	ca, err := resolveDatabaseTLSFile(configDir, database.SSLCA, "server.database.ssl_ca")
+	ca, err := resolveDatabaseTLSFile(configDir, database.SSLCA, "db.ssl_ca")
 	if err != nil {
 		return "", err
 	}
-	cert, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "server.database.ssl_cert")
+	cert, err := resolveDatabaseTLSFile(configDir, database.SSLCert, "db.ssl_cert")
 	if err != nil {
 		return "", err
 	}
-	key, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "server.database.ssl_key")
+	key, err := resolveDatabaseTLSFile(configDir, database.SSLKey, "db.ssl_key")
 	if err != nil {
 		return "", err
 	}
 	if (cert == "") != (key == "") {
-		return "", errors.New("server.database.ssl_cert and server.database.ssl_key must be configured together")
+		return "", errors.New("db.ssl_cert and db.ssl_key must be configured together")
 	}
 	mode := strings.ToLower(strings.TrimSpace(database.SSLMode))
 	if mode != "" {
@@ -230,7 +230,7 @@ func sqlServerTLSFileOptions(dsn string, database config.DatabaseConfig, configD
 	}
 	parsed, err := url.Parse(dsn)
 	if err != nil {
-		return "", errors.New("server.database settings produced an invalid SQL Server URL")
+		return "", errors.New("db settings produced an invalid SQL Server URL")
 	}
 	query := parsed.Query()
 	if ca != "" && query.Get("certificate") == "" {
@@ -281,8 +281,8 @@ func resolveDatabaseTLSFile(configDir, name, setting string) (string, error) {
 	if err != nil || !info.Mode().IsRegular() {
 		return "", fmt.Errorf("%s must resolve to a regular file", setting)
 	}
-	if runtime.GOOS != "windows" && setting == "server.database.ssl_key" && info.Mode().Perm()&0077 != 0 {
-		return "", errors.New("server.database.ssl_key must not be accessible to group or other users")
+	if runtime.GOOS != "windows" && setting == "db.ssl_key" && info.Mode().Perm()&0077 != 0 {
+		return "", errors.New("db.ssl_key must not be accessible to group or other users")
 	}
 	return realPath, nil
 }
@@ -307,7 +307,7 @@ func databaseConnectionString(ctx context.Context, configuredDriver, raw string)
 	raw = normalizeDatabaseURLUserInfo(raw)
 	lower := strings.ToLower(raw)
 	if strings.HasPrefix(lower, "jdbc:") {
-		return "", "", errors.New("server.database.url is not accepted; use the URL form or the driver's native form")
+		return "", "", errors.New("db.url is not accepted; use the URL form or the driver's native form")
 	}
 
 	if driver, dsn, ok, err := databaseNativeString(configuredDriver, raw); ok || err != nil {
@@ -319,38 +319,38 @@ func databaseConnectionString(ctx context.Context, configuredDriver, raw string)
 		if driver == "" || driver == "sqlite" {
 			return "sqlite", raw, nil
 		}
-		return "", "", errors.New("server.database.url is not accepted; use the URL form or the driver's native form")
+		return "", "", errors.New("db.url is not accepted; use the URL form or the driver's native form")
 	}
 
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return "", "", errors.New("server.database.url is not accepted; use the URL form or the driver's native form")
+		return "", "", errors.New("db.url is not accepted; use the URL form or the driver's native form")
 	}
 	driver := driverFromURL("", raw)
 	switch driver {
 	case "sqlite":
 		if parsed.RawQuery != "" || parsed.ForceQuery || parsed.User != nil || parsed.Host != "" {
-			return "", "", errors.New("server.database.url SQLite paths cannot contain credentials, a host, or query options")
+			return "", "", errors.New("db.url SQLite paths cannot contain credentials, a host, or query options")
 		}
 		path := parsed.Path
 		if path == "" {
 			path = parsed.Opaque
 		}
 		if path == "" {
-			return "", "", errors.New("server.database.url must contain a SQLite path")
+			return "", "", errors.New("db.url must contain a SQLite path")
 		}
 		return "sqlite", path, nil
 	case "pgx", "mysql", "sqlserver":
 		if parsed.Hostname() == "" {
-			return "", "", errors.New("server.database.url requires a database host")
+			return "", "", errors.New("db.url requires a database host")
 		}
 		if driver == "mysql" && strings.Trim(parsed.Path, "/") == "" {
-			return "", "", errors.New("server.database.url MySQL connections require a database name")
+			return "", "", errors.New("db.url MySQL connections require a database name")
 		}
 		if driver == "mysql" {
 			dsn, err := mysqlDSNFromURL(raw)
 			if err != nil {
-				return "", "", errors.New("server.database.url is not accepted; use the URL form or the driver's native form")
+				return "", "", errors.New("db.url is not accepted; use the URL form or the driver's native form")
 			}
 			return driver, dsn, nil
 		}
@@ -367,7 +367,7 @@ func databaseConnectionString(ctx context.Context, configuredDriver, raw string)
 		return driver, raw, nil
 	case "libsql":
 		if parsed.Hostname() == "" {
-			return "", "", errors.New("server.database.url requires a libSQL host")
+			return "", "", errors.New("db.url requires a libSQL host")
 		}
 		if parsed.Scheme == "http" || parsed.Scheme == "https" {
 			if err := validatePrivateLibSQLHost(ctx, parsed.Hostname()); err != nil {
@@ -376,7 +376,7 @@ func databaseConnectionString(ctx context.Context, configuredDriver, raw string)
 		}
 		return driver, normalizeLibSQLURL(parsed), nil
 	default:
-		return "", "", errors.New("server.database.url is not accepted; use the URL form or the driver's native form")
+		return "", "", errors.New("db.url is not accepted; use the URL form or the driver's native form")
 	}
 }
 
@@ -464,7 +464,7 @@ func databaseNativeString(configuredDriver, raw string) (string, string, bool, e
 		return "sqlserver", dsn, true, nil
 	}
 	if strings.Contains(trimmed, "=") || strings.Contains(trimmed, ";") {
-		return "", "", true, errors.New("server.database.url is not accepted; use the URL form or the driver's native form")
+		return "", "", true, errors.New("db.url is not accepted; use the URL form or the driver's native form")
 	}
 	return "", "", false, nil
 }
@@ -479,12 +479,12 @@ func databaseConnectionFields(database config.DatabaseConfig, dataDir string) (s
 		driver = "sqlite"
 	}
 	if driver == "" || driver == "sqlite" && host != "" && !isSQLiteHost(host) {
-		return "", "", errors.New("server.database.driver is required for a network host; set DB_TYPE")
+		return "", "", errors.New("db.driver is required for a network host; set DB_TYPE")
 	}
 	switch driver {
 	case "sqlite":
 		if database.Port != 0 || database.Name != "" || database.Username != "" || database.Password != "" || database.Token != "" || database.SSLMode != "" || hasDatabaseTLSFiles(database) {
-			return "", "", errors.New("server.database.driver is required for non-SQLite connection fields")
+			return "", "", errors.New("db.driver is required for non-SQLite connection fields")
 		}
 		if host == "" {
 			return "sqlite", "", nil
@@ -503,7 +503,7 @@ func databaseConnectionFields(database config.DatabaseConfig, dataDir string) (s
 	case "libsql":
 		return libSQLDSN(database, host)
 	default:
-		return "", "", errors.New("server.database.driver is not supported by the application schema")
+		return "", "", errors.New("db.driver is not supported by the application schema")
 	}
 }
 
@@ -526,17 +526,17 @@ func sqliteConfigPath(host string) string {
 
 func postgresDSN(database config.DatabaseConfig, host string) (string, string, error) {
 	if host == "" {
-		return "", "", errors.New("server.database.host is required for PostgreSQL")
+		return "", "", errors.New("db.host is required for PostgreSQL")
 	}
 	port, err := databasePort(database.Port, 5432)
 	if err != nil {
-		return "", "", errors.New("server.database.port must be between 1 and 65535")
+		return "", "", errors.New("db.port must be between 1 and 65535")
 	}
 	settings := []struct{ key, value string }{{"host", host}}
 	if strings.HasPrefix(strings.ToLower(host), "unix://") {
 		parsed, parseErr := url.Parse(host)
 		if parseErr != nil || parsed.Path == "" || parsed.Host != "" || parsed.RawQuery != "" {
-			return "", "", errors.New("server.database.host is not a valid PostgreSQL Unix socket directory")
+			return "", "", errors.New("db.host is not a valid PostgreSQL Unix socket directory")
 		}
 		settings[0].value = parsed.Path
 	}
@@ -566,7 +566,7 @@ func postgresDSN(database config.DatabaseConfig, host string) (string, string, e
 
 func mysqlDSN(database config.DatabaseConfig, host string) (string, string, error) {
 	if host == "" {
-		return "", "", errors.New("server.database.host is required for MySQL/MariaDB")
+		return "", "", errors.New("db.host is required for MySQL/MariaDB")
 	}
 	configuration := mysql.NewConfig()
 	configuration.User = database.Username
@@ -577,14 +577,14 @@ func mysqlDSN(database config.DatabaseConfig, host string) (string, string, erro
 	if strings.HasPrefix(strings.ToLower(host), "unix://") {
 		parsed, err := url.Parse(host)
 		if err != nil || parsed.Path == "" || parsed.Host != "" || parsed.RawQuery != "" {
-			return "", "", errors.New("server.database.host is not a valid MySQL Unix socket")
+			return "", "", errors.New("db.host is not a valid MySQL Unix socket")
 		}
 		configuration.Net = "unix"
 		configuration.Addr = parsed.Path
 	} else {
 		port, err := databasePort(database.Port, 3306)
 		if err != nil {
-			return "", "", errors.New("server.database.port must be between 1 and 65535")
+			return "", "", errors.New("db.port must be between 1 and 65535")
 		}
 		configuration.Net = "tcp"
 		configuration.Addr = net.JoinHostPort(host, strconv.Itoa(port))
@@ -601,11 +601,11 @@ func mysqlDSN(database config.DatabaseConfig, host string) (string, string, erro
 
 func sqlServerDSN(database config.DatabaseConfig, host string) (string, string, error) {
 	if host == "" {
-		return "", "", errors.New("server.database.host is required for SQL Server")
+		return "", "", errors.New("db.host is required for SQL Server")
 	}
 	port, err := databasePort(database.Port, 1433)
 	if err != nil {
-		return "", "", errors.New("server.database.port must be between 1 and 65535")
+		return "", "", errors.New("db.port must be between 1 and 65535")
 	}
 	query := make(url.Values)
 	if database.Name != "" {
@@ -624,7 +624,7 @@ func sqlServerDSN(database config.DatabaseConfig, host string) (string, string, 
 			query.Set("encrypt", "true")
 			query.Set("trustservercertificate", "false")
 		default:
-			return "", "", errors.New("server.database.sslmode must be disable, prefer, require, or verify-full")
+			return "", "", errors.New("db.sslmode must be disable, prefer, require, or verify-full")
 		}
 	}
 	connectionURL := url.URL{Scheme: "sqlserver", Host: net.JoinHostPort(host, strconv.Itoa(port)), RawQuery: query.Encode()}
@@ -636,10 +636,10 @@ func sqlServerDSN(database config.DatabaseConfig, host string) (string, string, 
 
 func libSQLDSN(database config.DatabaseConfig, host string) (string, string, error) {
 	if host == "" {
-		return "", "", errors.New("server.database.host is required for libSQL")
+		return "", "", errors.New("db.host is required for libSQL")
 	}
 	if strings.HasPrefix(strings.ToLower(host), "unix://") {
-		return "", "", errors.New("server.database.host cannot be a Unix socket for libSQL")
+		return "", "", errors.New("db.host cannot be a Unix socket for libSQL")
 	}
 	connectionURL := url.URL{Scheme: "libsql", Host: host}
 	query := connectionURL.Query()
@@ -673,7 +673,7 @@ func postgresSSLMode(mode string) (string, error) {
 	case "allow":
 		return "prefer", nil
 	default:
-		return "", errors.New("server.database.sslmode is not supported")
+		return "", errors.New("db.sslmode is not supported")
 	}
 }
 
@@ -688,14 +688,14 @@ func mysqlTLSConfig(mode string) (string, error) {
 	case "verify-full", "verify-ca":
 		return "true", nil
 	default:
-		return "", errors.New("server.database.sslmode must be disable, prefer, require, or verify-full")
+		return "", errors.New("db.sslmode must be disable, prefer, require, or verify-full")
 	}
 }
 
 func normalizePostgresURL(raw string) (string, error) {
 	parsed, err := url.Parse(raw)
 	if err != nil {
-		return "", errors.New("server.database.url is not an accepted PostgreSQL URL")
+		return "", errors.New("db.url is not an accepted PostgreSQL URL")
 	}
 	query := parsed.Query()
 	if mode := query.Get("sslmode"); mode != "" {
@@ -767,7 +767,7 @@ func privateServiceAddress(address netip.Addr) bool {
 func sqlServerADOToURL(value string) (string, error) {
 	pairs, err := parseADOConnectionPairs(value)
 	if err != nil {
-		return "", errors.New("server.database.url is not an accepted SQL Server connection string")
+		return "", errors.New("db.url is not an accepted SQL Server connection string")
 	}
 	var host, databaseName, username, password string
 	query := make(url.Values)
@@ -787,7 +787,7 @@ func sqlServerADOToURL(value string) (string, error) {
 			} else if strings.EqualFold(item, "false") {
 				query.Set("encrypt", "disable")
 			} else {
-				return "", errors.New("server.database.url is not an accepted SQL Server connection string")
+				return "", errors.New("db.url is not an accepted SQL Server connection string")
 			}
 		case "trustservercertificate":
 			if strings.EqualFold(item, "true") {
@@ -795,14 +795,14 @@ func sqlServerADOToURL(value string) (string, error) {
 			} else if strings.EqualFold(item, "false") {
 				query.Set("trustservercertificate", "false")
 			} else {
-				return "", errors.New("server.database.url is not an accepted SQL Server connection string")
+				return "", errors.New("db.url is not an accepted SQL Server connection string")
 			}
 		case "connect timeout", "connection timeout":
 			query.Set("connection timeout", item)
 		}
 	}
 	if host == "" {
-		return "", errors.New("server.database.url is not an accepted SQL Server connection string")
+		return "", errors.New("db.url is not an accepted SQL Server connection string")
 	}
 	if databaseName != "" {
 		query.Set("database", databaseName)
@@ -814,11 +814,11 @@ func sqlServerADOToURL(value string) (string, error) {
 		}
 	}
 	if query.Get("trustservercertificate") == "true" && query.Get("encrypt") == "disable" {
-		return "", errors.New("server.database.url has conflicting SQL Server TLS options")
+		return "", errors.New("db.url has conflicting SQL Server TLS options")
 	}
 	parsedHost, port, hasPort := splitSQLServerHostPort(host)
 	if parsedHost == "" {
-		return "", errors.New("server.database.url is not an accepted SQL Server connection string")
+		return "", errors.New("db.url is not an accepted SQL Server connection string")
 	}
 	if hasPort {
 		parsedHost = net.JoinHostPort(parsedHost, port)

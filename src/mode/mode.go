@@ -3,50 +3,72 @@ package mode
 import (
 	"errors"
 	"strings"
+
+	"github.com/webappsgo/usenexus/src/config"
 )
 
-type Mode string
+type AppMode string
 
 const (
-	Production  Mode = "production"
-	Development Mode = "development"
-	Debug       Mode = "debug"
+	AppModeProduction  AppMode = "production"
+	AppModeDevelopment AppMode = "development"
+	AppModeDebug       AppMode = "debug"
 )
 
-func Normalize(value string) (Mode, error) {
+func NormalizeAppMode(value string) (AppMode, error) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "", "prod", "production":
-		return Production, nil
+		return AppModeProduction, nil
 	case "dev", "devel", "development":
-		return Development, nil
+		return AppModeDevelopment, nil
 	case "debug":
-		return Debug, nil
+		return AppModeDebug, nil
 	default:
 		return "", errors.New("mode must be production, development, or debug")
 	}
 }
 
-func Resolve(cliValue, envValue, configValue string) (Mode, error) {
-	for _, value := range []string{cliValue, envValue, configValue} {
-		if strings.TrimSpace(value) == "" {
-			continue
-		}
-		return Normalize(value)
+func FormatAppModeLabel(appMode string, debugEnabled bool) string {
+	appMode = strings.TrimSpace(appMode)
+	if appMode == "" {
+		appMode = string(AppModeProduction)
 	}
-	return Production, nil
+	if debugEnabled {
+		appMode += " [debugging]"
+	}
+	return appMode
 }
 
-func DebugEnabled(cliSet, cliValue bool, envValue string, selected Mode) bool {
+func ResolveAppMode(cliMode, envMode, configMode string) (AppMode, error) {
+	if strings.TrimSpace(cliMode) != "" {
+		if selectedMode, err := NormalizeAppMode(cliMode); err == nil {
+			return selectedMode, nil
+		}
+		config.WarnInvalidLayer("--mode")
+	}
+	if strings.TrimSpace(envMode) != "" {
+		selectedMode, err := NormalizeAppMode(envMode)
+		if err == nil {
+			return selectedMode, nil
+		}
+		config.WarnInvalidLayer("MODE")
+	}
+	if strings.TrimSpace(configMode) != "" {
+		selectedMode, err := NormalizeAppMode(configMode)
+		if err == nil {
+			return selectedMode, nil
+		}
+		config.WarnInvalidLayer("server.mode")
+	}
+	return AppModeProduction, nil
+}
+
+func IsDebugFlagEnabled(cliSet, cliValue bool, envValue string, selectedMode AppMode) bool {
 	if cliSet {
 		return cliValue
 	}
-	if strings.TrimSpace(envValue) != "" {
-		switch strings.ToLower(strings.TrimSpace(envValue)) {
-		case "1", "true", "yes", "on":
-			return true
-		default:
-			return false
-		}
+	if strings.TrimSpace(envValue) == "" {
+		return selectedMode == AppModeDebug
 	}
-	return selected == Debug
+	return config.ParseBoolOrDefault("DEBUG", envValue, selectedMode == AppModeDebug)
 }

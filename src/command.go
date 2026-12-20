@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/webappsgo/usenexus/src/common/i18n"
 	"github.com/webappsgo/usenexus/src/config"
 	appmode "github.com/webappsgo/usenexus/src/mode"
 	"github.com/webappsgo/usenexus/src/paths"
@@ -26,9 +27,11 @@ import (
 )
 
 var updateClient = updater.NewClient()
+var maintenanceHelpLanguage = "en"
 
 func run(args []string) error {
 	name := filepath.Base(os.Args[0])
+	maintenanceHelpLanguage = requestedMaintenanceLanguage(args)
 	originalArgs := args
 	args = normalizeUpdateArguments(args)
 	serviceRun := false
@@ -54,22 +57,16 @@ func run(args []string) error {
 	showStatus := fs.Bool("status", false, "Show server status and health")
 	configDir := fs.String("config", "", "Configuration directory")
 	dataDir := fs.String("data", "", "Data directory")
-	databaseDir := fs.String("db-dir", "", "Database directory")
-	spoolDir := fs.String("spool-dir", "", "Article spool directory")
 	cacheDir := fs.String("cache", "", "Cache directory")
 	logDir := fs.String("log", "", "Log directory")
 	backupDir := fs.String("backup", "", "Backup directory")
 	pidFile := fs.String("pid", "", "PID file path")
 	address := fs.String("address", "", "HTTP listen address")
 	port := fs.String("port", "", "Listen port: one port or HTTP,HTTPS")
-	nntpPort := fs.Int("nntp-port", -1, "Plain NNTP listen port (0 disables)")
-	nntpsPort := fs.Int("nntps-port", -1, "NNTPS listen port (0 disables)")
-	smtpPort := fs.Int("smtp-port", -1, "Inbound SMTP listen port (0 disables)")
 	mode := fs.String("mode", "", "Application mode: production, development, or debug")
 	baseURL := fs.String("baseurl", "/", "URL path prefix")
 	daemon := fs.Bool("daemon", false, "Run as a background daemon")
 	debug := fs.Bool("debug", false, "Enable debug logging")
-	i2p := fs.Bool("i2p", false, "Enable I2P eepsite")
 	color := fs.String("color", "auto", "Color output: auto, on, or off")
 	language := fs.String("lang", "", "Language for command output")
 	serviceOp := fs.String("service", "", "Service operation")
@@ -79,6 +76,9 @@ func run(args []string) error {
 	fs.Usage = func() { printHelp(name, fs) }
 	if err := fs.Parse(parseArgs); err != nil {
 		return fmt.Errorf("invalid command arguments; run %s --help", name)
+	}
+	if *language != "" {
+		maintenanceHelpLanguage = i18n.NormalizeLanguage(*language)
 	}
 	debugFlagSet, baseURLFlagSet := false, false
 	fs.Visit(func(item *flag.Flag) {
@@ -112,12 +112,6 @@ func run(args []string) error {
 		resolved.DB = filepath.Join(*dataDir, "db")
 		resolved.Spool = filepath.Join(*dataDir, "spool")
 	}
-	if *databaseDir != "" {
-		resolved.DB = *databaseDir
-	}
-	if *spoolDir != "" {
-		resolved.Spool = *spoolDir
-	}
 	if *cacheDir != "" {
 		resolved.Cache = *cacheDir
 	}
@@ -127,22 +121,50 @@ func run(args []string) error {
 	if *backupDir != "" {
 		resolved.Backup = *backupDir
 	}
+	directorySettings := config.PeekDirectorySettings(resolved.Config)
+	if *dataDir == "" && os.Getenv("DATA_DIR") == "" && directorySettings.Data != "" {
+		resolved.Data = directorySettings.Data
+		if os.Getenv("DATABASE_DIR") == "" {
+			resolved.DB = filepath.Join(resolved.Data, "db")
+		}
+		resolved.Spool = filepath.Join(resolved.Data, "spool")
+	}
+	if *cacheDir == "" && os.Getenv("CACHE_DIR") == "" && directorySettings.Cache != "" {
+		resolved.Cache = directorySettings.Cache
+	}
+	if *logDir == "" && os.Getenv("LOG_DIR") == "" && directorySettings.Log != "" {
+		resolved.Logs = directorySettings.Log
+	}
+	if *backupDir == "" && os.Getenv("BACKUP_DIR") == "" && directorySettings.Backup != "" {
+		resolved.Backup = directorySettings.Backup
+	}
+	validatedPaths, err := paths.Validate(resolved)
+	if err != nil {
+		return err
+	}
+	resolved = validatedPaths
 	if *serviceOp != "" || *maintenance != "" || *update != "" || *shell != "" {
 		return runCommand(name, *serviceOp, *maintenance, *update, *shell, resolved, fs.Args())
 	}
-	if runtime.GOOS == "windows" && !*showStatus {
+	if !*showStatus {
 		executable, executableErr := os.Executable()
 		if executableErr != nil {
 			return fmt.Errorf("resolve executable for pending update: %w", executableErr)
 		}
-		consumed, consumeErr := updateClient.ConsumeWindowsAttempt(resolved.Data, executable, Version)
+		var consumed bool
+		var consumeErr error
+		if runtime.GOOS == "windows" {
+			consumed, consumeErr = updateClient.ConsumeWindowsAttempt(resolved.Data, executable, Version)
+		} else {
+			consumed, consumeErr = updateClient.ConsumeUnixUserAttempt(resolved.Data, executable, Version)
+		}
 		if consumeErr != nil {
-			return fmt.Errorf("consume Windows update attempt marker: %w", consumeErr)
+			return fmt.Errorf("consume update attempt marker: %w", consumeErr)
 		}
 		if consumed {
 			markerName := updater.UpdateAttemptEnvironmentName(updateClient.ProjectName)
 			if err := os.Setenv(markerName, Version); err != nil {
-				return fmt.Errorf("set consumed Windows update attempt marker: %w", err)
+				return fmt.Errorf("set consumed update attempt marker: %w", err)
 			}
 		}
 	}
@@ -161,7 +183,16 @@ func run(args []string) error {
 		}
 		updateRecovery = &recovery
 	}
-	if runtime.GOOS != "windows" && !*showStatus {
+	if runtime.GOOS == "windows" && !*showStatus && updateRecovery == nil {
+		recovery, recoveryErr := updateClient.ReadWindowsRollbackNotification(resolved.Data, Version)
+		if recoveryErr != nil {
+			return fmt.Errorf("read Windows update rollback notification: %w", recoveryErr)
+		}
+		if recovery != nil {
+			updateRecovery = recovery
+		}
+	}
+	if !*showStatus && (!serviceRun || runtime.GOOS != "windows" || paths.IsPrivileged()) {
 		executable, executableErr := os.Executable()
 		if executableErr != nil {
 			return fmt.Errorf("resolve executable for pending update recovery: %w", executableErr)
@@ -185,7 +216,7 @@ func run(args []string) error {
 			if err := os.Setenv(updateRecoveryEnvironment, string(encoded)); err != nil {
 				return fmt.Errorf("pass update recovery result to restored server: %w", err)
 			}
-			return updateClient.RestartSelf()
+			return updateClient.RestartSelfWithArgs(restartArguments(os.Args[1:]))
 		}
 		if recovery.Action != "" {
 			if err := updater.ValidateRecoveryResult(recovery); err != nil {
@@ -238,16 +269,7 @@ func run(args []string) error {
 			cfg.Server.HTTPSPort = 0
 		}
 	}
-	if *nntpPort >= 0 {
-		cfg.NNTP.Port = *nntpPort
-	}
-	if *nntpsPort >= 0 {
-		cfg.NNTP.TLSPort = *nntpsPort
-	}
-	if *smtpPort >= 0 {
-		cfg.SMTPIn.Port = *smtpPort
-	}
-	selectedMode, err := appmode.Resolve(*mode, os.Getenv("MODE"), cfg.Server.Mode)
+	selectedMode, err := appmode.ResolveAppMode(*mode, os.Getenv("MODE"), cfg.Server.Mode)
 	if err != nil {
 		return err
 	}
@@ -255,7 +277,7 @@ func run(args []string) error {
 	if err := cfg.Validate(); err != nil {
 		return err
 	}
-	cfg.Server.DebugEnabled = appmode.DebugEnabled(debugFlagSet, *debug, os.Getenv("DEBUG"), selectedMode)
+	cfg.Server.DebugEnabled = appmode.IsDebugFlagEnabled(debugFlagSet, *debug, os.Getenv("DEBUG"), selectedMode)
 	if *showStatus {
 		return statusCheck(cfg.Server.Address, cfg.Server.Port, cfg, resolved)
 	}
@@ -265,7 +287,6 @@ func run(args []string) error {
 	if *pidFile != "" {
 		return fmt.Errorf("explicit PID files are not enabled")
 	}
-	_ = i2p
 	_ = language
 	dataPath := resolved.DB
 	if cfg.Database.Driver != "sqlite" && cfg.Database.DSN != "" {
@@ -302,6 +323,18 @@ func run(args []string) error {
 		return runInWindowsService(serve)
 	}
 	return serve(ctx)
+}
+
+func requestedMaintenanceLanguage(arguments []string) string {
+	for index, argument := range arguments {
+		if strings.HasPrefix(argument, "--lang=") {
+			return i18n.NormalizeLanguage(strings.TrimPrefix(argument, "--lang="))
+		}
+		if argument == "--lang" && index+1 < len(arguments) {
+			return i18n.NormalizeLanguage(arguments[index+1])
+		}
+	}
+	return "en"
 }
 
 func hasServiceSupervisor() bool {
@@ -459,6 +492,10 @@ func runCommand(name, service, maintenance, update, shell string, resolved paths
 		if maintenance == "setup-token" {
 			return runMaintenanceSetupToken(resolved, positional, os.Stdout, serverruntime.IsElevated(), term.IsTerminal(int(os.Stdout.Fd())))
 		}
+		if maintenance == "setup" {
+			interactive := term.IsTerminal(int(os.Stdin.Fd())) && term.IsTerminal(int(os.Stdout.Fd()))
+			return runMaintenanceSetup(name, resolved, positional, os.Stdin, os.Stdout, serverruntime.IsElevated(), interactive)
+		}
 		if maintenance == "data" {
 			if len(positional) != 2 || positional[0] != "adopt" {
 				return fmt.Errorf("usage: %s --maintenance data adopt %q", name, store.AdoptionConfirmation)
@@ -480,6 +517,9 @@ func runCommand(name, service, maintenance, update, shell string, resolved paths
 			}
 			fmt.Printf("Data adopted successfully. Original database backup: %s\n", backupPath)
 			return nil
+		}
+		if maintenance == "secret" {
+			return runMaintenanceSecretRotation(name, resolved, positional, serverruntime.IsElevated())
 		}
 		return fmt.Errorf("unsupported maintenance operation %q; run %s --maintenance --help", maintenance, name)
 	}
@@ -510,6 +550,37 @@ func normalizeUpdateArguments(args []string) []string {
 		normalized = append(normalized, argument)
 	}
 	return normalized
+}
+
+func restartArguments(args []string) []string {
+	restarted := make([]string, 0, len(args))
+	for index := 0; index < len(args); index++ {
+		argument := args[index]
+		if argument == "--update" {
+			if index+1 < len(args) && !strings.HasPrefix(args[index+1], "-") {
+				index++
+			}
+			continue
+		}
+		if strings.HasPrefix(argument, "--update=") {
+			continue
+		}
+		if argument == "--maintenance" && index+1 < len(args) && args[index+1] == "update" {
+			index++
+			if index+1 < len(args) && args[index+1] == "yes" {
+				index++
+			}
+			continue
+		}
+		if argument == "--maintenance=update" {
+			if index+1 < len(args) && args[index+1] == "yes" {
+				index++
+			}
+			continue
+		}
+		restarted = append(restarted, argument)
+	}
+	return restarted
 }
 
 func runUpdateCommand(name, operation string, resolved paths.Paths, positional []string) (resultErr error) {
@@ -580,12 +651,47 @@ func runUpdateCommand(name, operation string, resolved paths.Paths, positional [
 	if err != nil {
 		return fmt.Errorf("resolve current executable: %w", err)
 	}
-	if err := updateClient.Install(ctx, release, executable); err != nil {
+	if err := updateClient.Install(ctx, release, executable, Version); err != nil {
 		return err
 	}
-	fmt.Printf("Updated %s to %s\n", name, release.TagName)
-	if installed, err := svcmgr.Installed(); err == nil && installed {
+	installed, serviceErr := svcmgr.Installed()
+	if runtime.GOOS == "windows" && serviceErr != nil {
+		return fmt.Errorf("detect Windows service installation: %w", serviceErr)
+	}
+	if serviceErr == nil && installed {
+		if runtime.GOOS == "windows" {
+			supervisorCtx, supervisorCancel := context.WithTimeout(context.Background(), 4*time.Minute)
+			recovery, err := updateClient.RestartWindowsServiceForUpdate(supervisorCtx, resolved.Data, executable, updateClient.ProjectName)
+			supervisorCancel()
+			if err != nil {
+				return fmt.Errorf("restart updated Windows service: %w", err)
+			}
+			if recovery.Action == "rolled_back" {
+				return fmt.Errorf("update %s failed readiness and was rolled back to %s", recovery.AttemptedVersion, recovery.PreviousVersion)
+			}
+			if recovery.Action != "finalized" {
+				return errors.New("windows service update did not reach a finalized state")
+			}
+			fmt.Printf("Updated %s to %s\n", name, release.TagName)
+			return nil
+		}
+		if paths.IsPrivileged() {
+			if err := updateClient.WriteUnixServiceAttempt(resolved.Data, release.TagName); err != nil {
+				return fmt.Errorf("prepare system-service update restart: %w", err)
+			}
+		} else {
+			if err := updateClient.WriteUnixUserAttempt(resolved.Data, release.TagName); err != nil {
+				return fmt.Errorf("prepare per-user service update restart: %w", err)
+			}
+		}
+		fmt.Printf("Updated %s to %s\n", name, release.TagName)
 		return svcmgr.Run("restart")
 	}
-	return updateClient.RestartSelf()
+	if runtime.GOOS == "windows" {
+		if err := updateClient.WriteWindowsUserAttempt(resolved.Data, release.TagName); err != nil {
+			return fmt.Errorf("prepare per-user Windows update restart: %w", err)
+		}
+	}
+	fmt.Printf("Updated %s to %s\n", name, release.TagName)
+	return updateClient.RestartSelfWithArgs(restartArguments(os.Args[1:]))
 }

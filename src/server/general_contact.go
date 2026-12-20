@@ -55,7 +55,7 @@ type generalContactPageData struct {
 	FormToken, ReviewToken, CaptchaID, CaptchaQuestion         string
 	Fields                                                     []contactHidden
 	AbuseEmail                                                 string
-	FQDN                                                       string
+	ExampleURL                                                 string
 	Provider, SiteKey                                          string
 	Error                                                      string
 	Tracking, TrackingNoscript                                 template.HTML
@@ -63,7 +63,7 @@ type generalContactPageData struct {
 	ConsentBanner, AnnouncementBanners, HeaderHTML, FooterHTML template.HTML
 }
 
-var generalContactTemplate = template.Must(template.New("general-contact").Parse(`<!doctype html><html lang="{{.Lang}}" dir="{{.Dir}}" class="theme-{{.Theme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="dark light"><title>Reports · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/public.css">{{.Tracking}}</head><body><a class="skip-link" href="#main-content">Skip to main content</a><a class="skip-link" href="#main-navigation">Skip to navigation</a>{{.ConsentBanner}}{{.AnnouncementBanners}}<input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="Toggle navigation"><header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="main-navigation" class="nav-links" aria-label="Main navigation"><a class="nav-link" href="/">Home</a><a class="nav-link" href="/groups">Groups</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link">Preferences</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header><div class="nav-panel" id="nav-panel"><label for="nav-toggle" class="nav-close" aria-label="Close menu">Close</label><a class="nav-link" href="/">Home</a><a class="nav-link" href="/groups">Groups</a></div><label for="nav-toggle" class="nav-overlay"></label><main id="main-content" class="site-main"><div class="container container-sm">{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}<p class="page-lead">This form is only for security reports, terms violations at a URL on this site, DMCA notices and privacy requests. It cannot be used for support, bug reports, feature requests or general questions.</p>{{if .Chooser}}<header class="page-header"><h1 class="page-title">Choose a report type.</h1></header><section class="section-card" aria-labelledby="report-type-heading"><h2 id="report-type-heading">Available report types</h2><ul><li><a href="/server/contact?type=abuse">Report abuse</a></li><li><a href="/server/contact?type=dmca">Send a DMCA notice</a></li><li><a href="/server/contact?type=privacy">Make a privacy request</a></li></ul></section><section class="section-card" aria-labelledby="security-issues-heading"><h2 id="security-issues-heading">Security Issues</h2><p>To report a security vulnerability, consult our <a href="/server/security">security policy</a>.</p></section><section class="section-card" aria-labelledby="abuse-reports-heading"><h2 id="abuse-reports-heading">Abuse Reports</h2><p>To report abusive content or a terms violation, choose the type Abuse above. To send a DMCA notice, choose the type DMCA.</p>{{if .AbuseEmail}}<p><span>Or email</span> {{.AbuseEmail}}.</p>{{end}}</section>{{else if .Review}}<header class="page-header"><h1 class="page-title">Review {{.Type}} report</h1></header><section class="section-card" aria-labelledby="review-report-heading"><h2 id="review-report-heading">Review report details</h2><p>Email: <strong>{{.Request.Email}}</strong></p><p>Subject: {{.Request.Subject}}</p><form method="post" action="/server/contact"><input type="hidden" name="step" value="confirm"><input type="hidden" name="type" value="{{.Type}}"><input type="hidden" name="review_token" value="{{.ReviewToken}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<label><input type="checkbox" name="confirmed" value="true" required> This email address is correct, and this is a genuine report, not an advertisement, a solicitation or spam</label><button type="submit">Confirm report</button></form><form method="post" action="/server/contact"><input type="hidden" name="type" value="{{.Type}}"><input type="hidden" name="step" value="edit">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit">Edit report</button></form></section>{{else}}<header class="page-header"><h1 class="page-title">{{if eq .Type "abuse"}}Report abuse{{else if eq .Type "dmca"}}Send a DMCA notice{{else}}Make a privacy request{{end}}</h1></header><section class="section-card" aria-labelledby="report-details-heading"><h2 id="report-details-heading">Report details</h2><form method="post" action="/server/contact"><input type="hidden" name="type" value="{{.Type}}"><input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="captcha_id" value="{{.CaptchaID}}"><input type="hidden" name="step" value="submit"><div hidden><label for="website">Leave this field empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div><label>Name (required) <input name="name" maxlength="100" required value="{{.Request.Name}}"></label><label>Email (required) <input name="email" type="email" maxlength="254" required value="{{.Request.Email}}"></label>{{if or (eq .Type "abuse") (eq .Type "dmca")}}<label>Reported URL (required) <input name="reported_url" type="url" maxlength="2048" required aria-describedby="reported-url-help" value="{{.Request.ReportedURL}}"></label><small id="reported-url-help"><span>A page on this site, for example</span> <code>https://{{.FQDN}}/...</code></small>{{end}}{{if eq .Type "abuse"}}<label>Reason (required) <select name="reason" required><option value="illegal_content">Illegal content</option><option value="terms_violation">Terms violation</option><option value="harassment">Harassment</option><option value="malware_phishing">Malware or phishing</option><option value="other">Other</option></select></label>{{end}}{{if eq .Type "dmca"}}<label>Copyrighted work (required) <textarea name="copyrighted_work" maxlength="2000" required>{{.Request.CopyrightedWork}}</textarea></label><label><input type="checkbox" name="good_faith" value="true" required> I have a good-faith belief that this use is not authorized by the copyright owner, its agent or the law</label><label><input type="checkbox" name="accuracy" value="true" required> The information is accurate and, under penalty of perjury, I am the owner or authorized to act for the owner</label><label>Signature (required) <input name="signature" maxlength="100" required value="{{.Request.Signature}}"></label>{{end}}{{if eq .Type "privacy"}}<label>Request kind (required) <select name="request_kind" required><option value="access">Access</option><option value="export">Export</option><option value="deletion">Deletion</option><option value="correction">Correction</option><option value="opt_out">Opt out</option><option value="other">Other</option></select></label>{{end}}<label>Subject (required) <input name="subject" maxlength="200" required value="{{.Request.Subject}}"></label><label>Message (required) <textarea name="message" maxlength="5000" required>{{.Request.Message}}</textarea></label>{{if eq .Provider "recaptcha"}}<div class="g-recaptcha" data-sitekey="{{.SiteKey}}"></div><script src="https://www.google.com/recaptcha/api.js" async defer></script><noscript><p>{{.CaptchaQuestion}}</p><label>Captcha answer <input name="captcha_answer" inputmode="numeric" required></label></noscript>{{else if eq .Provider "hcaptcha"}}<div class="h-captcha" data-sitekey="{{.SiteKey}}"></div><script src="https://js.hcaptcha.com/1/api.js" async defer></script><noscript><p>{{.CaptchaQuestion}}</p><label>Captcha answer <input name="captcha_answer" inputmode="numeric" required></label></noscript>{{else}}<p>{{.CaptchaQuestion}}</p><label>Captcha answer (required) <input name="captcha_answer" inputmode="numeric" required></label>{{end}}<button type="submit">Review report</button></form></section><p>To report a security vulnerability, see <a href="/server/security">/server/security</a>.</p>{{end}}</div></main><footer class="site-footer">{{.FooterHTML}}<nav aria-label="Footer"><a href="/server/about">About</a><a href="/server/help">Help</a><a href="/server/privacy">Privacy</a><a href="/server/terms">Terms</a><a href="/server/preferences">Preferences</a></nav><span>usenexus</span></footer>
+var generalContactTemplate = template.Must(template.New("general-contact").Parse(`<!doctype html><html lang="{{.Lang}}" dir="{{.Dir}}" class="theme-{{.Theme}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="color-scheme" content="dark light"><title>Reports · usenexus</title><link rel="stylesheet" href="/static/css/common.css"><link rel="stylesheet" href="/static/css/components.css"><link rel="stylesheet" href="/static/css/public.css">{{.Tracking}}</head><body><a class="skip-link" href="#main-content">Skip to main content</a><a class="skip-link" href="#navigation">Skip to navigation</a>{{.ConsentBanner}}{{.AnnouncementBanners}}<input type="checkbox" id="nav-toggle" class="nav-checkbox" aria-label="Toggle navigation"><header class="site-header"><a href="/" class="site-brand">usenexus</a><nav id="navigation" class="nav-links" aria-label="Main navigation"><a class="nav-link" href="/">Home</a><a class="nav-link" href="/groups">Groups</a></nav><label for="nav-toggle" class="nav-toggle" aria-label="Toggle navigation">☰</label><div class="site-header-actions"><a href="/server/preferences" class="site-header-link">Preferences</a><form class="theme-toggle-form" action="/server/preferences" method="post"><input type="hidden" name="csrf_token" value="{{.CSRFToken}}"><input type="hidden" name="theme" value="{{.NextTheme}}"><button class="theme-button" type="submit" aria-label="Switch theme" title="Switch theme">{{.ThemeIcon}}</button></form></div>{{.HeaderHTML}}</header><div class="nav-panel" id="nav-panel"><label for="nav-toggle" class="nav-close" aria-label="Close menu">Close</label><a class="nav-link" href="/">Home</a><a class="nav-link" href="/groups">Groups</a></div><label for="nav-toggle" class="nav-overlay"></label><main id="main-content" class="site-main"><div class="container container-sm">{{if .Error}}<p role="alert">{{.Error}}</p>{{end}}<p class="page-lead">This form is only for security reports, terms violations at a URL on this site, DMCA notices and privacy requests. It cannot be used for support, bug reports, feature requests or general questions.</p>{{if .Chooser}}<header class="page-header"><h1 class="page-title">Choose a report type.</h1></header><section class="section-card" aria-labelledby="report-type-heading"><h2 id="report-type-heading">Available report types</h2><ul><li><a href="/server/contact?type=abuse">Report abuse</a></li><li><a href="/server/contact?type=dmca">Send a DMCA notice</a></li><li><a href="/server/contact?type=privacy">Make a privacy request</a></li></ul></section><section class="section-card" aria-labelledby="security-issues-heading"><h2 id="security-issues-heading">Security Issues</h2><p>To report a security vulnerability, consult our <a href="/server/security">security policy</a>.</p></section><section class="section-card" aria-labelledby="abuse-reports-heading"><h2 id="abuse-reports-heading">Abuse Reports</h2><p>To report abusive content or a terms violation, choose the type Abuse above. To send a DMCA notice, choose the type DMCA.</p>{{if .AbuseEmail}}<p><span>Or email</span> {{.AbuseEmail}}.</p>{{end}}</section>{{else if .Review}}<header class="page-header"><h1 class="page-title">Review {{.Type}} report</h1></header><section class="section-card" aria-labelledby="review-report-heading"><h2 id="review-report-heading">Review report details</h2><p>Email: <strong>{{.Request.Email}}</strong></p><p>Subject: {{.Request.Subject}}</p><form method="post" action="/server/contact"><input type="hidden" name="step" value="confirm"><input type="hidden" name="type" value="{{.Type}}"><input type="hidden" name="review_token" value="{{.ReviewToken}}">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<label><input type="checkbox" name="confirmed" value="true" required> This email address is correct, and this is a genuine report, not an advertisement, a solicitation or spam</label><button type="submit">Confirm report</button></form><form method="post" action="/server/contact"><input type="hidden" name="type" value="{{.Type}}"><input type="hidden" name="step" value="edit">{{range .Fields}}<input type="hidden" name="{{.Name}}" value="{{.Value}}">{{end}}<button type="submit">Edit report</button></form></section>{{else}}<header class="page-header"><h1 class="page-title">{{if eq .Type "abuse"}}Report abuse{{else if eq .Type "dmca"}}Send a DMCA notice{{else}}Make a privacy request{{end}}</h1></header><section class="section-card" aria-labelledby="report-details-heading"><h2 id="report-details-heading">Report details</h2><form method="post" action="/server/contact"><input type="hidden" name="type" value="{{.Type}}"><input type="hidden" name="form_token" value="{{.FormToken}}"><input type="hidden" name="captcha_id" value="{{.CaptchaID}}"><input type="hidden" name="step" value="submit"><div hidden><label for="website">Leave this field empty</label><input id="website" name="website" tabindex="-1" autocomplete="off"></div><label>Name (required) <input name="name" maxlength="100" required value="{{.Request.Name}}"></label><label>Email (required) <input name="email" type="email" maxlength="254" required value="{{.Request.Email}}"></label>{{if or (eq .Type "abuse") (eq .Type "dmca")}}<label>Reported URL (required) <input name="reported_url" type="url" maxlength="2048" required aria-describedby="reported-url-help" value="{{.Request.ReportedURL}}"></label><small id="reported-url-help"><span>A page on this site, for example</span> <code>{{if .ExampleURL}}{{.ExampleURL}}{{else}}this site{{end}}/...</code></small>{{end}}{{if eq .Type "abuse"}}<label>Reason (required) <select name="reason" required><option value="illegal_content">Illegal content</option><option value="terms_violation">Terms violation</option><option value="harassment">Harassment</option><option value="malware_phishing">Malware or phishing</option><option value="other">Other</option></select></label>{{end}}{{if eq .Type "dmca"}}<label>Copyrighted work (required) <textarea name="copyrighted_work" maxlength="2000" required>{{.Request.CopyrightedWork}}</textarea></label><label><input type="checkbox" name="good_faith" value="true" required> I have a good-faith belief that this use is not authorized by the copyright owner, its agent or the law</label><label><input type="checkbox" name="accuracy" value="true" required> The information is accurate and, under penalty of perjury, I am the owner or authorized to act for the owner</label><label>Signature (required) <input name="signature" maxlength="100" required value="{{.Request.Signature}}"></label>{{end}}{{if eq .Type "privacy"}}<label>Request kind (required) <select name="request_kind" required><option value="access">Access</option><option value="export">Export</option><option value="deletion">Deletion</option><option value="correction">Correction</option><option value="opt_out">Opt out</option><option value="other">Other</option></select></label>{{end}}<label>Subject (required) <input name="subject" maxlength="200" required value="{{.Request.Subject}}"></label><label>Message (required) <textarea name="message" maxlength="5000" required>{{.Request.Message}}</textarea></label>{{if eq .Provider "recaptcha"}}<div class="g-recaptcha" data-sitekey="{{.SiteKey}}"></div><script src="https://www.google.com/recaptcha/api.js" async defer></script><noscript><p>{{.CaptchaQuestion}}</p><label>Captcha answer <input name="captcha_answer" inputmode="numeric" required></label></noscript>{{else if eq .Provider "hcaptcha"}}<div class="h-captcha" data-sitekey="{{.SiteKey}}"></div><script src="https://js.hcaptcha.com/1/api.js" async defer></script><noscript><p>{{.CaptchaQuestion}}</p><label>Captcha answer <input name="captcha_answer" inputmode="numeric" required></label></noscript>{{else}}<p>{{.CaptchaQuestion}}</p><label>Captcha answer (required) <input name="captcha_answer" inputmode="numeric" required></label>{{end}}<button type="submit">Review report</button></form></section><p>To report a security vulnerability, see <a href="/server/security">/server/security</a>.</p>{{end}}</div></main><footer class="site-footer">{{.FooterHTML}}<nav aria-label="Footer"><a href="/server/about">About</a><a href="/server/help">Help</a><a href="/server/privacy">Privacy</a><a href="/server/terms">Terms</a><a href="/server/preferences">Preferences</a></nav><span>usenexus</span></footer>
 {{.TrackingNoscript}}
 </body></html>`))
 
@@ -81,7 +81,7 @@ func (a *App) generalContactPage(w http.ResponseWriter, r *http.Request) {
 	}
 	typeName := r.URL.Query().Get("type")
 	if typeName != "abuse" && typeName != "dmca" && typeName != "privacy" {
-		a.renderGeneralContact(w, r, generalContactPageData{Chooser: true, AbuseEmail: a.publicAbuseEmail()})
+		a.renderGeneralContact(w, r, generalContactPageData{Chooser: true, AbuseEmail: a.publicAbuseEmail(r)})
 		return
 	}
 	formToken, err := a.issueContactToken(time.Now(), "contact-form")
@@ -95,7 +95,7 @@ func (a *App) generalContactPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	provider := a.contactCaptchaProvider(r)
-	a.renderGeneralContact(w, r, generalContactPageData{Type: typeName, FormToken: formToken, CaptchaID: captchaID, CaptchaQuestion: question, FQDN: r.Host, Provider: provider, SiteKey: a.configSnapshot().Server.Pages.Contact.CaptchaSiteKey})
+	a.renderGeneralContact(w, r, generalContactPageData{Type: typeName, FormToken: formToken, CaptchaID: captchaID, CaptchaQuestion: question, ExampleURL: a.BuildURL(r, ""), Provider: provider, SiteKey: a.configSnapshot().Server.Pages.Contact.CaptchaSiteKey})
 }
 
 func (a *App) renderGeneralContact(w http.ResponseWriter, r *http.Request, data generalContactPageData) {
@@ -105,7 +105,7 @@ func (a *App) renderGeneralContact(w http.ResponseWriter, r *http.Request, data 
 	data.Theme = preferenceTheme(r)
 	data.NextTheme = nextPreferenceTheme(data.Theme)
 	data.ThemeIcon = themeIcon(data.Theme)
-	data.CSRFToken = ensurePreferenceCSRF(w, r)
+	data.CSRFToken = ensurePreferenceCSRF(w, r, a)
 	data.Lang = requestLanguage(r)
 	data.Dir = i18n.Direction(data.Lang)
 	data.CaptchaQuestion = translateGeneralContactCaptchaQuestion(data.Lang, data.CaptchaQuestion)
@@ -139,9 +139,14 @@ func executeGeneralContactTemplate(w io.Writer, data generalContactPageData) err
 	return err
 }
 
-func (a *App) publicAbuseEmail() string {
+func (a *App) publicAbuseEmail(requests ...*http.Request) string {
+	var request *http.Request
+	if len(requests) > 0 {
+		request = requests[0]
+	}
+	fqdn := a.requestFQDN(request)
 	for _, value := range []string{a.configSnapshot().Server.Contact.Abuse.Email, a.configSnapshot().Server.Contact.General.Email} {
-		value = strings.TrimSpace(strings.ReplaceAll(value, "{fqdn}", a.configSnapshot().Server.FQDN))
+		value = strings.TrimSpace(strings.ReplaceAll(value, "{fqdn}", fqdn))
 		if value != "" {
 			return value
 		}
@@ -180,7 +185,7 @@ func (a *App) generalContactAPI(w http.ResponseWriter, r *http.Request) {
 	if provider != "simple" {
 		captcha = map[string]any{"provider": provider, "site_key": a.configSnapshot().Server.Pages.Contact.CaptchaSiteKey, "fallback": map[string]any{"provider": "simple", "captcha_id": id, "question": question}}
 	}
-	writeJSON(w, 200, map[string]any{"ok": true, "data": map[string]any{"fields": fields, "captcha": captcha, "form_token": token, "types": []string{"abuse", "dmca", "privacy"}, "security_url": a.BuildURL(r, "/server/security"), "abuse_email": a.publicAbuseEmail()}})
+	writeJSON(w, 200, map[string]any{"ok": true, "data": map[string]any{"fields": fields, "captcha": captcha, "form_token": token, "types": []string{"abuse", "dmca", "privacy"}, "security_url": a.BuildURL(r, "/server/security"), "abuse_email": a.publicAbuseEmail(r)}})
 }
 
 func writeGeneralContactAPIError(w http.ResponseWriter, r *http.Request, status int, code, message string) {
@@ -199,7 +204,7 @@ func (a *App) handleGeneralContact(w http.ResponseWriter, r *http.Request, api b
 			writeGeneralContactAPIError(w, r, 400, "BAD_REQUEST", "The report form is invalid.")
 			return
 		}
-		decoder := json.NewDecoder(bytes.NewReader(body))
+		decoder := newRequestJSONDecoder(bytes.NewReader(body))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(&request); err != nil {
 			writeGeneralContactAPIError(w, r, 400, "BAD_REQUEST", "The report form is invalid.")
@@ -306,7 +311,7 @@ func (a *App) handleGeneralContact(w http.ResponseWriter, r *http.Request, api b
 		a.generalContactSuccess(w, api, "", false, r)
 		return
 	}
-	to := a.generalContactRecipient(request.Type)
+	to := a.generalContactRecipient(request.Type, r)
 	if to == "" {
 		a.generalContactError(w, r, api, 503, "delivery", "The report could not be delivered.")
 		return
@@ -399,9 +404,6 @@ func (a *App) validateGeneralContact(value generalContactRequest, r *http.Reques
 	}
 	allowedHosts := map[string]bool{}
 	if current, parseErr := url.Parse(a.BuildURL(r, "/")); parseErr == nil {
-		allowedHosts[strings.ToLower(current.Hostname())] = true
-	}
-	if current, parseErr := url.Parse("//" + r.Host); parseErr == nil && current.Hostname() != "" {
 		allowedHosts[strings.ToLower(current.Hostname())] = true
 	}
 	for _, host := range domainListForMode(os.Getenv("DOMAIN"), a.configSnapshot().Server.Mode) {
@@ -573,7 +575,7 @@ func (a *App) generalContactErrorWithStrike(w http.ResponseWriter, r *http.Reque
 		_ = r.ParseForm()
 	}
 	value := generalContactRequest{Type: r.FormValue("type"), Name: r.FormValue("name"), Email: r.FormValue("email"), ReportedURL: r.FormValue("reported_url"), Reason: r.FormValue("reason"), CopyrightedWork: r.FormValue("copyrighted_work"), GoodFaith: r.FormValue("good_faith") == "true" || r.FormValue("good_faith") == "on", Accuracy: r.FormValue("accuracy") == "true" || r.FormValue("accuracy") == "on", Signature: r.FormValue("signature"), RequestKind: r.FormValue("request_kind"), Subject: r.FormValue("subject"), Message: r.FormValue("message")}
-	data := generalContactPageData{Chooser: true, AbuseEmail: a.publicAbuseEmail(), Error: message}
+	data := generalContactPageData{Chooser: true, AbuseEmail: a.publicAbuseEmail(r), Error: message}
 	if value.Type == "abuse" || value.Type == "dmca" || value.Type == "privacy" {
 		token, tokenErr := a.issueContactToken(time.Now(), "contact-form")
 		id, question, captchaErr := a.newContactCaptcha(r.Context())
@@ -582,7 +584,7 @@ func (a *App) generalContactErrorWithStrike(w http.ResponseWriter, r *http.Reque
 			return
 		}
 		question = translateGeneralContactCaptchaQuestion(requestLanguage(r), question)
-		data = generalContactPageData{Type: value.Type, Request: value, FormToken: token, CaptchaID: id, CaptchaQuestion: question, FQDN: r.Host, Provider: a.contactCaptchaProvider(r), SiteKey: a.configSnapshot().Server.Pages.Contact.CaptchaSiteKey, Error: message}
+		data = generalContactPageData{Type: value.Type, Request: value, FormToken: token, CaptchaID: id, CaptchaQuestion: question, ExampleURL: a.BuildURL(r, ""), Provider: a.contactCaptchaProvider(r), SiteKey: a.configSnapshot().Server.Pages.Contact.CaptchaSiteKey, Error: message}
 	}
 	data.Lang = requestLanguage(r)
 	data.Dir = i18n.Direction(data.Lang)
@@ -616,7 +618,12 @@ func (a *App) generalContactSuccess(w http.ResponseWriter, api bool, _ string, _
 	writeInfoPage(w, r, infoPageData{Title: "Report received", Description: "Report receipt status", Sections: []infoPageSection{{Title: "Report received", Text: message}}}, a)
 }
 
-func (a *App) generalContactRecipient(kind string) string {
+func (a *App) generalContactRecipient(kind string, requests ...*http.Request) string {
+	var request *http.Request
+	if len(requests) > 0 {
+		request = requests[0]
+	}
+	fqdn := a.requestFQDN(request)
 	var candidates []string
 	if kind == "privacy" {
 		candidates = []string{a.configSnapshot().Server.Contact.DPO.Email, a.configSnapshot().Server.Contact.General.Email, a.configSnapshot().Server.Contact.Admin.Email}
@@ -624,7 +631,7 @@ func (a *App) generalContactRecipient(kind string) string {
 		candidates = []string{a.configSnapshot().Server.Contact.Abuse.Email, a.configSnapshot().Server.Contact.General.Email, a.configSnapshot().Server.Contact.Admin.Email}
 	}
 	for _, candidate := range candidates {
-		candidate = strings.TrimSpace(strings.ReplaceAll(candidate, "{fqdn}", a.configSnapshot().Server.FQDN))
+		candidate = strings.TrimSpace(strings.ReplaceAll(candidate, "{fqdn}", fqdn))
 		if parsed, err := mail.ParseAddress(candidate); err == nil && parsed.Address == candidate {
 			return candidate
 		}

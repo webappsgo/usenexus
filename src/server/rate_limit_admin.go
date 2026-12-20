@@ -51,10 +51,10 @@ func (a *App) adminRateLimitSettingsPage(w http.ResponseWriter, r *http.Request)
 		Username: admin.Username, AdminPath: a.configSnapshot().Server.AdminPath,
 		Theme: a.adminPreferenceTheme(r), NextTheme: nextPreferenceTheme(a.adminPreferenceTheme(r)),
 		Lang: requestLanguage(r), Dir: i18n.Direction(requestLanguage(r)),
-		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r),
+		ThemeIcon: themeIcon(a.adminPreferenceTheme(r)), GuestCSRF: ensurePreferenceCSRF(w, r, a),
 		Rows: rateLimitFormRows(currentSettings), Global: currentSettings.GlobalBurst,
 	}
-	if cookie, err := r.Cookie("usenexus_csrf"); err == nil {
+	if cookie, err := r.Cookie(csrfCookieName); err == nil {
 		data.CSRF = cookie.Value
 	}
 	if r.Method == http.MethodPost {
@@ -144,16 +144,17 @@ func validateRateLimitForm(settings config.RateLimitConfig) error {
 func (a *App) adminRateLimitSettingsAPI(w http.ResponseWriter, r *http.Request) {
 	header := strings.TrimSpace(r.Header.Get("Authorization"))
 	if !strings.HasPrefix(header, "Bearer adm_") {
-		writeAPIError(w, http.StatusUnauthorized, "UNAUTHORIZED", "Administrator bearer authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator bearer authentication is required.")
 		return
 	}
 	token := strings.TrimSpace(strings.TrimPrefix(header, "Bearer "))
 	apiToken, err := a.Store.AdminAPITokenByHash(r.Context(), service.HashToken(token), time.Now())
 	if err != nil {
-		writeAPIError(w, http.StatusUnauthorized, "TOKEN_INVALID", "Administrator authentication is required.")
+		writeBearerUnauthorized(w, r, "Administrator authentication is required.")
 		return
 	}
 	if r.Method != http.MethodGet && apiToken.Scope == "read" {
+		setBearerInsufficientScopeChallenge(w)
 		writeAPIError(w, http.StatusForbidden, "FORBIDDEN", "This token does not allow changes.")
 		return
 	}

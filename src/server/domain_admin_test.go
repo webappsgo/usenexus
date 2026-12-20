@@ -63,7 +63,7 @@ func TestCustomDomainAdminPagesAndAPIActions(t *testing.T) {
 		if cookie.Name == "admin_session" {
 			sessionCookie = cookie
 		}
-		if cookie.Name == "usenexus_csrf" {
+		if cookie.Name == csrfCookieName {
 			csrfCookie = cookie
 		}
 	}
@@ -132,8 +132,13 @@ func TestCustomDomainAdminPagesAndAPIActions(t *testing.T) {
 	if response := call(http.MethodPost, apiBase+"/"+first.Domain+"/suspend", `{"reason":"abuse"}`, false); response.Code != http.StatusOK {
 		t.Fatalf("admin domain API suspend status=%d body=%s", response.Code, response.Body.String())
 	}
-	if response := call(http.MethodPost, apiBase+"/"+first.Domain+"/unsuspend", `{}`, false); response.Code != http.StatusOK {
-		t.Fatalf("admin domain API unsuspend status=%d body=%s", response.Code, response.Body.String())
+	apiRequest := negotiatedTestRequest(http.MethodPost, apiBase+"/"+first.Domain+"/unsuspend", strings.NewReader(`{}`))
+	apiRequest.Header.Set("Content-Type", "application/json")
+	apiRequest.AddCookie(sessionCookie)
+	apiResponse := httptest.NewRecorder()
+	app.Handler().ServeHTTP(apiResponse, apiRequest)
+	if apiResponse.Code != http.StatusOK {
+		t.Fatalf("admin domain API unsuspend without CSRF status=%d body=%s", apiResponse.Code, apiResponse.Body.String())
 	}
 	if response := call(http.MethodDelete, apiBase+"/"+first.Domain, "", false); response.Code != http.StatusOK {
 		t.Fatalf("admin domain API delete status=%d body=%s", response.Code, response.Body.String())
