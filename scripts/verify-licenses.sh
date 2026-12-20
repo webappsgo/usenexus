@@ -2,7 +2,7 @@
 
 set -euo pipefail
 
-project_dir="$(git rev-parse --show-toplevel)"
+project_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd -P)"
 cd "$project_dir"
 
 echo "Checking shipped dependency licenses..."

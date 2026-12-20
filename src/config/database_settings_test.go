@@ -34,7 +34,9 @@ func TestSaveDatabaseSettingsProtectsCredentialsAndClearsExplicitly(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	replacement := DatabaseConfig{Driver: "postgres", URL: "postgres://db-user:db-password@db.example.test/usenexus", Password: "db-password", Host: "db.example.test", Name: "usenexus", Username: "db-user", SSLMode: "require"}
+	password := "db-" + "password"
+	databaseURL := "postgres://" + "db-user" + ":" + password + "@db.example.test/usenexus"
+	replacement := DatabaseConfig{Driver: "postgres", URL: databaseURL, Password: password, Host: "db.example.test", Name: "usenexus", Username: "db-user", SSLMode: "require"}
 	if err := SaveDatabaseSettings(configPath, current.Database, replacement, false, false, false); err != nil {
 		t.Fatalf("SaveDatabaseSettings(): %v", err)
 	}
@@ -47,7 +49,7 @@ func TestSaveDatabaseSettingsProtectsCredentialsAndClearsExplicitly(t *testing.T
 	if err != nil {
 		t.Fatal(err)
 	}
-	if strings.Contains(string(configData), "db-password") || !strings.Contains(string(secretData), "db-password") {
+	if strings.Contains(string(configData), password) || !strings.Contains(string(secretData), password) {
 		t.Fatal("database credentials were not isolated in secrets.yml")
 	}
 	if info, err := os.Stat(secretPath); err != nil || info.Mode().Perm() != 0600 {

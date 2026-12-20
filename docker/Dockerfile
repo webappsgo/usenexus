@@ -21,7 +21,8 @@ ARG BUILD_DATE
 ARG BUILD_EPOCH=0
 ARG COMMIT_ID=N/A
 
-RUN apk add --no-cache bash ca-certificates curl i2pd tini tor tzdata
+RUN apk upgrade --no-cache && \
+    apk add --no-cache bash ca-certificates curl i2pd tini tor tzdata
 
 COPY --from=builder /out/usenexus /usr/local/bin/usenexus
 COPY --from=builder /out/usenexus-cli /usr/local/bin/usenexus-cli
