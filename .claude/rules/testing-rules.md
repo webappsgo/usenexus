@@ -12,7 +12,7 @@
 - Run tests and direct lint commands through the required gate wrapper and project Makefile.
 - Use project-scoped OS temporary directories and clean up task-owned artifacts.
 - Test authentication, authorization, CSRF, no-JavaScript behavior, and critical failure paths.
-- Build documentation with MkDocs; verify translation catalog parity and every required user-facing locale.
+- Keep `docs/` limited to MkDocs operator/user/integrator content; document shipped browser, admin, API, config, and enabled integration surfaces. Generated OpenAPI/GraphQL output does not replace prose docs.
 - Phase 1 is `make test`; Phase 2 binary validation is manual, with Docker basic and Incus, VM, and browser E2E tiers explicit.
 - Keep locale catalogs in parity when user-facing translation keys change; test rendered text and missing-key behavior.
 
@@ -35,6 +35,6 @@
 ## QUICK REFERENCE
 Verify behavior, negative boundaries, supported platforms, locales, accessibility, and documentation; report only observed results.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 29, 30, 31.

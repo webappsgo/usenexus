@@ -43,6 +43,6 @@
 ## QUICK REFERENCE
 Before each change, read the complete relevant PART and follow its references. Track project work in TODO.AI.md; record AI.md defects only in `~/Projects/github/claudemgr/TODO.TEMPLATES.md`.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 0, 1, 37.

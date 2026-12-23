@@ -16,7 +16,7 @@
 - Support the required Tor and I2P lifecycle and run without their daemons when unavailable.
 
 ## Key rules summary
-- Use SQLite by default and PostgreSQL for cluster deployments; parameterize every query, avoid `SELECT *`, and preserve database ownership and cluster consistency.
+- Use SQLite by default. Cluster mode requires PostgreSQL, MySQL/MariaDB, or MSSQL plus Valkey/Redis; libSQL is single-instance only. Parameterize queries; never use `SELECT *` in application code.
 - Keep `srv_secrets` and `privacy_cleanup_outbox` in their specified database ownership and deletion lifecycle; store no raw API/session tokens or passwords.
 - Security controls are defense-in-depth and fail according to the specified policy.
 - Overlay services are supervised, bounded, and shut down gracefully.
@@ -37,6 +37,6 @@
 ## QUICK REFERENCE
 When MFA is required, block ordinary session/token requests without an enrolled factor, but allow enrollment, acknowledgement, reauthentication, CSRF refresh, and logout. Never log secrets.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 9, 10, 11, 32.

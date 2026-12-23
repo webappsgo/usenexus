@@ -33,6 +33,6 @@
 ## QUICK REFERENCE
 Discover the running runsvdir scan directory; do not assume `/var/service`. Use `sv` operations against the discovered path and preserve service data.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 24, 25.

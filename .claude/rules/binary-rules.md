@@ -11,7 +11,7 @@
 - Build static binaries with the required names, metadata, and linker settings.
 - Implement the server CLI, maintenance operations, and shell integrations as specified.
 - Keep the required client CLI in parity with supported server operations.
-- Include help, version, status, and errors in their specified output formats.
+- Include help, version, status, and errors in their specified output formats; display the actual renamed executable name where required.
 - Keep update checks on the configured branch and preserve the specified update privilege, origin, redirect, and re-execution checks.
 
 ## Key rules summary
@@ -34,6 +34,6 @@
 ## QUICK REFERENCE
 Keep flags, exit codes, machine-readable output, help, completions, and docs in parity; honor `NO_COLOR`, `TERM=dumb`, TTY capability, and explicit CLI overrides.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 7, 8, 33.

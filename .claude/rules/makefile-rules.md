@@ -32,6 +32,6 @@
 ## QUICK REFERENCE
 Keep exactly the specified targets; isolate outputs and make clean behavior narrow and predictable.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 26.

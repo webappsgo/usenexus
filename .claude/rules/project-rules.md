@@ -16,7 +16,7 @@
 - Keep Linux system config, data, cache, logs, and backups in their distinct specified roots; honor native paths on other supported operating systems.
 
 ## Key rules summary
-- Project source and documentation stay in their prescribed locations; runtime data, caches, and generated artifacts stay outside the checkout.
+- Project source and documentation stay in their prescribed locations; runtime data, caches, and generated artifacts stay outside the checkout. The project license is MIT, and every shipped dependency license is attributed.
 - Runtime, cache, config, data, and log paths are distinct and platform-aware.
 - Attribute every shipped dependency; reviewed license overrides require a maintainer note and an identified upstream license file.
 - Keep project-specific product definition in IDEA.md.
@@ -37,6 +37,6 @@
 ## QUICK REFERENCE
 Trim ordinary text inputs before processing. Validate secret-tagged password inputs without altering them; reject surrounding whitespace.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 2, 3, 4.

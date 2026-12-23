@@ -12,7 +12,7 @@
 - Follow the canonical top-level configuration sections and exact key names, types, defaults, and validation.
 - Resolve built-in defaults, `server.yml`, ordered `server.d/` files, generated cluster settings, secrets, every-start environment variables, then flags.
 - Keep application modes explicit and apply their documented feature matrix.
-- Validate configuration at startup and report safe, actionable errors.
+- Normalize and validate every path and input before use. Warn once and fall through to the next lower configuration layer for invalid values unless the key has an explicit startup-failure contract.
 - Let an invalid file value fall through to the next lower layer with one safe warning; a malformed `server.yml` or `secrets.yml` is handled by its explicit startup contract.
 - Keep recovery lifecycle state only in the setup marker; credentials recovery preserves it through idempotent steps, while MFA reset is a separate explicitly confirmed scope.
 
@@ -37,6 +37,6 @@
 ## QUICK REFERENCE
 Preserve valid siblings on invalid configuration, warn safely, and fall through according to the specified precedence.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 5, 6, 12.

@@ -8,13 +8,13 @@
 - Treat client-supplied identity, role, domain, or ownership claims as authoritative.
 
 ## CRITICAL - ALWAYS DO
-- Implement every activated optional PART completely and follow its security model.
+- Implement all three activated PARTs completely and follow their security models.
 - Enforce scoped ownership, roles, authorization, and audit requirements on every route.
 - Validate custom domains and certificate operations using the prescribed controls.
 - Keep all user, organization, and custom-domain routes, APIs, persistence, authorization, and documentation synchronized.
 
 ## Key rules summary
-- PARTs 34–36 are activated as REQUIRED by SPEC.md in this project.
+- SPEC.md activates PARTs 34, 35, and 36 as REQUIRED; each entire PART is mandatory.
 - Implement every account, organization, and custom-domain requirement in those PARTs completely.
 - Keep the public and administrator route surfaces, APIs, persisted settings, and documentation aligned.
 
@@ -33,6 +33,6 @@
 ## QUICK REFERENCE
 SPEC.md activates PARTs 34–36 as REQUIRED. Enforce ownership and roles on every route and keep docs/API behavior synchronized.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 34, 35, 36.

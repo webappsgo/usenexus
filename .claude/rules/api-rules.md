@@ -16,7 +16,7 @@
 
 ## Key rules summary
 - Admin API routes use `/api/{api_version}/server/{admin_path}/...`.
-- Use the project’s documented JSON envelope and RFC 7807-inspired errors (not an RFC 7807 wire body); propagate `X-Request-ID` through redirects, responses, and logs.
+- Use the project JSON envelope and RFC 7807-inspired errors, not an RFC 7807 wire body. Propagate `X-Request-ID` through redirects, responses, and logs.
 - TLS configuration, minimum versions, and certificate ownership follow AI.md.
 
 ## KEY DECISIONS (pre-answered)
@@ -34,6 +34,6 @@
 ## QUICK REFERENCE
 Keep reports sanitized and bounded; enforce `frame`/`iframe` fetch metadata against pages whose effective CSP forbids framing.
 
-Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
+Spec snapshot: AI.md SHA-256 `805b3928aedf` (2026-12-23).
 
 For complete details, see AI.md PART 13, 14, 15.
