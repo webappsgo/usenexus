@@ -63,9 +63,10 @@ it after failure and prints the artifact path to stderr.
 `USENEXUS_E2E_TEST_FILTER` to a Go test-name regular expression to select
 which E2E tests run; the default `.` matches the complete suite.
 
-The build and test scripts keep runtime data, logs, and disposable output under
-`${TMPDIR:-/tmp}/webappsgo/usenexus-XXXXXX/`; successful runs remove their
-task-created temporary state.
+The build and test scripts use the stable project-scoped temporary root
+`${TMPDIR:-$HOME/.local/tmp}/webappsgo/usenexus/`. Disposable runtime data, logs,
+and test output live under its `runs/` directory; successful runs remove their
+task-created run directory.
 
 The Docker and Incus suites also verify operator-token protection on the debug
 routes: missing and wrong credentials return `401`, owner tokens return `403`,

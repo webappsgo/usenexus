@@ -37,6 +37,6 @@
 ## QUICK REFERENCE
 Use semantic shared tokens, accessible landmarks and focus states, logical CSS properties, and responsive layouts. Long hostnames, IPv6, tokens, and hashes may wrap; `.onion` and `.i2p` addresses use the specified scroll box.
 
-Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
+Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
 
 For complete details, see AI.md PART 16, 17.

@@ -1,4 +1,4 @@
-# Optional Feature Rules (PART 34, 35, 36)
+# Multi-User, Organization, and Custom-Domain Rules (PART 34, 35, 36)
 
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
 
@@ -14,13 +14,15 @@
 - Keep optional-feature route, API, and documentation behavior synchronized.
 
 ## Key rules summary
-- PARTs 34–36 are optional only before activation; their rules are mandatory once enabled.
-- Unactivated optional features must not leave dead routes or placeholder UI.
+- PARTs 34–36 are activated as REQUIRED by SPEC.md in this project.
+- Implement every account, organization, and custom-domain requirement in those PARTs completely.
+- Keep the public and administrator route surfaces, APIs, persisted settings, and documentation aligned.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |
 |----------|--------|----------------|
 | Who activates PARTs 34–36? | SPEC.md only | PART 0, 34–36 |
+| What is the current project activation? | PARTs 34, 35, and 36 are REQUIRED | SPEC.md § Optional parts |
 | What happens after activation? | The complete PART becomes mandatory | PART 34–36 |
 
 ## TERMINOLOGY
@@ -29,8 +31,8 @@
 | Activated optional PART | A capability declared by SPEC.md and therefore required in full |
 
 ## QUICK REFERENCE
-Do not activate by inference. Enforce ownership and roles on every route and keep docs/API behavior synchronized.
+SPEC.md activates PARTs 34–36 as REQUIRED. Enforce ownership and roles on every route and keep docs/API behavior synchronized.
 
-Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
+Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
 
 For complete details, see AI.md PART 34, 35, 36.

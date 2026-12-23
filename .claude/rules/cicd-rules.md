@@ -32,6 +32,6 @@
 ## QUICK REFERENCE
 Keep provider workflows consistent, isolated, and secret-safe; publish only from trusted events.
 
-Spec snapshot: AI.md revision `963ef32bcaf9` (2026-12-18).
+Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
 
 For complete details, see AI.md PART 28.
