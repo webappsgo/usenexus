@@ -7,11 +7,11 @@
 - Run as root in the application container.
 - Bake secrets, runtime data, or local build artifacts into the image.
 - Publish images from a local Makefile command.
-- Run Docker Compose deployment commands from the dedicated deployment directory or source checkout.
+- Never run production or development Compose deployments as an AI task; use only the test Compose file through the isolated test workflow.
 
 ## CRITICAL - ALWAYS DO
 - Keep the Dockerfile at `docker/Dockerfile` and use the specified multi-stage build.
-- Use a minimal runtime image, static binary, non-root user, and exact health check.
+- Keep the required runtime packages and image health contract; run the application with the specified non-root identity.
 - Keep `.dockerignore` synchronized with the build context and embedded assets.
 - Expose and configure only the ports required by AI.md and SPEC.md overrides.
 
@@ -33,6 +33,6 @@
 ## QUICK REFERENCE
 Keep runtime images minimal and static; never bake secrets, data, or local artifacts into the image.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 27.

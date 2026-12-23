@@ -8,7 +8,7 @@
 - Disable certificate verification or weaken TLS to make a connection succeed.
 
 ## CRITICAL - ALWAYS DO
-- Keep health, readiness, liveness, metrics, and version endpoints semantically distinct.
+- Keep health, readiness, liveness, metrics, and version endpoints semantically distinct; internal metrics stay access-controlled.
 - Implement the exact versioned route and error-response contracts.
 - Publish accurate OpenAPI documentation for every API operation.
 - Validate TLS certificates and use the required ACME renewal and reload lifecycle.
@@ -16,7 +16,7 @@
 
 ## Key rules summary
 - Admin API routes use `/api/{api_version}/server/{admin_path}/...`.
-- Responses use the documented JSON envelope and stable error codes.
+- Use the project’s documented JSON envelope and RFC 7807-inspired errors (not an RFC 7807 wire body); propagate `X-Request-ID` through redirects, responses, and logs.
 - TLS configuration, minimum versions, and certificate ownership follow AI.md.
 
 ## KEY DECISIONS (pre-answered)
@@ -34,6 +34,6 @@
 ## QUICK REFERENCE
 Keep reports sanitized and bounded; enforce `frame`/`iframe` fetch metadata against pages whose effective CSP forbids framing.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 13, 14, 15.

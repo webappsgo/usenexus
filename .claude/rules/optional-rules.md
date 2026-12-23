@@ -3,7 +3,7 @@
 ⚠️ **These rules are NON-NEGOTIABLE. Violations are bugs.** ⚠️
 
 ## CRITICAL - NEVER DO
-- Activate an optional PART without its required declaration in SPEC.md.
+- PARTs 34–36 are activated as REQUIRED here because SPEC.md declares all three required.
 - Partially implement an activated multi-user, organization, or custom-domain feature.
 - Treat client-supplied identity, role, domain, or ownership claims as authoritative.
 
@@ -11,7 +11,7 @@
 - Implement every activated optional PART completely and follow its security model.
 - Enforce scoped ownership, roles, authorization, and audit requirements on every route.
 - Validate custom domains and certificate operations using the prescribed controls.
-- Keep optional-feature route, API, and documentation behavior synchronized.
+- Keep all user, organization, and custom-domain routes, APIs, persistence, authorization, and documentation synchronized.
 
 ## Key rules summary
 - PARTs 34–36 are activated as REQUIRED by SPEC.md in this project.
@@ -33,6 +33,6 @@
 ## QUICK REFERENCE
 SPEC.md activates PARTs 34–36 as REQUIRED. Enforce ownership and roles on every route and keep docs/API behavior synchronized.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 34, 35, 36.

@@ -12,11 +12,11 @@
 - Follow the project structure and required file inventory in AI.md.
 - Use the path resolver and OS-specific locations defined by the specification.
 - Keep LICENSE.md, README attribution, and dependency licenses consistent.
-- Build and test Go code with the unpinned `casjaysdev/go:latest` image and `CGO_ENABLED=0`.
+- Build and test Go code with `casjaysdev/go:latest` and `CGO_ENABLED=0`; support Linux, macOS, Windows, and FreeBSD on amd64 and arm64.
 - Keep Linux system config, data, cache, logs, and backups in their distinct specified roots; honor native paths on other supported operating systems.
 
 ## Key rules summary
-- Project source and documentation stay in their prescribed locations.
+- Project source and documentation stay in their prescribed locations; runtime data, caches, and generated artifacts stay outside the checkout.
 - Runtime, cache, config, data, and log paths are distinct and platform-aware.
 - Attribute every shipped dependency; reviewed license overrides require a maintainer note and an identified upstream license file.
 - Keep project-specific product definition in IDEA.md.
@@ -37,6 +37,6 @@
 ## QUICK REFERENCE
 Trim ordinary text inputs before processing. Validate secret-tagged password inputs without altering them; reject surrounding whitespace.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 2, 3, 4.

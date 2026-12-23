@@ -15,7 +15,7 @@
 - Keep update checks on the configured branch and preserve the specified update privilege, origin, redirect, and re-execution checks.
 
 ## Key rules summary
-- Cross-build the required platform matrix with `CGO_ENABLED=0`.
+- Cross-build Linux, macOS, Windows, and FreeBSD for amd64 and arm64 with `CGO_ENABLED=0`; keep output under `$PROJECT_TMP_DIR/go/bin/` or `go/release/`.
 - Runtime behavior belongs in the server binary; the CLI is an API client.
 - Keep completions and CLI documentation synchronized with commands.
 
@@ -32,8 +32,8 @@
 | Non-TTY | Output not attached to an interactive terminal |
 
 ## QUICK REFERENCE
-Keep flags, exit codes, machine-readable output, help, completions, and docs in parity.
+Keep flags, exit codes, machine-readable output, help, completions, and docs in parity; honor `NO_COLOR`, `TERM=dumb`, TTY capability, and explicit CLI overrides.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 7, 8, 33.

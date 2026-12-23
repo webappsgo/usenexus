@@ -10,8 +10,8 @@
 ## CRITICAL - ALWAYS DO
 - Drop privileges to the dedicated service account after privileged setup.
 - Keep service install, update, restart, and removal behavior platform-specific and safe.
-- Preserve user data by default and require exact confirmation for destructive removal.
-- Support the specified service managers and report unsupported environments clearly.
+- Preserve user data by default; removing a service does not delete application data.
+- Support each specified platform service manager; discover the active runit/s6 scan directory instead of assuming a conventional path.
 - Match update execution to the active service identity and apply platform-specific readiness, finalization, and rollback supervision.
 
 ## Key rules summary
@@ -33,6 +33,6 @@
 ## QUICK REFERENCE
 Discover the running runsvdir scan directory; do not assume `/var/service`. Use `sv` operations against the discovered path and preserve service data.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 24, 25.

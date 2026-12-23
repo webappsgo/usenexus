@@ -10,8 +10,8 @@
 - Put page-specific behavior in the global JavaScript file or an undeclared shared grab-bag; declare scoped page/component scripts in IDEA.md.
 
 ## CRITICAL - ALWAYS DO
-- Render pages on the server and make forms work without JavaScript.
-- Use the shared CSS layers, semantic tokens, component catalog, and page shell.
+- Render pages on the server and make ordinary navigation and forms work without JavaScript; scripts are external and project-specific scripts are declared in IDEA.md.
+- Use shared CSS layers, semantic theme tokens, the component catalog, and the correct public or isolated admin shell.
 - Give every `/server/*` page the required shared chrome, shell, heading, and cards.
 - Give admin pages their isolated header, navigation, main landmark, footer, and skip links.
 - Keep interactive API tools self-hosted and provide a no-JavaScript fallback.
@@ -37,6 +37,6 @@
 ## QUICK REFERENCE
 Use semantic shared tokens, accessible landmarks and focus states, logical CSS properties, and responsive layouts. Long hostnames, IPv6, tokens, and hashes may wrap; `.onion` and `.i2p` addresses use the specified scroll box.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 16, 17.

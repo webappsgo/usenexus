@@ -10,7 +10,7 @@
 ## CRITICAL - ALWAYS DO
 - Keep `help` as the default target; support `build`, `test`, `release`, `docker`, and `clean`.
 - Build static binaries for all required platforms in the specified output directories.
-- Make `test` run lint, vulnerability scanning, unit tests, coverage, and binary checks.
+- `make test` runs Phase 1 toolchain checks and the Phase 2 Docker basic binary tier; Incus, VM, and browser E2E tiers are explicitly run separately.
 - Keep release artifacts local; CI/CD performs publishing.
 - Run the build helper only from the `make build` target; keep CI workflows independent of Makefile targets.
 
@@ -32,6 +32,6 @@
 ## QUICK REFERENCE
 Keep exactly the specified targets; isolate outputs and make clean behavior narrow and predictable.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 26.

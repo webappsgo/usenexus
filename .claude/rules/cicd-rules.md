@@ -8,10 +8,10 @@
 - Use mutable third-party actions without the specified pinning.
 
 ## CRITICAL - ALWAYS DO
-- Maintain the required provider workflows and their consistent stages.
+- Maintain GitHub Actions, Gitea Actions, Forgejo Actions, GitLab CI, and Jenkins with equivalent build, test, security, release, and image behavior.
 - Pin actions and external tools to verified immutable revisions.
-- Run tests, linters, security scans, builds, and release jobs in isolated containers.
-- Restrict release and publish jobs to the prescribed trusted events and branches.
+- Run Go toolchain work in `casjaysdev/go:latest`; workflows use explicit commands, never Makefile targets or inline tool installation.
+- Restrict publishing to prescribed trusted events; verify real provider CI after every push and fix failures.
 - Verify pinned action maintenance, runner runtime support, and upstream changes whenever a pinned SHA changes.
 
 ## Key rules summary
@@ -32,6 +32,6 @@
 ## QUICK REFERENCE
 Keep provider workflows consistent, isolated, and secret-safe; publish only from trusted events.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 28.

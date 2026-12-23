@@ -17,7 +17,7 @@
 - Return to the original section after following a cross-reference.
 - Keep user-facing documentation consistent with current behavior.
 - Read each requested AI.md PART in bounded sections; do not assume code, docs, or tracking files are authoritative.
-- Record unresolved project work in TODO.AI.md; record only AI.md contradictions in the user-authorized template issue file.
+- Record unresolved project work in TODO.AI.md; report AI.md defects only in `~/Projects/github/claudemgr/TODO.TEMPLATES.md`. Never put AI.md defects in TODO.AI.md.
 - Keep server-rendered pages fully usable without JavaScript and make the web UI responsive.
 - Declare every project-specific JavaScript feature in IDEA.md with its file, page/component, user action, and reason HTML/CSS cannot perform it; use `No project-defined JavaScript.` when none exist.
 
@@ -41,8 +41,8 @@
 | Rule sheet | A compact, auto-loaded summary of its assigned AI.md PARTs |
 
 ## QUICK REFERENCE
-Before editing, read the full relevant PART and its references. Track unfinished project work in TODO.AI.md; log only AI.md defects in the authorized template issue file.
+Before each change, read the complete relevant PART and follow its references. Track project work in TODO.AI.md; record AI.md defects only in `~/Projects/github/claudemgr/TODO.TEMPLATES.md`.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 0, 1, 37.

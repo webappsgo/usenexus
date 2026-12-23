@@ -12,8 +12,8 @@
 ## CRITICAL - ALWAYS DO
 - Render and deliver every configured notification through the standard channel pipeline.
 - Run scheduled tasks with persistence, locking, bounded retries, and history.
-- Apply GeoIP allowlists, database freshness, and documented fail-open behavior.
-- Keep metrics bounded, low-cardinality, and safe to expose.
+- Treat GeoIP as a deny-only risk signal; never block private/internal addresses or use a lookup as authentication.
+- Keep metrics internal and protected, bounded, and low-cardinality.
 - Verify backup manifests, checksums, paths, encryption, and restore preconditions.
 - Verify signed update metadata and checksums before replacing a binary.
 - Use configured SMTP profiles and require TLS plus SMTP AUTH on submission listeners; keep inbound MX behavior distinct from outbound direct or relay delivery.
@@ -39,6 +39,6 @@
 ## QUICK REFERENCE
 Persist every task run. A success clears repeat-failure notification state; each rendered channel must contain no unresolved `{placeholder}`.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 18, 19, 20, 21, 22, 23.

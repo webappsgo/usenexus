@@ -10,7 +10,7 @@
 
 ## CRITICAL - ALWAYS DO
 - Follow the canonical top-level configuration sections and exact key names, types, defaults, and validation.
-- Resolve configuration in the specified file, environment, and flag order.
+- Resolve built-in defaults, `server.yml`, ordered `server.d/` files, generated cluster settings, secrets, every-start environment variables, then flags.
 - Keep application modes explicit and apply their documented feature matrix.
 - Validate configuration at startup and report safe, actionable errors.
 - Let an invalid file value fall through to the next lower layer with one safe warning; a malformed `server.yml` or `secrets.yml` is handled by its explicit startup contract.
@@ -20,7 +20,7 @@
 - Config files are YAML; secrets use the specified redaction and encryption paths.
 - `server.*` contains process identity and address; database, cache, logs, users, notifications, security, and feature settings each use their own top-level section.
 - Drop-ins overlay `server.yml` in deterministic order, and secrets use the same canonical key paths.
-- Defaults and documented legacy migrations are deterministic and preserve the source layer.
+- Defaults and documented legacy migrations are deterministic, preserve comments, and keep byte-for-byte backups where specified.
 
 ## KEY DECISIONS (pre-answered)
 | Question | Answer | Spec Reference |
@@ -37,6 +37,6 @@
 ## QUICK REFERENCE
 Preserve valid siblings on invalid configuration, warn safely, and fall through according to the specified precedence.
 
-Spec snapshot: AI.md SHA-256 `137cee41c15e` (working tree, 2026-12-23).
+Spec snapshot: AI.md SHA-256 `adcb6235e1bb` (2026-12-23).
 
 For complete details, see AI.md PART 5, 6, 12.
