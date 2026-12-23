@@ -803,7 +803,7 @@ The implemented configuration fields are:
 | `cache.cluster` / `.cluster_nodes` | boolean / array[string] | false / `[]` | Yes | Enables Redis/Valkey Cluster and lists its seed nodes. |
 | `web.csrf.enabled` / `.secure` / `.exempt_paths` | boolean / `auto\|true\|false` / array[string] | true / `auto` / `[]` | No | Controls frontend CSRF validation, the token cookie Secure attribute, and explicitly exempt frontend paths; `/api/**` is outside CSRF scope. |
 | `web.base_url` | string | empty | No | Public origin used when constructing absolute account verification and password-reset links. |
-| `web.cors` | string | `*` | No | CORS origin policy; deployment and trusted-proxy rules determine effective origins. |
+| `web.cors` | string | `*` | No | `*` allows every origin without credentials; empty disables CORS; a comma-separated list accepts explicit HTTP(S) origins plus `fqdn` and `remote`, and adds DOMAIN and trusted-proxy learned origins. Credentials are allowed only for explicitly listed origins; CSP `connect-src` uses DOMAIN and learned origins independently. |
 | `web.hsts.enabled` / `.max_age_seconds` / `.include_subdomains` / `.preload` | boolean / integer / boolean / boolean | true / `63072000` / true / true | No | Emits HSTS only on HTTPS responses; a zero max age disables it, and preload requires the operator to keep every subdomain on HTTPS. |
 | `web.announcements.enabled` / `.messages` | boolean / array[object] | true / `[]` | No | Site-wide timed notices; see the announcement behavior described above. |
 | `web.announcements.messages[].id` | string | required | No | Unique lowercase announcement identifier. |
