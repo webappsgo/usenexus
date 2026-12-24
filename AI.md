@@ -34361,6 +34361,8 @@ if err != nil {
 
 **Admin messages shown in UI for downtime notices, updates, etc.**
 
+Every message has an `id`, required and unique in the list: 1 to 64 characters of `a-z`, `0-9` and `-` (the dismissal cookie is a comma-separated list of ids). The admin form and the announcements `PATCH` reject a missing, malformed or duplicate id with `422 VALIDATION_FAILED` naming it and change nothing; a hand-edited configuration message with such an id is not shown, with ONE warning naming its position.
+
 ### Configuration
 
 ```yaml
