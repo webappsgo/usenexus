@@ -357,3 +357,8 @@ duplicate password history or apply credentials to a different admin.
 - PART 34: REQUIRED
 - PART 35: REQUIRED
 - PART 36: REQUIRED
+
+## App reset
+
+app_reset: true
+set_by: specification
